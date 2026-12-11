@@ -13,15 +13,15 @@ def hasStableSigning = [stableKeystorePath, stableKeystorePassword, stableKeyAli
 
 android {
     namespace 'com.flingengine.game'
-    compileSdk 34
+    compileSdk 35
     ndkVersion "28.2.13676358"
 
     defaultConfig {
         applicationId "com.flingengine.game"
         minSdk 24
-        targetSdk 34
-        versionCode 9
-        versionName "0.5.3"
+        targetSdk 35
+        versionCode 10
+        versionName "0.5.4"
 
         externalNativeBuild {
             cmake {
@@ -71,4 +71,5 @@ android {
 
 dependencies {
     implementation 'androidx.appcompat:appcompat:1.6.1'
+    implementation 'com.android.billingclient:billing:9.2.1'
 }

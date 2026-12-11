@@ -100,7 +100,8 @@
     "test:head-pressure-spring": "node scripts/test-head-pressure-spring-no-ragdoll.js",
     "test:head-pressure-whole-body": "node scripts/test-head-pressure-whole-body.js",
     "test:body-pressure-whole-avatar": "node scripts/test-body-pressure-whole-avatar.js",
-    "test:body-pressure-dynamics": "node scripts/test-body-pressure-dynamics.js"
+    "test:body-pressure-dynamics": "node scripts/test-body-pressure-dynamics.js",
+    "test:native-community-wallet-support": "node ../tests/test-native-community-wallet-support.js"
   },
   "engines": {
     "node": ">=18"

@@ -2,6 +2,14 @@ package com.flingengine.game;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.Manifest;
+import android.os.Build;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Color;
@@ -28,6 +36,9 @@ import java.util.List;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import org.json.JSONArray;
+import org.json.JSONObject;
+
 /** FlingEngine login, server settings and published-games menu. */
 public class MainActivity extends Activity {
     private static final int DEFAULT_PORT = 7777;
@@ -39,7 +50,8 @@ public class MainActivity extends Activity {
     private final List<String[]> games = new ArrayList<>();
 
     private EditText hostField, portField, userField, passField;
-    private TextView statusText, accountText, gamesEmptyText;
+    private TextView statusText, accountText, gamesEmptyText, walletBalanceText;
+    private Button coinsButton, friendsButton, supportButton;
     private LinearLayout gamesContainer;
     private Button connectButton, registerButton, loginButton, playButton;
     private ScrollView scrollView;
@@ -59,6 +71,17 @@ public class MainActivity extends Activity {
     private int selectedGameIndex = -1;
     private long nextReconnectAtMs = 0L;
     private boolean hasRememberedSession = false;
+    private volatile String apiToken = null;
+    private volatile String apiBase = null;
+    private volatile boolean apiReady = false;
+    private static final String SUPPORT_CHANNEL = "robad_support_updates";
+    private final Runnable supportNotificationPoll = new Runnable() {
+        @Override public void run() {
+            if (isFinishing() || !apiReady || loggedInUser == null || !"aemarcos".equalsIgnoreCase(loggedInUser)) return;
+            checkSupportInbox();
+            handler.postDelayed(this, 60000L);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -73,6 +96,8 @@ public class MainActivity extends Activity {
             rememberedPassword = remembered.password;
         }
         setContentView(buildUi());
+        createSupportNotificationChannel();
+        requestSupportNotificationPermission();
         if (rememberedUsername != null && userField != null) userField.setText(rememberedUsername);
         updateAuthControls();
         connectToServer(false);
@@ -82,7 +107,7 @@ public class MainActivity extends Activity {
     private View buildUi() {
         scrollView = new ScrollView(this);
         scrollView.setFillViewport(true);
-        scrollView.setBackgroundColor(Color.rgb(15, 25, 39));
+        scrollView.setBackgroundColor(Color.rgb(17, 17, 22));
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -97,8 +122,8 @@ public class MainActivity extends Activity {
         LinearLayout titleColumn = new LinearLayout(this);
         titleColumn.setOrientation(LinearLayout.VERTICAL);
         titleColumn.setPadding(dp(12), 0, 0, 0);
-        TextView title = label("FLING ENGINE", 24, Color.WHITE, true);
-        TextView subtitle = label("Classic multiplayer playground", 12, Color.rgb(177, 196, 218), false);
+        TextView title = label("ROBAd", 26, Color.WHITE, true);
+        TextView subtitle = label("Inicio · juega, crea y conecta", 12, Color.rgb(185, 185, 197), false);
         titleColumn.addView(title);
         titleColumn.addView(subtitle);
         header.addView(titleColumn, new LinearLayout.LayoutParams(0, -2, 1));
@@ -106,7 +131,7 @@ public class MainActivity extends Activity {
 
         ImageView hero = image(R.drawable.classic_town_scene, -1, 176, "FlingEngine classic town");
         hero.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        hero.setBackground(rounded(Color.rgb(39, 57, 77), 0, 18));
+        hero.setBackground(rounded(Color.rgb(31, 31, 39), 0, 18));
         hero.setClipToOutline(true);
         root.addView(hero, new LinearLayout.LayoutParams(-1, dp(176)));
 
@@ -141,7 +166,17 @@ public class MainActivity extends Activity {
         root.addView(serverCard);
 
         LinearLayout accountCard = card();
-        accountCard.addView(sectionTitle("CUENTA"));
+        LinearLayout profileRow = new LinearLayout(this);
+        profileRow.setGravity(Gravity.CENTER_VERTICAL);
+        profileRow.setPadding(0, 0, 0, dp(10));
+        profileRow.addView(image(R.drawable.classic_avatar, 48, 48, "Avatar de perfil"));
+        LinearLayout profileLabels = new LinearLayout(this);
+        profileLabels.setOrientation(LinearLayout.VERTICAL);
+        profileLabels.setPadding(dp(12), 0, 0, 0);
+        profileLabels.addView(label("Tu perfil", 18, Color.WHITE, true));
+        profileLabels.addView(label("Cuenta de Robad", 12, Color.rgb(185, 185, 197), false));
+        profileRow.addView(profileLabels, new LinearLayout.LayoutParams(0, -2, 1));
+        accountCard.addView(profileRow);
         userField = editField("Nombre de usuario", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         accountCard.addView(userField, new LinearLayout.LayoutParams(-1, dp(50)));
         passField = editField("Contraseña", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -168,6 +203,30 @@ public class MainActivity extends Activity {
         accountText.setPadding(0, dp(10), 0, 0);
         accountCard.addView(accountText);
         root.addView(accountCard);
+
+        LinearLayout communityCard = card();
+        communityCard.addView(sectionTitle("ROBAd COINS Y COMUNIDAD"));
+        walletBalanceText = label("Inicia sesión para consultar tu saldo.", 16, Color.rgb(255, 213, 112), true);
+        walletBalanceText.setPadding(0, 0, 0, dp(9));
+        communityCard.addView(walletBalanceText);
+        LinearLayout communityRow = new LinearLayout(this);
+        communityRow.setGravity(Gravity.CENTER_VERTICAL);
+        coinsButton = actionButton("Robad Coins", Color.rgb(157, 111, 26));
+        coinsButton.setOnClickListener(v -> openCoinStore());
+        friendsButton = actionButton("Amigos", Color.rgb(43, 104, 173));
+        friendsButton.setOnClickListener(v -> openFriends());
+        supportButton = actionButton("Soporte", Color.rgb(89, 68, 116));
+        supportButton.setOnClickListener(v -> openSupport());
+        LinearLayout.LayoutParams featureButton = new LinearLayout.LayoutParams(0, dp(48), 1);
+        communityRow.addView(coinsButton, featureButton);
+        LinearLayout.LayoutParams featureButton2 = new LinearLayout.LayoutParams(0, dp(48), 1);
+        featureButton2.leftMargin = dp(6);
+        communityRow.addView(friendsButton, featureButton2);
+        LinearLayout.LayoutParams featureButton3 = new LinearLayout.LayoutParams(0, dp(48), 1);
+        featureButton3.leftMargin = dp(6);
+        communityRow.addView(supportButton, featureButton3);
+        communityCard.addView(communityRow);
+        root.addView(communityCard);
 
         TextView quickTitle = label("ACCESOS RÁPIDOS", 16, Color.WHITE, true);
         quickTitle.setPadding(dp(3), dp(16), dp(3), dp(8));
@@ -239,7 +298,7 @@ public class MainActivity extends Activity {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(14), dp(14), dp(14), dp(14));
-        box.setBackground(rounded(Color.rgb(28, 43, 62), Color.rgb(53, 75, 100), 16));
+        box.setBackground(rounded(Color.rgb(32, 32, 42), Color.rgb(55, 55, 66), 16));
         LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
         p.topMargin = dp(12);
         box.setLayoutParams(p);
@@ -247,7 +306,7 @@ public class MainActivity extends Activity {
     }
 
     private TextView sectionTitle(String text) {
-        TextView t = label(text, 13, Color.rgb(123, 190, 255), true);
+        TextView t = label(text, 13, Color.rgb(198, 198, 209), true);
         t.setPadding(0, 0, 0, dp(10));
         return t;
     }
@@ -266,11 +325,11 @@ public class MainActivity extends Activity {
         e.setSingleLine(true);
         e.setTextSize(15);
         e.setTextColor(Color.WHITE);
-        e.setHintTextColor(Color.rgb(155, 174, 194));
+        e.setHintTextColor(Color.rgb(143, 143, 155));
         e.setHint(hint);
         e.setInputType(inputType);
         e.setPadding(dp(12), 0, dp(12), 0);
-        e.setBackground(rounded(Color.rgb(16, 29, 45), Color.rgb(66, 91, 119), 10));
+        e.setBackground(rounded(Color.rgb(21, 21, 28), Color.rgb(73, 73, 87), 10));
         return e;
     }
 
@@ -291,7 +350,7 @@ public class MainActivity extends Activity {
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setGravity(Gravity.CENTER);
         tile.setPadding(dp(5), dp(5), dp(5), dp(5));
-        tile.setBackground(rounded(Color.rgb(28, 43, 62), Color.rgb(53, 75, 100), 12));
+        tile.setBackground(rounded(Color.rgb(30, 30, 39), Color.rgb(55, 55, 66), 12));
         tile.addView(image(imageRes, 62, 62, title));
         TextView caption = label(title, 10, Color.WHITE, false);
         caption.setGravity(Gravity.CENTER);
@@ -308,7 +367,7 @@ public class MainActivity extends Activity {
         tile.setOrientation(LinearLayout.VERTICAL);
         tile.setGravity(Gravity.CENTER);
         tile.setPadding(dp(5), dp(8), dp(5), dp(8));
-        tile.setBackground(rounded(Color.rgb(28, 43, 62), Color.rgb(53, 75, 100), 14));
+        tile.setBackground(rounded(Color.rgb(30, 30, 39), Color.rgb(55, 55, 66), 14));
         ImageView icon = image(imageRes, 54, 54, title);
         tile.addView(icon);
         TextView caption = label(title, 12, Color.WHITE, true);
@@ -418,6 +477,14 @@ public class MainActivity extends Activity {
             setStatus("No uses el carácter | en usuario o contraseña.", true);
             return;
         }
+        if (!username.matches("[A-Za-z0-9_]{3,16}")) {
+            setStatus("El usuario debe tener entre 3 y 16 letras, números o guion bajo.", true);
+            return;
+        }
+        if (password.length() > 72 || (register && password.length() < 10)) {
+            setStatus("La contraseña nueva debe tener entre 10 y 72 caracteres.", true);
+            return;
+        }
         if (!connected) {
             setStatus("Primero conecta el servidor con el botón azul.", true);
             return;
@@ -437,7 +504,11 @@ public class MainActivity extends Activity {
         if (connectButton != null) connectButton.setEnabled(!connecting);
         if (playButton != null) playButton.setEnabled(connected && loggedInUser != null &&
                 activePassword != null && selectedGameIndex >= 0);
-        if (accountText != null) accountText.setText(loggedInUser == null ? "No has iniciado sesión" : "Sesión iniciada: " + loggedInUser);
+        if (accountText != null) accountText.setText(loggedInUser == null ? "No has iniciado sesión" :
+                (apiReady ? "Sesión iniciada: " + loggedInUser + " · Robad conectado" : "Sesión nativa: " + loggedInUser + " · Sincronizando Robad…"));
+        if (coinsButton != null) coinsButton.setEnabled(apiReady);
+        if (friendsButton != null) friendsButton.setEnabled(apiReady);
+        if (supportButton != null) supportButton.setEnabled(apiReady);
     }
 
     private void setStatus(String message, boolean error) {
@@ -517,6 +588,9 @@ public class MainActivity extends Activity {
                     : "Sesión iniciada como " + loggedInUser + ", pero no se pudo guardar el acceso en este dispositivo.",
                     !sessionSaved);
             updateAuthControls();
+            final String webUser = loggedInUser;
+            final String webPassword = activePassword;
+            if (webUser != null && webPassword != null) syncRobadApiSession(webUser, webPassword);
             io.execute(net::nativeRequestGameList);
         } else if (type == 4 || type == 99) {
             // A rejected auto-login or a generic server error must not erase the
@@ -621,6 +695,143 @@ public class MainActivity extends Activity {
         return R.drawable.classic_town_scene;
     }
 
+    private String apiBaseForCurrentHost() {
+        try { return RobadApiClient.baseUrlForHost(serverHost); }
+        catch (Exception error) { return "http://127.0.0.1:8081"; }
+    }
+
+    /** Creates/reuses the shared Robad web session after the native TCP server authenticates the player. */
+    private void syncRobadApiSession(String username, String password) {
+        apiReady = false;
+        apiToken = null;
+        apiBase = apiBaseForCurrentHost();
+        updateAuthControls();
+        io.execute(() -> {
+            try {
+                JSONObject body = new JSONObject(); body.put("username", username); body.put("password", password);
+                JSONObject result;
+                try {
+                    result = RobadApiClient.request(apiBase, "/api/login", "POST", body, null);
+                } catch (RobadApiClient.ApiException loginError) {
+                    if (loginError.statusCode != 401) throw loginError;
+                    try {
+                        result = RobadApiClient.request(apiBase, "/api/register", "POST", body, null);
+                    } catch (RobadApiClient.ApiException registerError) {
+                        if (registerError.statusCode != 409) throw registerError;
+                        result = RobadApiClient.request(apiBase, "/api/login", "POST", body, null);
+                    }
+                }
+                String token = result.optString("token", "");
+                if (token.length() != 64) throw new java.io.IOException("Robad no devolvió un token de sesión válido.");
+                apiToken = token;
+                apiReady = true;
+                JSONObject wallet = RobadApiClient.request(apiBase, "/api/wallet", "GET", null, token);
+                int balance = wallet.optInt("balance", 0);
+                runOnUiThread(() -> {
+                    if (walletBalanceText != null) walletBalanceText.setText("Saldo: " + balance + " Robad Coins");
+                    setStatus("Cuenta conectada a Robad. Amigos, chat, tienda y soporte disponibles.", false);
+                    updateAuthControls();
+                    if ("aemarcos".equalsIgnoreCase(loggedInUser)) handler.post(supportNotificationPoll);
+                });
+            } catch (Exception error) {
+                apiReady = false;
+                apiToken = null;
+                runOnUiThread(() -> {
+                    if (walletBalanceText != null) walletBalanceText.setText("Saldo Robad no disponible");
+                    setStatus("La sesión del juego funciona, pero no se pudo sincronizar con Robad: " + error.getMessage(), true);
+                    updateAuthControls();
+                });
+            }
+        });
+    }
+
+    private void requireApiSession() {
+        if (!apiReady || apiToken == null || apiBase == null) {
+            Toast.makeText(this, "Primero inicia sesión y espera la sincronización con Robad.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void openCoinStore() {
+        if (!apiReady) { requireApiSession(); return; }
+        Intent intent = new Intent(this, CoinStoreActivity.class);
+        intent.putExtra("api_base", apiBase); intent.putExtra("api_token", apiToken);
+        intent.putExtra("api_username", loggedInUser);
+        startActivity(intent);
+    }
+
+    private void openFriends() {
+        if (!apiReady) { requireApiSession(); return; }
+        Intent intent = new Intent(this, FriendsActivity.class);
+        intent.putExtra("api_base", apiBase); intent.putExtra("api_token", apiToken);
+        startActivity(intent);
+    }
+
+    private void openSupport() {
+        if (!apiReady) { requireApiSession(); return; }
+        Intent intent = new Intent(this, SupportActivity.class);
+        intent.putExtra("api_base", apiBase); intent.putExtra("api_token", apiToken);
+        intent.putExtra("is_admin", "aemarcos".equalsIgnoreCase(loggedInUser));
+        startActivity(intent);
+    }
+
+    private void createSupportNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel channel = new NotificationChannel(SUPPORT_CHANNEL, "Soporte de Robad", NotificationManager.IMPORTANCE_DEFAULT);
+            channel.setDescription("Avisos de nuevas solicitudes recibidas por el soporte de Robad.");
+            NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager != null) manager.createNotificationChannel(channel);
+        }
+    }
+
+    private void requestSupportNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 402);
+        }
+    }
+
+    private void checkSupportInbox() {
+        if (!apiReady || apiToken == null || loggedInUser == null || !"aemarcos".equalsIgnoreCase(loggedInUser)) return;
+        SharedPreferences preferences = getSharedPreferences(PREFS, MODE_PRIVATE);
+        long after = preferences.getLong("support_last_seen_ms", 0L);
+        io.execute(() -> {
+            try {
+                JSONObject result = RobadApiClient.request(apiBase,
+                        "/api/admin/support/tickets?after=" + after, "GET", null, apiToken);
+                JSONArray tickets = result.optJSONArray("tickets");
+                long latest = result.optLong("latestAt", after);
+                if (after == 0L) {
+                    preferences.edit().putLong("support_last_seen_ms", latest).apply();
+                    return;
+                }
+                if (tickets != null && tickets.length() > 0) {
+                    JSONObject first = tickets.optJSONObject(0);
+                    String who = first == null ? "Un jugador" : first.optString("username", "Un jugador");
+                    String subject = first == null ? "Nueva solicitud" : first.optString("subject", "Nueva solicitud");
+                    showSupportNotification(tickets.length(), who, subject);
+                    preferences.edit().putLong("support_last_seen_ms", Math.max(after, latest)).apply();
+                }
+            } catch (Exception error) {
+                Log.w("RobadSupport", "No se pudo consultar el buzón de soporte", error);
+            }
+        });
+    }
+
+    private void showSupportNotification(int count, String who, String subject) {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return;
+        NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager == null) return;
+        PendingIntent pending = PendingIntent.getActivity(this, 403,
+                new Intent(this, MainActivity.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? new Notification.Builder(this, SUPPORT_CHANNEL) : new Notification.Builder(this);
+        Notification notification = builder.setSmallIcon(R.drawable.ic_launcher)
+                .setContentTitle(count == 1 ? "Nueva solicitud de soporte Robad" : count + " nuevas solicitudes de soporte")
+                .setContentText(who + ": " + subject)
+                .setStyle(new Notification.BigTextStyle().bigText(who + ": " + subject))
+                .setContentIntent(pending).setAutoCancel(true).build();
+        manager.notify(403, notification);
+    }
+
     private void showGames() {
         scrollView.smoothScrollTo(0, gamesContainer.getTop());
         if (connected && loggedInUser != null) io.execute(net::nativeRequestGameList);
@@ -688,6 +899,8 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (apiReady && "aemarcos".equalsIgnoreCase(loggedInUser)) handler.removeCallbacks(supportNotificationPoll);
+        if (apiReady && "aemarcos".equalsIgnoreCase(loggedInUser)) handler.post(supportNotificationPoll);
         // Returning from a native game may find the home-screen socket closed.
         // Reconnect and authenticate again without asking the player to log in.
         if (!connected && !connecting && hostField != null && portField != null) {
@@ -698,6 +911,7 @@ public class MainActivity extends Activity {
     @Override protected void onDestroy() {
         persistActiveSession("onDestroy");
         handler.removeCallbacks(pollRunnable);
+        handler.removeCallbacks(supportNotificationPoll);
         io.execute(net::nativeDisconnect);
         io.shutdown();
         pendingPassword = null;

@@ -59,6 +59,7 @@ const MARKET_FILE = path.join(DATA_DIR, 'catalog.json');
 const ECONOMY_TRANSACTIONS_FILE = path.join(DATA_DIR, 'economy-transactions.json');
 const GROUPS_FILE = path.join(DATA_DIR, 'groups.json');
 const SOCIAL_MESSAGES_FILE = path.join(DATA_DIR, 'social-messages.json');
+const SUPPORT_TICKETS_FILE = path.join(DATA_DIR, 'support-tickets.json');
 const GROUP_THUMB_DIR = path.join(DATA_DIR, 'group-thumbnails');
 const FACES_FILE = path.join(DATA_DIR, 'faces.json');
 const FACE_DIR = path.join(DATA_DIR, 'faces');
@@ -128,6 +129,8 @@ publicFaces = publicFaces.filter((face) => {
   return Boolean(extension) && face.filename === `${face.id}.${extension}`;
 });
 if (defaultClassicFaceId && !publicFaces.some((face) => face.id === defaultClassicFaceId)) defaultClassicFaceId = '';
+let supportTickets = readJson(SUPPORT_TICKETS_FILE, []);
+if (!Array.isArray(supportTickets)) supportTickets = [];
 let socialMessages = readJson(SOCIAL_MESSAGES_FILE, { direct: {}, groups: {} });
 if (!socialMessages || typeof socialMessages !== 'object' || Array.isArray(socialMessages)) socialMessages = { direct: {}, groups: {} };
 if (!socialMessages.direct || typeof socialMessages.direct !== 'object') socialMessages.direct = {};
@@ -933,6 +936,7 @@ function normalizeAccount(account) {
   if (typeof account.verified !== 'boolean') account.verified = false;
   if (!Number.isFinite(account.coins)) account.coins = 250;
   if (!Array.isArray(account.friends)) account.friends = [];
+  if (!Array.isArray(account.googlePlayPurchaseHashes)) account.googlePlayPurchaseHashes = [];
   if (!Array.isArray(account.friendRequests)) account.friendRequests = [];
   if (!Array.isArray(account.ownedItems)) account.ownedItems = [];
   if (!Number.isFinite(account.salesCoins)) account.salesCoins = 0;
@@ -3456,6 +3460,190 @@ app.post('/api/friends/respond', (req, res) => {
   }
   writeJson(ACCOUNTS_FILE, accounts);
   res.json({ ok: true, accepted: accept, message: accept ? 'Ahora son amigos.' : 'Solicitud rechazada.' });
+});
+
+
+// Native FlingEngine clients use the same Robad account/session, friends, chat and wallet
+// records as the web client. Direct messages remain server-authoritative and persistent.
+app.get('/api/wallet', (req, res) => {
+  const session = accountFromRequest(req);
+  if (!session) return res.status(401).json({ error: 'Inicia sesión para consultar tus Robad Coins.' });
+  const record = normalizeAccount(accountRecord(session));
+  res.set('Cache-Control', 'no-store');
+  res.json({ currency: 'Robad Coins', balance: Math.max(0, Math.floor(Number(record.coins) || 0)) });
+});
+
+app.get('/api/social/messages', (req, res) => {
+  const session = accountFromRequest(req);
+  if (!session) return res.status(401).json({ error: 'Inicia sesión para abrir el chat.' });
+  const wanted = normalizeUsernameKey(req.query?.with);
+  const target = accounts[wanted];
+  if (!target || !areFriends(session.username, target.username)) {
+    return res.status(403).json({ error: 'Solo puedes chatear con amigos aceptados.' });
+  }
+  const key = directConversationKey(session.username, target.username);
+  res.set('Cache-Control', 'no-store');
+  res.json({ with: target.username, messages: (socialMessages.direct[key] || []).slice(-100) });
+});
+
+app.post('/api/social/messages', (req, res) => {
+  const session = accountFromRequest(req);
+  if (!session) return res.status(401).json({ error: 'Inicia sesión para enviar mensajes.' });
+  const wanted = normalizeUsernameKey(req.body?.to);
+  const target = accounts[wanted];
+  if (!target || !areFriends(session.username, target.username)) {
+    return res.status(403).json({ error: 'Solo puedes escribir a amigos aceptados.' });
+  }
+  const text = validateSocialMessageText(req.body?.text, 180);
+  if (!text) return res.status(400).json({ error: 'Escribe un mensaje válido de hasta 180 caracteres.' });
+  const moderation = moderateSubmittedContent(session.username, text, { type: 'private-chat', keepForReview: false });
+  if (moderation) return res.status(400).json({ error: moderation.message || 'No se pudo enviar el mensaje.' });
+  const now = Date.now();
+  const key = directConversationKey(session.username, target.username);
+  if (!Array.isArray(socialMessages.direct[key])) socialMessages.direct[key] = [];
+  const recent = socialMessages.direct[key].filter((entry) => String(entry.from || '').toLowerCase() === session.username.toLowerCase() && now - Number(entry.at || 0) < 5000);
+  if (recent.length >= 5) return res.status(429).json({ error: 'Espera un momento antes de enviar otro mensaje.' });
+  const message = { id: crypto.randomUUID(), from: session.username, to: target.username, username: session.username, text, at: now };
+  socialMessages.direct[key].push(message);
+  if (socialMessages.direct[key].length > 300) socialMessages.direct[key].splice(0, socialMessages.direct[key].length - 300);
+  saveSocialMessages();
+  if (typeof socialNamespace !== 'undefined') {
+    socialNamespace.to(socialUserRoom(session.username)).emit('social:message', message);
+    socialNamespace.to(socialUserRoom(target.username)).emit('social:message', message);
+  }
+  res.status(201).json({ ok: true, message });
+});
+
+app.post('/api/support/tickets', (req, res) => {
+  const session = accountFromRequest(req);
+  if (!session) return res.status(401).json({ error: 'Inicia sesión para contactar al soporte.' });
+  const subject = cleanText(req.body?.subject, 80);
+  const message = cleanText(req.body?.message, 1800);
+  if (subject.length < 3 || message.length < 10) {
+    return res.status(400).json({ error: 'Escribe un asunto y explica el problema con al menos 10 caracteres.' });
+  }
+  const recent = supportTickets.filter((ticket) => String(ticket.username || '').toLowerCase() === session.username.toLowerCase() && Date.now() - Number(ticket.createdAtMs || 0) < 60 * 60 * 1000);
+  if (recent.length >= 5) return res.status(429).json({ error: 'Has enviado varios tickets recientemente. Espera antes de enviar otro.' });
+  const ticket = {
+    id: `support-${crypto.randomUUID()}`,
+    username: session.username,
+    subject,
+    message,
+    status: 'open',
+    createdAtMs: Date.now(),
+    createdAt: new Date().toISOString()
+  };
+  supportTickets.push(ticket);
+  if (supportTickets.length > 5000) supportTickets.splice(0, supportTickets.length - 5000);
+  writeJson(SUPPORT_TICKETS_FILE, supportTickets);
+  res.status(201).json({ ok: true, ticket: { id: ticket.id, status: ticket.status, createdAt: ticket.createdAt }, message: 'Tu solicitud llegó al soporte de Robad.' });
+});
+
+app.get('/api/support/tickets/mine', (req, res) => {
+  const session = accountFromRequest(req);
+  if (!session) return res.status(401).json({ error: 'Inicia sesión para consultar tus solicitudes.' });
+  const own = supportTickets.filter((ticket) => String(ticket.username || '').toLowerCase() === session.username.toLowerCase());
+  res.set('Cache-Control', 'no-store');
+  res.json({ tickets: own.slice(-50).reverse().map(({ id, subject, status, createdAt, adminReply }) => ({ id, subject, status, createdAt, adminReply: adminReply || '' })) });
+});
+
+app.get('/api/admin/support/tickets', (req, res) => {
+  const session = officialAdminFromRequest(req);
+  if (!session) return res.status(403).json({ error: 'Solo la cuenta oficial verificada puede consultar el buzón de soporte.' });
+  const after = Math.max(0, Number(req.query?.after) || 0);
+  const tickets = supportTickets.filter((ticket) => Number(ticket.createdAtMs) > after).slice(-100);
+  res.set('Cache-Control', 'no-store');
+  res.json({ tickets, latestAt: supportTickets.length ? Number(supportTickets[supportTickets.length - 1].createdAtMs) || 0 : 0 });
+});
+
+const ROBAD_COIN_PRODUCTS = Object.freeze({
+  robad_coins_100: 100,
+  robad_coins_550: 550,
+  robad_coins_1200: 1200
+});
+let googlePlayAccessCache = { token: '', expiresAt: 0 };
+function base64UrlJson(value) { return Buffer.from(JSON.stringify(value)).toString('base64url'); }
+
+async function googlePlayAccessToken() {
+  if (googlePlayAccessCache.token && googlePlayAccessCache.expiresAt > Date.now() + 60_000) return googlePlayAccessCache.token;
+  const raw = String(process.env.GOOGLE_PLAY_SERVICE_ACCOUNT_JSON || '').trim();
+  if (!raw) throw new Error('Falta configurar GOOGLE_PLAY_SERVICE_ACCOUNT_JSON en el servidor.');
+  let serviceAccount;
+  try { serviceAccount = JSON.parse(raw.startsWith('{') ? raw : Buffer.from(raw, 'base64').toString('utf8')); }
+  catch { throw new Error('GOOGLE_PLAY_SERVICE_ACCOUNT_JSON no contiene un JSON válido ni su base64.'); }
+  if (!serviceAccount.client_email || !serviceAccount.private_key) throw new Error('La cuenta de servicio de Google Play está incompleta.');
+  const now = Math.floor(Date.now() / 1000);
+  const unsigned = `${base64UrlJson({ alg: 'RS256', typ: 'JWT' })}.${base64UrlJson({ iss: serviceAccount.client_email, scope: 'https://www.googleapis.com/auth/androidpublisher', aud: 'https://oauth2.googleapis.com/token', iat: now, exp: now + 3600 })}`;
+  const signer = crypto.createSign('RSA-SHA256');
+  signer.update(unsigned);
+  const assertion = `${unsigned}.${signer.sign(serviceAccount.private_key, 'base64url')}`;
+  const response = await fetch('https://oauth2.googleapis.com/token', {
+    method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ grant_type: 'urn:ietf:params:oauth:grant-type:jwt-bearer', assertion })
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || !result.access_token) throw new Error(`Google OAuth no autorizó el servidor (${response.status}).`);
+  googlePlayAccessCache = { token: result.access_token, expiresAt: Date.now() + Math.max(60, Number(result.expires_in) || 3600) * 1000 };
+  return googlePlayAccessCache.token;
+}
+
+function googlePlayAccountBinding(username) {
+  const normalized = String(username || '').trim().toLowerCase();
+  return crypto.createHash('sha256').update(`robad-account:${normalized}`).digest('hex');
+}
+
+async function verifyGooglePlayProductPurchase(productId, purchaseToken, username) {
+  const packageName = String(process.env.GOOGLE_PLAY_PACKAGE_NAME || 'com.flingengine.game').trim();
+  const accessToken = await googlePlayAccessToken();
+  const encoded = encodeURIComponent;
+  const base = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encoded(packageName)}/purchases/products/${encoded(productId)}/tokens/${encoded(purchaseToken)}`;
+  const response = await fetch(base, { headers: { Authorization: `Bearer ${accessToken}` } });
+  const purchase = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(`Google Play no pudo verificar la compra (${response.status}).`);
+  if (Number(purchase.purchaseState) !== 0) throw new Error('Google Play todavía no confirma el pago. Las compras pendientes no reciben monedas.');
+  if (purchase.productId && purchase.productId !== productId) throw new Error('El producto verificado no coincide con el paquete de monedas.');
+  const expectedAccount = googlePlayAccountBinding(username);
+  if (!purchase.obfuscatedExternalAccountId || purchase.obfuscatedExternalAccountId !== expectedAccount) {
+    throw new Error('La compra de Google Play no está vinculada a esta cuenta de Robad. No se añadieron monedas.');
+  }
+  return { packageName, accessToken, purchase, purchaseUrl: base };
+}
+
+async function consumeGooglePlayProductPurchase(verified, productId, purchaseToken) {
+  const response = await fetch(`${verified.purchaseUrl}:consume`, {
+    method: 'POST', headers: { Authorization: `Bearer ${verified.accessToken}` }
+  });
+  if (!response.ok) throw new Error(`Google Play verificó la compra, pero no confirmó su consumo (${response.status}).`);
+}
+
+app.post('/api/play/verify', async (req, res) => {
+  const session = accountFromRequest(req);
+  if (!session) return res.status(401).json({ error: 'Inicia sesión antes de verificar una compra.' });
+  const productId = cleanText(req.body?.productId, 100);
+  const purchaseToken = String(req.body?.purchaseToken || '').trim();
+  const coinsAdded = ROBAD_COIN_PRODUCTS[productId];
+  if (!coinsAdded || purchaseToken.length < 20 || purchaseToken.length > 4096) {
+    return res.status(400).json({ error: 'El producto o el token de compra no es válido.' });
+  }
+  try {
+    const verified = await verifyGooglePlayProductPurchase(productId, purchaseToken, session.username);
+    const record = normalizeAccount(accountRecord(session));
+    const tokenHash = crypto.createHash('sha256').update(purchaseToken).digest('hex');
+    const alreadyCredited = record.googlePlayPurchaseHashes.includes(tokenHash);
+    if (!alreadyCredited) {
+      record.coins = Math.max(0, Math.floor(Number(record.coins) || 0)) + coinsAdded;
+      record.googlePlayPurchaseHashes.push(tokenHash);
+      if (record.googlePlayPurchaseHashes.length > 1000) record.googlePlayPurchaseHashes.splice(0, record.googlePlayPurchaseHashes.length - 1000);
+      writeJson(ACCOUNTS_FILE, accounts);
+    }
+    let consumePending = false;
+    try { await consumeGooglePlayProductPurchase(verified, productId, purchaseToken); }
+    catch (consumeError) { consumePending = true; console.error('[Google Play] Purchase consumption pending:', consumeError.message); }
+    res.json({ ok: true, alreadyCredited, coinsAdded: alreadyCredited ? 0 : coinsAdded, balance: record.coins, consumePending, message: alreadyCredited ? 'Esta compra ya había sido acreditada.' : `${coinsAdded} Robad Coins añadidas.` });
+  } catch (error) {
+    const missingConfig = /GOOGLE_PLAY_SERVICE_ACCOUNT_JSON|cuenta de servicio/.test(error.message || '');
+    res.status(missingConfig ? 503 : 400).json({ error: error.message || 'No se pudo verificar la compra.' });
+  }
 });
 
 app.get('/api/groups', (req, res) => {

@@ -1,9 +1,6 @@
 name: Build FlingEngine Android APK
 
 on:
-  push:
-    branches:
-      - main
   workflow_dispatch:
 
 permissions:
@@ -34,8 +31,8 @@ jobs:
         run: |
           yes | sdkmanager --licenses >/dev/null
           sdkmanager \
-            "platforms;android-34" \
-            "build-tools;34.0.0" \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
             "ndk;28.2.13676358" \
             "cmake;3.22.1"
 
@@ -59,13 +56,29 @@ jobs:
             echo "FLINGENGINE_KEY_PASSWORD=$FLINGENGINE_KEYSTORE_PASSWORD"
           } >> "$GITHUB_ENV"
 
-      - name: Compile debug APK
-        run: bash ./gradlew --no-daemon --stacktrace clean assembleDebug
+      - name: Compile debug APK, signed release APK and Play-ready Android App Bundle
+        run: bash ./gradlew --no-daemon --stacktrace clean assembleDebug assembleRelease bundleRelease
 
-      - name: Upload APK
+      - name: Upload debug APK for device testing
         uses: actions/upload-artifact@v4
         with:
-          name: FlingEngine-v0.5.3-debug-apk
+          name: FlingEngine-v0.5.4-debug-apk
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload signed release APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: FlingEngine-v0.5.4-release-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload signed Play-ready AAB
+        uses: actions/upload-artifact@v4
+        with:
+          name: FlingEngine-v0.5.4-release-aab
+          path: app/build/outputs/bundle/release/*.aab
           if-no-files-found: error
           retention-days: 14

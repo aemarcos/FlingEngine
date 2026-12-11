@@ -22,7 +22,7 @@ const tests = [
   ['chat and roster sockets are connected', client.includes("target.on('chat:message'") && client.includes("target.on('players:list'")],
   ['new social UI is present', html.includes('friendsView') && html.includes('chatPanel') && html.includes('playersOverlay')],
   ['thumbnail and trailer controls are present', html.includes('gameThumbnailUrl') && html.includes('gameTrailerUrl')],
-  ['package version is 1.9.104', pkg.version === '1.9.104']
+  ['package version matches the current 1.9.110 server', pkg.version === '1.9.110']
 ];
 for (const [name, passed] of tests) { assert.ok(passed, name); process.stdout.write(`PASS ${name}\n`); }
 process.stdout.write(`\n${tests.length}/${tests.length} social feature checks passed.\n`);

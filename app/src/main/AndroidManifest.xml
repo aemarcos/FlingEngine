@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:allowBackup="false"
@@ -31,6 +32,26 @@
         </activity>
 
         <!-- Robad Studio: local Node.js platform shown in Android WebView. -->
+        <activity
+            android:name=".CoinStoreActivity"
+            android:label="Robad Coins"
+            android:exported="false" />
+
+        <activity
+            android:name=".FriendsActivity"
+            android:label="Amigos de Robad"
+            android:exported="false" />
+
+        <activity
+            android:name=".DirectChatActivity"
+            android:label="Chat privado"
+            android:exported="false" />
+
+        <activity
+            android:name=".SupportActivity"
+            android:label="Soporte Robad"
+            android:exported="false" />
+
         <activity
             android:name=".RobadStudioActivity"
             android:label="Robad Studio"

@@ -1,4 +1,4 @@
-# FlingEngine 0.5.3
+# FlingEngine 0.5.4
 
 FlingEngine es un cliente de juego 3D Android nativo: movimiento, colisiones,
 Fling, simulación del personaje y red de partida corren en C++ dentro del
@@ -13,6 +13,15 @@ no inicializa el motor 3D. La unión se cubre con una capa de carga Android de
 pantalla completa y el chat se muestra sobre el juego. Robad Studio se abre
 en un WebView separado.
 
+
+## Cambios 0.5.4
+
+- La pantalla nativa ahora incluye saldo Robad Coins, tienda, lista de amigos y soporte dentro de la aplicación, con una interfaz oscura inspirada en la navegación móvil de Roblox.
+- La tienda consulta los precios localizados de Google Play y abre su ventana oficial de compra. El servidor verifica cada token y lo vincula a la cuenta Robad mediante un identificador ofuscado antes de acreditar las monedas; los tokens ya acreditados no vuelven a sumar saldo.
+- Se añadieron solicitudes de amistad, aceptación/rechazo y chat privado persistente fuera de las partidas. Solo las cuentas que ya son amigas pueden intercambiar mensajes.
+- El soporte guarda tickets en el servidor. La cuenta oficial puede revisar el buzón y recibe notificaciones Android por consulta periódica mientras MainActivity sigue activo. Las notificaciones garantizadas con la app cerrada requieren configurar Firebase Cloud Messaging.
+- La sesión nativa intenta abrir o crear la sesión Robad con las mismas credenciales después de autenticar el TCP. Si la cuenta web ya existe con una contraseña diferente, no se vincula automáticamente y las funciones sociales/monedero permanecen desactivadas hasta resolver esa vinculación.
+- GitHub Actions genera una APK debug para pruebas, una APK release firmada y un AAB release para pruebas internas de Play.
 
 ## Cambios 0.5.3
 
@@ -131,9 +140,12 @@ Studio local permanece en `127.0.0.1:8081`.
 ## Cuentas y privacidad
 
 No se incluyen `server/accounts.txt`, `robad-platform/data/`, sesiones,
-`node_modules/`, logs, `.git` ni binarios compilados. Las cuentas nativas
-FlingEngine y Robad son independientes en esta versión. Si conservas datos
-antiguos, guárdalos en un respaldo privado; no subas archivos de cuentas ni
+`node_modules/`, logs, `.git` ni binarios compilados. El servidor TCP nativo de FlingEngine conserva su archivo `server/accounts.txt`,
+mientras que Robad usa `robad-platform/data/accounts.json`. Tras una
+autenticación TCP correcta, la aplicación 0.5.4 intenta reutilizar o crear la
+sesión Robad con el mismo usuario y contraseña. Si ya existe una cuenta Robad
+con una contraseña distinta, no se vincula automáticamente. Conserva tus
+archivos de datos antiguos en un respaldo privado; no subas cuentas, tokens ni
 hashes a GitHub.
 
 ## Pruebas portables
@@ -162,7 +174,11 @@ instalación sin exigir desinstalar y borrar las sesiones. La primera APK con
 esta clave puede exigir una instalación limpia respecto a las APK antiguas
 firmadas por runners efímeros.
 
-Para compilar y descargar la APK desde GitHub Actions con la cuenta `gh` ya
-conectada en Termux, ejecuta `bash publish-build-termux.sh`. La salida queda
-en `~/FlingEngine_053_APK`. Para capturar el cierre del juego en el teléfono,
+Para publicar esta versión sin clonar el repositorio, instala `gh` y `nodejs`,
+autentica `gh` y ejecuta `bash publish-build-v054-api-termux.sh`. El script
+publica solo los 25 archivos indicados y lanza una única ejecución del workflow
+`android-build.yml` si no existe ya una para ese commit. Consulta GitHub Actions
+y descarga `FlingEngine-v0.5.4-debug-apk`, `FlingEngine-v0.5.4-release-apk` o
+`FlingEngine-v0.5.4-release-aab`. La AAB es el formato para Play Console; la
+APK debug es para probar localmente. Para capturar el cierre del juego en el teléfono,
 ejecuta `bash capture-game-crash-termux.sh` antes de probar una partida.
