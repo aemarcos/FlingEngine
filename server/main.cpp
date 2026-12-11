@@ -1,0 +1,197 @@
+// Termux server for FlingEngine.
+// Build (inside Termux):
+//   pkg install clang
+//   g++ -std=c++17 -O2 -pthread main.cpp -o fling_server
+//   ./fling_server 7777
+#include "../app/src/main/cpp/network/Protocol.h"
+#include "Accounts.h"
+#include "GameList.h"
+
+#include <sys/socket.h>
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <unistd.h>
+#include <arpa/inet.h>
+
+#include <cstdio>
+#include <cstring>
+#include <string>
+#include <thread>
+#include <mutex>
+#include <unordered_map>
+#include <vector>
+#include <atomic>
+
+using namespace fling;
+using namespace fling::server;
+
+namespace {
+
+struct ClientConn {
+    int fd = -1;
+    std::string playerName; // empty until logged in
+};
+
+std::mutex g_clientsMutex;
+std::unordered_map<int, ClientConn> g_clients;
+Accounts* g_accounts = nullptr;
+
+uint32_t decodeLenBE(const char* bytes) {
+    uint8_t a = bytes[0], b = bytes[1], c = bytes[2], d = bytes[3];
+    return (static_cast<uint32_t>(a) << 24) | (static_cast<uint32_t>(b) << 16) |
+           (static_cast<uint32_t>(c) << 8) | static_cast<uint32_t>(d);
+}
+
+bool recvExact(int fd, char* buf, size_t len) {
+    size_t got = 0;
+    while (got < len) {
+        ssize_t n = ::recv(fd, buf + got, len - got, 0);
+        if (n <= 0) return false;
+        got += static_cast<size_t>(n);
+    }
+    return true;
+}
+
+void sendMessage(int fd, const proto::Message& msg) {
+    std::string wire = msg.encode();
+    size_t sent = 0;
+    while (sent < wire.size()) {
+        ssize_t n = ::send(fd, wire.data() + sent, wire.size() - sent, 0);
+        if (n <= 0) return;
+        sent += static_cast<size_t>(n);
+    }
+}
+
+void broadcastExcept(int exceptFd, const proto::Message& msg) {
+    std::lock_guard<std::mutex> lock(g_clientsMutex);
+    for (auto& [fd, conn] : g_clients) {
+        if (fd == exceptFd) continue;
+        if (conn.playerName.empty()) continue; // only to logged-in players
+        sendMessage(fd, msg);
+    }
+}
+
+void handleClient(int fd) {
+    {
+        std::lock_guard<std::mutex> lock(g_clientsMutex);
+        g_clients[fd] = ClientConn{fd, ""};
+    }
+    printf("[+] client connected (fd=%d)\n", fd);
+
+    while (true) {
+        char lenBuf[4];
+        if (!recvExact(fd, lenBuf, 4)) break;
+        uint32_t len = decodeLenBE(lenBuf);
+        if (len == 0 || len > (1u * 1024u * 1024u)) break;
+
+        std::string body(len, '\0');
+        if (!recvExact(fd, body.data(), len)) break;
+
+        size_t pipePos = body.find('|');
+        if (pipePos == std::string::npos) continue;
+        int typeNum = std::stoi(body.substr(0, pipePos));
+        std::string payload = body.substr(pipePos + 1);
+        auto type = static_cast<proto::MsgType>(typeNum);
+
+        switch (type) {
+            case proto::MsgType::Register: {
+                auto fields = proto::splitFields(payload); // user|pass
+                std::string err;
+                if (fields.size() == 2 && g_accounts->registerAccount(fields[0], fields[1], err)) {
+                    sendMessage(fd, {proto::MsgType::LoginOk, "registered"});
+                } else {
+                    sendMessage(fd, {proto::MsgType::LoginFail, err.empty() ? "bad request" : err});
+                }
+                break;
+            }
+            case proto::MsgType::Login: {
+                auto fields = proto::splitFields(payload); // user|pass
+                if (fields.size() == 2 && g_accounts->checkLogin(fields[0], fields[1])) {
+                    std::lock_guard<std::mutex> lock(g_clientsMutex);
+                    g_clients[fd].playerName = fields[0];
+                    sendMessage(fd, {proto::MsgType::LoginOk, fields[0]});
+                } else {
+                    sendMessage(fd, {proto::MsgType::LoginFail, "invalid credentials"});
+                }
+                break;
+            }
+            case proto::MsgType::GameListRequest: {
+                sendMessage(fd, {proto::MsgType::GameListResponse, encodeGameList(publishedGames())});
+                break;
+            }
+            case proto::MsgType::PositionUpdate: {
+                std::string playerName;
+                {
+                    std::lock_guard<std::mutex> lock(g_clientsMutex);
+                    playerName = g_clients[fd].playerName;
+                }
+                if (playerName.empty()) break; // must be logged in to broadcast position
+                broadcastExcept(fd, {proto::MsgType::PositionBroadcast, playerName + "," + payload});
+                break;
+            }
+            case proto::MsgType::FlingEvent: {
+                std::string playerName;
+                {
+                    std::lock_guard<std::mutex> lock(g_clientsMutex);
+                    playerName = g_clients[fd].playerName;
+                }
+                if (playerName.empty()) break;
+                broadcastExcept(fd, {proto::MsgType::FlingEvent, playerName});
+                break;
+            }
+            default:
+                break;
+        }
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(g_clientsMutex);
+        printf("[-] client disconnected: %s (fd=%d)\n",
+               g_clients[fd].playerName.c_str(), fd);
+        g_clients.erase(fd);
+    }
+    close(fd);
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    int port = (argc >= 2) ? std::atoi(argv[1]) : 7777;
+    std::string accountsPath = "accounts.txt";
+
+    Accounts accounts(accountsPath);
+    g_accounts = &accounts;
+
+    int listenFd = socket(AF_INET, SOCK_STREAM, 0);
+    if (listenFd < 0) { perror("socket"); return 1; }
+
+    int yes = 1;
+    setsockopt(listenFd, SOL_SOCKET, SO_REUSEADDR, &yes, sizeof(yes));
+
+    sockaddr_in addr{};
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = INADDR_ANY;
+    addr.sin_port = htons(static_cast<uint16_t>(port));
+
+    if (bind(listenFd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
+        perror("bind");
+        return 1;
+    }
+    if (listen(listenFd, 16) != 0) { perror("listen"); return 1; }
+
+    printf("FlingEngine server listening on port %d\n", port);
+    printf("Accounts file: %s\n", accountsPath.c_str());
+
+    while (true) {
+        sockaddr_in clientAddr{};
+        socklen_t clientLen = sizeof(clientAddr);
+        int clientFd = accept(listenFd, reinterpret_cast<sockaddr*>(&clientAddr), &clientLen);
+        if (clientFd < 0) continue;
+
+        int one = 1;
+        setsockopt(clientFd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+
+        std::thread(handleClient, clientFd).detach();
+    }
+    return 0;
+}
