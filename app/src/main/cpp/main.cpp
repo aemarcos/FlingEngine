@@ -184,7 +184,7 @@ void android_main(struct android_app* app) {
     while (true) {
         int events;
         android_poll_source* source;
-        while (ALooper_pollAll(gs.rendererReady ? 0 : -1, nullptr, &events,
+        while (ALooper_pollOnce(gs.rendererReady ? 0 : -1, nullptr, &events,
                                 reinterpret_cast<void**>(&source)) >= 0) {
             if (source) source->process(app, source);
             if (app->destroyRequested) {
