@@ -53,14 +53,16 @@ vec3 fresnelSchlick(float cosTheta, vec3 f0) {
 }
 void main() {
     vec3 n = normalize(vNormal);
-    vec3 lightDir = normalize(vec3(-0.38, 0.84, 0.40));
+    vec3 lightDir = normalize(vec3(-0.42, 0.88, 0.28));
     vec3 viewDir = normalize(uCameraPos - vWorldPos);
     vec3 halfDir = normalize(lightDir + viewDir);
     float nDotL = max(dot(n, lightDir), 0.0);
     float nDotV = max(dot(n, viewDir), 0.001);
     float nDotH = max(dot(n, halfDir), 0.0);
     float hDotV = max(dot(halfDir, viewDir), 0.0);
-    float roughness = 0.48; // classic plastic with broad, restrained highlights
+
+    // PBR-style plastic: tighter highlights, soft sky/ground bounce and warm sun.
+    float roughness = 0.34;
     vec3 albedo = pow(clamp(uColor, 0.0, 1.0), vec3(2.2));
     vec3 f0 = vec3(0.045);
     vec3 fresnel = fresnelSchlick(hDotV, f0);
@@ -68,16 +70,28 @@ void main() {
     float geometry = geometrySchlickGGX(nDotV, roughness) * geometrySchlickGGX(nDotL, roughness);
     vec3 specular = (distribution * geometry * fresnel) / max(4.0 * nDotV * nDotL, 0.001);
     vec3 diffuse = (1.0 - fresnel) * albedo / PI;
-    vec3 sunColor = vec3(1.0, 0.94, 0.82) * 2.0;
-    float skyHemisphere = 0.5 + 0.5 * n.y;
-    vec3 ambient = mix(vec3(0.055, 0.060, 0.075), vec3(0.25, 0.34, 0.48), skyHemisphere);
-    vec3 lit = ambient * albedo + (diffuse + specular) * sunColor * nDotL;
-    // Filmic compression avoids clipped highlights on yellow and blue classic parts.
-    vec3 mapped = lit / (lit + vec3(1.0));
-    mapped = pow(mapped, vec3(1.0 / 2.2));
-    float fog = smoothstep(30.0, 100.0, distance(uCameraPos, vWorldPos));
-    vec3 sky = vec3(0.48, 0.72, 0.94);
-    fragColor = vec4(mix(mapped, sky, fog), 1.0);
+
+    float skyHemisphere = clamp(n.y * 0.5 + 0.5, 0.0, 1.0);
+    vec3 skyIrradiance = vec3(0.34, 0.46, 0.64);
+    vec3 groundIrradiance = vec3(0.13, 0.115, 0.095);
+    vec3 hemisphereLight = mix(groundIrradiance, skyIrradiance, skyHemisphere);
+    vec3 ambientFresnel = fresnelSchlick(nDotV, f0);
+    vec3 ambientDiffuse = hemisphereLight * albedo * (1.0 - ambientFresnel) * 0.92;
+    vec3 ambientSpecular = skyIrradiance * ambientFresnel * 0.20;
+    float softContact = mix(0.88, 1.0, skyHemisphere);
+
+    vec3 sunRadiance = vec3(3.4, 3.15, 2.78);
+    vec3 directLight = (diffuse + specular) * sunRadiance * nDotL;
+    vec3 linearColor = (ambientDiffuse + ambientSpecular) * softContact + directLight;
+
+    // ACES-like filmic mapping preserves detail in bright yellow/blue avatar parts.
+    vec3 mapped = (linearColor * (2.51 * linearColor + 0.03)) /
+                  (linearColor * (2.43 * linearColor + 0.59) + 0.14);
+    mapped = pow(clamp(mapped, 0.0, 1.0), vec3(1.0 / 2.2));
+    float cameraDistance = distance(uCameraPos, vWorldPos);
+    float fog = 1.0 - exp(-pow(cameraDistance * 0.012, 2.0));
+    vec3 sky = vec3(0.48, 0.70, 0.91);
+    fragColor = vec4(mix(mapped, sky, clamp(fog, 0.0, 0.88)), 1.0);
 }
 )";
 
@@ -443,7 +457,7 @@ void Renderer::drawAvatar(const Character& character, bool localPlayer) {
 
 void Renderer::renderFrame(const PhysicsWorld& world, const Character& character,
                            const std::vector<Character>& remotePlayers, const Camera& camera,
-                           float stickX, float stickZ, float joinElapsedSeconds) {
+                           float stickX, float stickZ) {
     if (display_ == EGL_NO_DISPLAY || surface_ == EGL_NO_SURFACE) return;
     glViewport(0, 0, width_, height_);
     glClearColor(0.48f, 0.72f, 0.94f, 1.0f);
@@ -477,7 +491,6 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
     drawAvatar(character, true);
 
     drawTouchControls(stickX, stickZ);
-    drawJoinOverlay(joinElapsedSeconds);
     eglSwapBuffers(display_, surface_);
 }
 
@@ -558,128 +571,6 @@ void Renderer::drawTouchControls(float stickX, float stickZ) {
     glEnable(GL_DEPTH_TEST);
 }
 
-
-static uint8_t pixelGlyphRow(char c, int row) {
-    if (row < 0 || row >= 7) return 0;
-    static const uint8_t glyphs[26][7] = {
-        {14,17,17,31,17,17,17}, // A
-        {30,17,17,30,17,17,30}, // B
-        {14,17,16,16,16,17,14}, // C
-        {30,17,17,17,17,17,30}, // D
-        {31,16,16,30,16,16,31}, // E
-        {31,16,16,30,16,16,16}, // F
-        {14,17,16,23,17,17,14}, // G
-        {17,17,17,31,17,17,17}, // H
-        {31,4,4,4,4,4,31},      // I
-        {7,2,2,2,18,18,12},     // J
-        {17,18,20,24,20,18,17}, // K
-        {16,16,16,16,16,16,31}, // L
-        {17,27,21,21,17,17,17}, // M
-        {17,25,25,21,19,19,17}, // N
-        {14,17,17,17,17,17,14}, // O
-        {30,17,17,30,16,16,16}, // P
-        {14,17,17,17,21,18,13}, // Q
-        {30,17,17,30,20,18,17}, // R
-        {15,16,16,14,1,1,30},   // S
-        {31,4,4,4,4,4,4},       // T
-        {17,17,17,17,17,17,14}, // U
-        {17,17,17,17,17,10,4},  // V
-        {17,17,17,21,21,21,10}, // W
-        {17,17,10,4,10,17,17},  // X
-        {17,17,10,4,4,4,4},     // Y
-        {31,1,2,4,8,16,31}      // Z
-    };
-    if (c >= 'a' && c <= 'z') c = static_cast<char>(c - 'a' + 'A');
-    if (c < 'A' || c > 'Z') return 0;
-    return glyphs[c - 'A'][row];
-}
-
-void Renderer::drawPixelText(const char* text, float left, float top, float cellW,
-                             float cellH, const float color[4]) {
-    if (!text || !*text || uiProgram_ == 0 || uiVbo_ == 0) return;
-    std::vector<float> vertices;
-    const size_t length = std::strlen(text);
-    vertices.reserve(length * 5u * 7u * 12u);
-    for (size_t ci = 0; ci < length; ++ci) {
-        const char c = text[ci];
-        if (c == ' ') continue;
-        for (int row = 0; row < 7; ++row) {
-            const uint8_t bits = pixelGlyphRow(c, row);
-            for (int col = 0; col < 5; ++col) {
-                if ((bits & (1u << (4 - col))) == 0) continue;
-                const float x0 = left + static_cast<float>(ci) * cellW * 6.f + static_cast<float>(col) * cellW;
-                const float y0 = top - static_cast<float>(row) * cellH;
-                const float x1 = x0 + cellW * 0.78f;
-                const float y1 = y0 - cellH * 0.78f;
-                const float quad[] = {x0,y0, x1,y0, x1,y1, x0,y0, x1,y1, x0,y1};
-                vertices.insert(vertices.end(), std::begin(quad), std::end(quad));
-            }
-        }
-    }
-    if (vertices.empty()) return;
-    glUseProgram(uiProgram_);
-    glUniform4fv(uiColorLoc_, 1, color);
-    glBindBuffer(GL_ARRAY_BUFFER, uiVbo_);
-    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(float)),
-                 vertices.data(), GL_STREAM_DRAW);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), nullptr);
-    glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(vertices.size() / 2u));
-}
-
-void Renderer::drawJoinOverlay(float elapsedSeconds) {
-    // Fully native, frame-driven C++ transition. No Android View animation,
-    // ProgressBar spinner, ValueAnimator or platform transition is involved.
-    constexpr float duration = 2.15f;
-    if (elapsedSeconds < 0.f || elapsedSeconds >= duration || width_ <= 0 || height_ <= 0) return;
-    const float fadeIn = std::min(1.f, elapsedSeconds / 0.20f);
-    const float fadeOut = elapsedSeconds > 1.82f
-        ? std::max(0.f, (duration - elapsedSeconds) / 0.33f) : 1.f;
-    const float alpha = fadeIn * fadeOut;
-    const float aspect = static_cast<float>(width_) / static_cast<float>(height_);
-    const float dim[4] = {0.012f, 0.025f, 0.045f, 0.56f * alpha};
-    const float cardShadow[4] = {0.0f, 0.0f, 0.0f, 0.30f * alpha};
-    const float card[4] = {0.045f, 0.085f, 0.14f, 0.97f * alpha};
-    const float edge[4] = {0.26f, 0.58f, 0.90f, 0.88f * alpha};
-    const float text[4] = {0.94f, 0.97f, 1.0f, alpha};
-    const float muted[4] = {0.53f, 0.69f, 0.82f, alpha};
-    const float barBack[4] = {0.16f, 0.24f, 0.32f, alpha};
-    const float barFill[4] = {0.22f, 0.64f, 0.98f, alpha};
-    const float dotBase[4] = {0.25f, 0.68f, 0.98f, alpha};
-
-    glDisable(GL_DEPTH_TEST);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glUseProgram(uiProgram_);
-    glBindBuffer(GL_ARRAY_BUFFER, uiVbo_);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), nullptr);
-    drawRect(0.f, 0.f, 1.f, 1.f, dim);
-    const float pulse = 1.f + 0.012f * std::sin(elapsedSeconds * 8.f);
-    drawRect(0.f, 0.f, 0.48f * pulse, 0.205f * pulse, cardShadow);
-    drawRect(0.f, 0.f, 0.465f * pulse, 0.190f * pulse, edge);
-    drawRect(0.f, 0.f, 0.458f * pulse, 0.183f * pulse, card);
-    drawRect(0.f, 0.105f, 0.30f, 0.0025f, edge);
-    drawPixelText("ENTRANDO AL JUEGO", -0.365f, 0.135f, 0.0073f, 0.010f, text);
-
-    // A twelve-dot spinner sweeps in C++ time; each dot trails in opacity.
-    for (int i = 0; i < 12; ++i) {
-        const float angle = elapsedSeconds * 5.5f - static_cast<float>(i) * 0.52359878f;
-        const float fade = 1.f - static_cast<float>(i) / 15.f;
-        const float dotColor[4] = {dotBase[0], dotBase[1], dotBase[2], alpha * fade};
-        drawCircle(std::cos(angle) * 0.105f, -0.008f + std::sin(angle) * 0.105f,
-                   0.010f, 0.010f * aspect, dotColor);
-    }
-    drawPixelText("PREPARANDO MUNDO", -0.285f, -0.105f, 0.0062f, 0.0082f, muted);
-    const float progress = std::min(1.f, elapsedSeconds / 1.95f);
-    drawRect(0.f, -0.145f, 0.355f, 0.010f * aspect, barBack);
-    drawRect(-0.355f + 0.355f * progress, -0.145f,
-             0.355f * progress, 0.010f * aspect, barFill);
-    glDisableVertexAttribArray(0);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glDisable(GL_BLEND);
-    glEnable(GL_DEPTH_TEST);
-}
 
 void Renderer::shutdown() {
     boxMesh_.destroy();

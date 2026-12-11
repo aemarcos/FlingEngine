@@ -4,14 +4,14 @@
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:usesCleartextTraffic="true"
         android:hardwareAccelerated="true"
         android:label="@string/app_name"
         android:icon="@drawable/classic_noob_head"
         android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
 
-        <!-- Login + published-games list screen (standard Android Views, via NetBridge JNI) -->
+        <!-- Login + published-games list screen (standard Android Views, Java TCP bridge) -->
         <activity
             android:name=".MainActivity"
             android:exported="true">

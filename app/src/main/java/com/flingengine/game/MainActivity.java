@@ -49,6 +49,9 @@ public class MainActivity extends Activity {
     private String loggedInUser = null;
     private String pendingPassword = null;
     private String activePassword = null;
+    private String rememberedUsername = null;
+    private String rememberedPassword = null;
+    private boolean rememberedLoginInFlight = false;
     private int selectedGameIndex = -1;
 
     @Override
@@ -57,7 +60,13 @@ public class MainActivity extends Activity {
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         serverHost = prefs.getString("host", "127.0.0.1");
         serverPort = prefs.getInt("port", DEFAULT_PORT);
+        SessionStore.Credentials remembered = SessionStore.load(this);
+        if (remembered != null) {
+            rememberedUsername = remembered.username;
+            rememberedPassword = remembered.password;
+        }
         setContentView(buildUi());
+        if (rememberedUsername != null && userField != null) userField.setText(rememberedUsername);
         updateAuthControls();
         connectToServer(false);
         handler.post(pollRunnable);
@@ -360,9 +369,24 @@ public class MainActivity extends Activity {
                 setStatus(ok ? "Conectado a " + host + ":" + port + ". Ya puedes entrar o registrarte." :
                         "No se pudo conectar. Inicia el servidor en Termux y pulsa Reintentar.", !ok);
                 updateAuthControls();
+                if (ok) startRememberedLoginIfNeeded();
                 if (fromButton && !ok) Toast.makeText(this, "Servidor no disponible", Toast.LENGTH_SHORT).show();
             });
         });
+    }
+
+    private void startRememberedLoginIfNeeded() {
+        if (!connected || rememberedLoginInFlight) return;
+        // Use saved credentials on a fresh launch, or the in-memory session
+        // after a temporary network reconnect during the same app process.
+        final String user = rememberedUsername != null ? rememberedUsername : loggedInUser;
+        final String password = rememberedPassword != null ? rememberedPassword : activePassword;
+        if (user == null || password == null) return;
+        rememberedLoginInFlight = true;
+        pendingPassword = password;
+        if (userField != null) userField.setText(user);
+        setStatus("Restaurando la sesión de " + user + "...", false);
+        io.execute(() -> net.nativeLogin(user, password));
     }
 
     private void submitAuth(boolean register) {
@@ -412,6 +436,12 @@ public class MainActivity extends Activity {
             boolean nativeConnected = net.nativeIsConnected();
             if (connected && !nativeConnected) {
                 connected = false;
+                if (loggedInUser != null && activePassword != null) {
+                    rememberedUsername = loggedInUser;
+                    rememberedPassword = activePassword;
+                    loggedInUser = null;
+                    activePassword = null;
+                }
                 setStatus("Se perdió la conexión. Inicia el servidor y pulsa Reintentar.", true);
                 updateAuthControls();
             }
@@ -427,16 +457,34 @@ public class MainActivity extends Activity {
         catch (NumberFormatException ex) { return; }
         String payload = encoded.substring(sep + 1);
         if (type == 3) {
-            // A successful registration/login returns the username. Keep the
-            // password in memory only so the NativeActivity's separate socket
-            // can authenticate; it is never written to SharedPreferences.
+            // Keep the remembered password encrypted with a device-bound Android Keystore key.
             loggedInUser = payload;
             activePassword = pendingPassword;
             pendingPassword = null;
-            setStatus("Sesión iniciada como " + loggedInUser + ". Cargando juegos...", false);
+            rememberedLoginInFlight = false;
+            rememberedUsername = null;
+            rememberedPassword = null;
+            boolean sessionSaved = true;
+            if (activePassword != null) {
+                try {
+                    SessionStore.save(this, loggedInUser, activePassword);
+                } catch (Exception storageError) {
+                    sessionSaved = false;
+                }
+            }
+            setStatus(sessionSaved
+                    ? "Sesión iniciada como " + loggedInUser + ". Cargando juegos..."
+                    : "Sesión iniciada como " + loggedInUser + ", pero no se pudo guardar el acceso en este dispositivo.",
+                    !sessionSaved);
             updateAuthControls();
             io.execute(net::nativeRequestGameList);
         } else if (type == 4 || type == 99) {
+            if (rememberedLoginInFlight) {
+                SessionStore.clear(this);
+                rememberedLoginInFlight = false;
+                rememberedUsername = null;
+                rememberedPassword = null;
+            }
             activePassword = null;
             pendingPassword = null;
             updateAuthControls();
@@ -467,7 +515,8 @@ public class MainActivity extends Activity {
                 row.setGravity(Gravity.CENTER_VERTICAL);
                 row.setPadding(dp(10), dp(9), dp(10), dp(9));
                 row.setBackground(rounded(Color.rgb(17, 31, 48), Color.rgb(58, 80, 106), 10));
-                ImageView icon = image(R.drawable.floating_island_scene, 54, 48, "Mapa de juego");
+                ImageView icon = image(gameThumbnail(game), 76, 54, "Miniatura del juego " + game[1]);
+                icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
                 row.addView(icon);
                 LinearLayout details = new LinearLayout(this);
                 details.setOrientation(LinearLayout.VERTICAL);
@@ -500,14 +549,31 @@ public class MainActivity extends Activity {
             setStatus("Conecta el servidor, inicia sesión y selecciona un juego.", true);
             return;
         }
-        String gameId = games.get(selectedGameIndex)[0];
+        String[] selectedGame = games.get(selectedGameIndex);
+        String gameId = selectedGame[0];
         Intent intent = new Intent(this, GameNativeActivity.class);
         intent.putExtra("game_id", gameId);
+        intent.putExtra("game_title", selectedGame.length > 1 ? selectedGame[1] : "Partida FlingEngine");
+        intent.putExtra("game_thumbnail_res", gameThumbnail(selectedGame));
         intent.putExtra("server_host", serverHost);
         intent.putExtra("server_port", serverPort);
         intent.putExtra("player_name", loggedInUser);
         intent.putExtra("player_password", activePassword == null ? "" : activePassword);
         startActivity(intent);
+    }
+
+    private int gameThumbnail(String[] game) {
+        String id = game != null && game.length > 0 && game[0] != null
+                ? game[0].toLowerCase(java.util.Locale.ROOT) : "";
+        String text = game != null && game.length > 2 && game[2] != null
+                ? game[2].toLowerCase(java.util.Locale.ROOT) : "";
+        if (id.contains("obby") || text.contains("obstaculo") || text.contains("obstacle")) {
+            return R.drawable.obstacle_course_platform;
+        }
+        if (id.contains("island") || text.contains("isla")) {
+            return R.drawable.floating_island_scene;
+        }
+        return R.drawable.classic_town_scene;
     }
 
     private void showGames() {

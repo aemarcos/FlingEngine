@@ -1,4 +1,4 @@
-# FlingEngine 0.5.0
+# FlingEngine 0.5.1
 
 FlingEngine es un cliente de juego 3D Android nativo: movimiento, colisiones,
 Fling, simulación del personaje y red de partida corren en C++ dentro del
@@ -7,10 +7,21 @@ no se fuerza un renderizador 3D por software en CPU, porque eso perjudicaría
 seriamente el rendimiento y la batería.
 
 El avatar es clásico R6, con cabeza cilíndrica amarilla y una cara PNG 2D.
-Las animaciones de juego y la transición de entrada son temporizadas y
-renderizadas en C++; no usan `View.animate()`, `ValueAnimator` ni animaciones
-del sistema Android. Android solo presenta la interfaz de chat y el WebView
-de Robad Studio.
+Las animaciones del personaje y las físicas se calculan en C++. El renderer
+EGL/OpenGL ES solo se crea cuando se abre una partida; la pantalla principal
+no inicializa el motor 3D. La unión se cubre con una capa de carga Android de
+pantalla completa y el chat se muestra sobre el juego. Robad Studio se abre
+en un WebView separado.
+
+
+## Cambios 0.5.1
+
+- La pantalla principal usa un puente TCP Java independiente. `libflingengine` y el renderer EGL/OpenGL ES se cargan al abrir una partida en `GameNativeActivity`, no al abrir la aplicación.
+- El inicio de sesión puede restaurarse al reabrir la aplicación. La contraseña recordada se cifra con AES-GCM y una clave no exportable de Android Keystore; no se guarda en texto plano.
+- La unión a una partida muestra una capa de pantalla completa con miniatura del juego, título y un cuadrado que gira, hace una pausa y vuelve a girar. La capa desaparece después del primer frame 3D listo y de completar el tiempo mínimo de presentación.
+- La lista de juegos elige miniaturas locales según el identificador/tipo de juego (Obby, isla o ciudad clásica). El protocolo TCP actual no transporta todavía una URL de miniatura personalizada desde el servidor.
+- Se mejora la iluminación PBR del renderer: sol direccional cálido, iluminación hemisférica de cielo/suelo, reflejos especulares más definidos y tone mapping filmic. No se añade shadow mapping dinámico en esta versión.
+- Se conserva la plataforma Robad y el chat del juego.
 
 ## Cambios 0.5.0
 
@@ -74,9 +85,9 @@ restricción `noexec`, que causa `Permission denied` al lanzar el binario C++.
 ```bash
 pkg update -y
 pkg install -y unzip clang nodejs-lts curl
-mkdir -p "$HOME/FlingEngine_v0.5.0"
-unzip -oq "$HOME/storage/downloads/FlingEngine_v0.5.0_SOURCE.zip" -d "$HOME"
-cd "$HOME/FlingEngine_v0.5.0"
+mkdir -p "$HOME/FlingEngine_v0.5.1"
+unzip -oq "$HOME/storage/downloads/FlingEngine_v0.5.1_SOURCE.zip" -d "$HOME"
+cd "$HOME/FlingEngine_v0.5.1"
 bash start-all-termux.sh 7777
 ```
 
@@ -88,7 +99,7 @@ Studio**. Mantén Termux abierto mientras usas los servidores.
 Para detener solo el servidor web Robad si se arrancó desde otro terminal:
 
 ```bash
-cd "$HOME/FlingEngine_v0.5.0"
+cd "$HOME/FlingEngine_v0.5.1"
 bash stop-robad-termux.sh
 ```
 

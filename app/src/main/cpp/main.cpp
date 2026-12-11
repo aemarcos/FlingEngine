@@ -407,6 +407,7 @@ void android_main(struct android_app* app) {
 
     auto lastTime = std::chrono::steady_clock::now();
     float joinElapsedSeconds = 0.f;
+    bool joinReadyNotified = false;
     while (true) {
         int events = 0;
         android_poll_source* source = nullptr;
@@ -473,7 +474,14 @@ void android_main(struct android_app* app) {
 
         if (gs.rendererReady) {
             gs.renderer.renderFrame(gs.world, gs.player, gs.remotePlayers,
-                                    gs.camera, gs.moveX, gs.moveZ, joinElapsedSeconds);
+                                    gs.camera, gs.moveX, gs.moveZ);
+            // Let the first real 3D frame reach the screen before hiding the
+            // full-screen Java join card. The Java overlay enforces its own
+            // minimum visibility time so the spinner completes full cycles.
+            if (!joinReadyNotified && joinElapsedSeconds >= 1.85f) {
+                callActivityVoid(app, "onGameReady");
+                joinReadyNotified = true;
+            }
         }
     }
 }
