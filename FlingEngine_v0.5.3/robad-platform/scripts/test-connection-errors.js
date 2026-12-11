@@ -1,0 +1,18 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const client = fs.readFileSync('public/client-v1.9.91.js', 'utf8');
+const server = fs.readFileSync('server.js', 'utf8');
+for (const code of [491,404,301,100]) assert.ok(client.includes(`${code}:`), `client error ${code}`);
+assert.ok(client.includes('}, 4000);'), 'remote walking-in-place preview starts after four seconds');
+assert.ok(client.includes('}, 10_000);'), 'confirmed internet/server failures are checked after ten seconds');
+assert.ok(client.includes('finishGameRequestFailure(target), 30_000)'), 'persistent game-request failures require thirty seconds');
+assert.ok(client.includes("target.timeout(2200).emit('game:request-probe'"), 'client sends an acknowledged game request probe');
+assert.ok(client.includes("return 0;"), 'healthy HTTP server is not immediately misclassified as Error 491');
+assert.ok(client.includes('code === 0 ? 491 : code'), 'Error 491 is used only after the request-failure timer and healthy server probe');
+assert.ok(client.includes('Date.now() - gameRequestFailureStartedAt < 30_000'), 'showing Error 491 is guarded by the full 30-second window');
+assert.ok(client.includes('navigator.onLine === false'), 'offline detection maps to no-internet path');
+assert.ok(client.includes('/healthz?check='), 'server health probe distinguishes a crash');
+assert.ok(server.includes("socket.on('game:request-probe'"), 'server acknowledges game request probe');
+assert.ok(server.includes('errorCode: normalShutdown ? 100 : 301'), 'server sends 100 for intentional shutdown and 301 for crash');
+console.log('OK: Error 491 waits 30s for failed JS game requests; 404/301/100 remain separate.');

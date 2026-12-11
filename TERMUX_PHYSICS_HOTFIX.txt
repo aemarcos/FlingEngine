@@ -1,0 +1,8 @@
+FlingEngine 0.5.3 - Termux Spring Physics compatibility hotfix
+
+This overlay fixes the bridge validation that rejected a locally compiled
+Termux ARM64 ELF after build-termux.sh succeeded. It also adds a real PING/PONG
+preflight in start-all-termux.sh before launching Robad.
+
+Apply by extracting this ZIP over the existing FlingEngine project root.
+It does not replace account data, game data, APK assets, or the Android app.

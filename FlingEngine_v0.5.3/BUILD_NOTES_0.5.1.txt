@@ -1,0 +1,20 @@
+FlingEngine 0.5.1 — cambios de carga, sesión y renderizado
+
+CAMBIOS
+- La pantalla principal ya no carga libflingengine para las operaciones de red; NetBridge usa Java TCP con el mismo framing binario (4 bytes de longitud big-endian + "tipo|payload").
+- El renderer C++/EGL se carga únicamente al abrir GameNativeActivity desde una partida.
+- Sesión recordada: credenciales cifradas AES/GCM con clave no exportable de Android Keystore. La contraseña no se almacena en texto plano en SharedPreferences.
+- Unión a partida: overlay Android de pantalla completa, miniatura, nombre real de la partida y spinner cuadrado que rota, pausa y vuelve a rotar. C++ notifica a Java después del primer frame y el overlay respeta un mínimo de presentación.
+- Selección de miniatura local según id/descripcion para juegos tipo Obby, isla o ciudad clásica. El protocolo TCP actual no entrega miniaturas personalizadas por URL.
+- Shader PBR mejorado con sol direccional cálido, bounce hemisférico, reflejos GGX más nítidos y tone mapping filmic.
+- Robad Studio, chat, físicas y servidor permanecen en el proyecto.
+
+SEGURIDAD / SESION
+- La clave AES vive en Android Keystore y no se incluye en el ZIP.
+- allowBackup=false evita restaurar preferencias cifradas sin la clave Keystore del dispositivo original.
+- Si la autenticación automática es rechazada por el servidor, se borra la sesión almacenada y se solicita iniciar sesión manualmente.
+
+LIMITES
+- No se ha añadido shadow mapping dinámico en esta versión.
+- Las miniaturas son recursos incluidos; el protocolo TCP actual no envía URLs de thumbnails.
+- La APK final debe compilarse con GitHub Actions y probarse en el teléfono real. No se afirma que ya haya sido instalada en un dispositivo físico.

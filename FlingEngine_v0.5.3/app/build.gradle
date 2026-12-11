@@ -1,0 +1,74 @@
+plugins {
+    id 'com.android.application'
+}
+
+// CI provides one persistent signing key through GitHub Secrets. Using the
+// same certificate on every Actions run lets Android update the app in place
+// instead of forcing uninstall/reinstall (which deletes preferences/Keystore).
+def stableKeystorePath = System.getenv("FLINGENGINE_KEYSTORE_PATH")
+def stableKeystorePassword = System.getenv("FLINGENGINE_KEYSTORE_PASSWORD")
+def stableKeyAlias = System.getenv("FLINGENGINE_KEY_ALIAS")
+def stableKeyPassword = System.getenv("FLINGENGINE_KEY_PASSWORD")
+def hasStableSigning = [stableKeystorePath, stableKeystorePassword, stableKeyAlias, stableKeyPassword].every { it != null && !it.isEmpty() }
+
+android {
+    namespace 'com.flingengine.game'
+    compileSdk 34
+    ndkVersion "28.2.13676358"
+
+    defaultConfig {
+        applicationId "com.flingengine.game"
+        minSdk 24
+        targetSdk 34
+        versionCode 9
+        versionName "0.5.3"
+
+        externalNativeBuild {
+            cmake {
+                cppFlags "-std=c++17"
+                arguments "-DANDROID_STL=c++_shared"
+            }
+        }
+        ndk {
+            // Start with the common 64-bit targets; add others as needed.
+            abiFilters "arm64-v8a", "x86_64"
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path "src/main/cpp/CMakeLists.txt"
+            version "3.22.1"
+        }
+    }
+
+    signingConfigs {
+        stableCi {
+            if (hasStableSigning) {
+                storeFile file(stableKeystorePath)
+                storeType "PKCS12"
+                storePassword stableKeystorePassword
+                keyAlias stableKeyAlias
+                keyPassword stableKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            if (hasStableSigning) signingConfig signingConfigs.stableCi
+        }
+        release {
+            minifyEnabled false
+            if (hasStableSigning) signingConfig signingConfigs.stableCi
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.6.1'
+}

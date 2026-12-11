@@ -1,0 +1,26 @@
+'use strict';
+const fs = require('node:fs');
+const assert = require('node:assert/strict');
+const server = fs.readFileSync('server.js', 'utf8');
+const client = fs.readFileSync('public/client.js', 'utf8');
+const helpers = fs.readFileSync('scripts/world-chunks.js', 'utf8');
+
+assert.match(helpers, /const MAX_WORLD_BLOCKS = 8_000_000/);
+assert.match(helpers, /const MAX_BLOCKS_PER_CHUNK = 2_048/);
+assert.match(helpers, /const CHUNK_SIZE = 64/);
+assert.match(server, /app\.get\('\/api\/games\/:id\/chunks\/:cx\/:cz'/);
+assert.match(server, /app\.get\('\/api\/games\/:id\/studio\/chunks\/:cx\/:cz'/);
+assert.match(server, /app\.put\('\/api\/games\/:id\/studio\/chunks\/:cx\/:cz'/);
+assert.match(server, /socket\.on\('world:request-chunks'/);
+assert.match(server, /function replacePersistedRuntimePart\(/);
+assert.match(server, /function removePersistedRuntimePart\(/);
+assert.match(server, /syncChunkedRoomWorld\(game, world\)/);
+assert.match(client, /blocks: \(!editingId \|\| studioChunkedGame\) \? \[\] : studioDraftBlocks/);
+assert.match(client, /for \(const \[key, chunkBlocks\] of newProjectGroups\)/);
+assert.match(client, /\/studio\/chunks\/\$\{cx\}\/\$\{cz\}/);
+assert.match(client, /studioDirtyChunkKeys\.delete\(key\)/);
+assert.match(client, /8_000_000/);
+assert.match(client, /Number\.isFinite\(Number\(savedChunk\.blockCount\)\)/);
+assert.match(client, /if \(editingId\) \{\s+const returnedProjectCount/);
+assert.match(server, /if \(!game\.world\?\.chunked\) return;/);
+console.log('OK: 17 comprobaciones de integración para publicación y streaming por chunks.');

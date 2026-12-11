@@ -1,0 +1,10 @@
+.gradle/
+**/build/
+**/.cxx/
+server/fling_server
+server/accounts.txt
+robad-platform/node_modules/
+robad-platform/data/
+robad-platform/*.log
+.robad-sidecar.pid
+robad-platform/package-lock.json

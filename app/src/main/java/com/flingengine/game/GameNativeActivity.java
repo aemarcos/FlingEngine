@@ -1,6 +1,7 @@
 package com.flingengine.game;
 
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.app.NativeActivity;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -9,6 +10,7 @@ import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
@@ -18,6 +20,7 @@ import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.Window;
 import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
@@ -34,6 +37,7 @@ public class GameNativeActivity extends NativeActivity {
     private TextView chatPanel;
     private FrameLayout overlayRoot;
     private FrameLayout joiningOverlay;
+    private Dialog joiningDialog;
     private long joiningStartedAt;
     private TextView joiningStatusText;
     private int joiningStatusIndex;
@@ -225,9 +229,34 @@ public class GameNativeActivity extends NativeActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
                 Gravity.CENTER);
         joiningOverlay.addView(content, contentParams);
-        addContentView(joiningOverlay, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        joiningOverlay.bringToFront();
+
+        // NativeActivity's EGL/ANativeWindow surface can cover ordinary content
+        // views added with addContentView(). A dedicated Dialog owns a separate
+        // Android window, so the join screen is reliably composited above the
+        // native game surface while the renderer initializes.
+        joiningDialog = new Dialog(this);
+        joiningDialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        joiningDialog.setContentView(joiningOverlay);
+        joiningDialog.setCancelable(false);
+        joiningDialog.setCanceledOnTouchOutside(false);
+        joiningDialog.show();
+        Window joinWindow = joiningDialog.getWindow();
+        if (joinWindow != null) {
+            joinWindow.setBackgroundDrawable(new ColorDrawable(Color.WHITE));
+            joinWindow.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            joinWindow.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN);
+            joinWindow.setLayout(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT);
+            joinWindow.setGravity(Gravity.FILL);
+            joinWindow.getDecorView().setSystemUiVisibility(
+                    View.SYSTEM_UI_FLAG_FULLSCREEN
+                            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                            | View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+                            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+                            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN);
+        }
         joiningStatusIndex = 0;
         ui.removeCallbacks(joiningStatusCycle);
         ui.postDelayed(joiningStatusCycle, 1250L);
@@ -243,8 +272,10 @@ public class GameNativeActivity extends NativeActivity {
             ui.postDelayed(() -> {
                 if (joiningOverlay != null) {
                     ui.removeCallbacks(joiningStatusCycle);
-                    ViewGroup parent = (ViewGroup) joiningOverlay.getParent();
-                    if (parent != null) parent.removeView(joiningOverlay);
+                    if (joiningDialog != null && joiningDialog.isShowing()) {
+                        joiningDialog.dismiss();
+                    }
+                    joiningDialog = null;
                     joiningOverlay = null;
                     joiningStatusText = null;
                 }
@@ -368,6 +399,9 @@ public class GameNativeActivity extends NativeActivity {
     @Override
     protected void onDestroy() {
         ui.removeCallbacks(joiningStatusCycle);
+        if (joiningDialog != null && joiningDialog.isShowing()) joiningDialog.dismiss();
+        joiningDialog = null;
+        joiningOverlay = null;
         super.onDestroy();
     }
 

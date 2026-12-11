@@ -50,6 +50,11 @@ else
   fi
   echo "=== Preparando Spring Physics C++ para Termux ==="
   (cd "$ROBAD" && bash native-physics/build-termux.sh)
+  ENGINE_BIN="$ROBAD/native-physics/build/aemarcos-spring-physics"
+  [[ -x "$ENGINE_BIN" ]] || fail "Spring Physics se compiló pero el ejecutable no tiene permiso de ejecución: $ENGINE_BIN"
+  ENGINE_REPLY="$(printf 'PING\nQUIT\n' | "$ENGINE_BIN" 2>&1 | head -n 1)"
+  [[ "$ENGINE_REPLY" == "PONG,SPRING_PHYSICS_CPP,1" ]] || fail "El ejecutable Spring Physics no respondió al PING. Respuesta: ${ENGINE_REPLY:-vacía}. No iniciaré Robad sin el motor C++ funcional."
+  echo "Spring Physics C++ validado: PING/PONG correcto."
   echo "=== Iniciando Robad 2014 v1.9.110 en puerto $WEB_PORT ==="
   (cd "$ROBAD" && nohup env PORT="$WEB_PORT" node server.js >> "$LOG_FILE" 2>&1 & echo $! > "$PID_FILE")
   OWN_WEB=1

@@ -1,0 +1,51 @@
+name: Build APK
+
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Install NDK and CMake
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null || true
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358" "cmake;3.22.1" "platforms;android-34"
+
+      - name: Prepare persistent Android signing key
+        env:
+          FLINGENGINE_KEYSTORE_BASE64: ${{ secrets.FLINGENGINE_KEYSTORE_BASE64 }}
+          FLINGENGINE_KEYSTORE_PASSWORD: ${{ secrets.FLINGENGINE_KEYSTORE_PASSWORD }}
+          FLINGENGINE_KEY_ALIAS: flingengine
+          FLINGENGINE_KEY_PASSWORD: ${{ secrets.FLINGENGINE_KEYSTORE_PASSWORD }}
+        run: |
+          test -n "$FLINGENGINE_KEYSTORE_BASE64" || { echo "Missing FLINGENGINE_KEYSTORE_BASE64 secret."; exit 1; }
+          test -n "$FLINGENGINE_KEYSTORE_PASSWORD" || { echo "Missing FLINGENGINE_KEYSTORE_PASSWORD secret."; exit 1; }
+          KEY_PATH="$RUNNER_TEMP/flingengine-ci.jks"
+          printf '%s' "$FLINGENGINE_KEYSTORE_BASE64" | base64 --decode > "$KEY_PATH"
+          test -s "$KEY_PATH"
+          chmod 600 "$KEY_PATH"
+          {
+            echo "FLINGENGINE_KEYSTORE_PATH=$KEY_PATH"
+            echo "FLINGENGINE_KEYSTORE_PASSWORD=$FLINGENGINE_KEYSTORE_PASSWORD"
+            echo "FLINGENGINE_KEY_ALIAS=flingengine"
+            echo "FLINGENGINE_KEY_PASSWORD=$FLINGENGINE_KEYSTORE_PASSWORD"
+          } >> "$GITHUB_ENV"
+
+      - name: Build debug APK
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FlingEngine-v0.5.3-debug-apk
+          path: app/build/outputs/apk/debug/*.apk

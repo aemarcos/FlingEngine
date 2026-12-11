@@ -22,6 +22,9 @@ assert.match(css, /animation:\s*robad-loading-square-spin/, 'Web square must run
 assert.match(client, /Uniéndote a \$\{gameName\}/, 'Web loader must name the selected experience');
 assert.match(native, /R\.drawable\.robad_logo/, 'Native loader must display the Robad logo');
 assert.match(native, /class JoinSpinnerView/, 'Native loader must retain a custom square spinner');
+assert.match(native, /joiningDialog = new Dialog\(this\)/, 'Native join UI must use a separate window above the NativeActivity surface');
+assert.match(native, /joiningDialog\.setContentView\(joiningOverlay\)/, 'Native join dialog must own the loader view');
+assert.match(native, /joiningDialog\.dismiss\(\)/, 'Native join dialog must close when the game is ready');
 assert.match(native, /\(elapsed \/ 900f\) \* 360f/, 'Native square must rotate continuously');
 assert.match(native, /class JoinProgressView/, 'Native loader must retain its animated progress bar');
 assert.match(native, /joiningStages/, 'Native loader must show loading stages');

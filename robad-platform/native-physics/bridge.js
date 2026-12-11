@@ -28,11 +28,24 @@ function hasCompatibleBuild() {
   if (process.env.AEMARCOS_SPRING_ENGINE_BIN) return true;
   try {
     const info = JSON.parse(fs.readFileSync(BUILD_INFO_PATH, 'utf8'));
-    return info.platform === process.platform &&
-      info.arch === process.arch &&
-      info.runtime === runtimeTag() &&
-      info.engine === 'aemarcos-spring-physics-cpp17-v1' &&
-      fs.statSync(binaryPath).mtimeMs >= fs.statSync(path.join(__dirname, 'engine.cpp')).mtimeMs;
+    const runtime = runtimeTag();
+    const archMatches = info.arch === process.arch;
+    const runtimeMatches = info.runtime === runtime;
+    // Termux can report its Android userspace as either "android" or "linux"
+    // depending on the Node.js build. The binary was compiled locally by
+    // build-termux.sh, so runtime + ABI + engine stamp are the authoritative
+    // compatibility checks; a strict platform-name or mtime comparison can
+    // incorrectly reject a freshly compiled, working ARM64 executable.
+    const platformMatches = info.platform === process.platform ||
+      (runtime === 'termux' && ['android', 'linux'].includes(info.platform));
+    const engineMatches = info.engine === 'aemarcos-spring-physics-cpp17-v1';
+    const stat = fs.statSync(binaryPath);
+    if (!stat.isFile() || stat.size < 4) return false;
+    const fd = fs.openSync(binaryPath, 'r');
+    const magic = Buffer.alloc(4);
+    try { fs.readSync(fd, magic, 0, 4, 0); } finally { fs.closeSync(fd); }
+    const isElf = magic.equals(Buffer.from([0x7f, 0x45, 0x4c, 0x46]));
+    return archMatches && runtimeMatches && platformMatches && engineMatches && isElf;
   } catch {
     // Unstamped binaries may have been compiled for Linux/glibc on another device.
     return false;

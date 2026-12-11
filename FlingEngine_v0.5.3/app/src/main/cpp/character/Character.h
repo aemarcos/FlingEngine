@@ -1,0 +1,242 @@
+#pragma once
+#include "../physics/RigidBody.h"
+#include "../physics/FlingSystem.h"
+#include "AnimationController.h"
+#include <algorithm>
+#include <cmath>
+#include <string>
+
+namespace fling {
+
+// Classic R6-style avatar data. The renderer builds the six visible parts
+// procedurally; no external model or skeletal asset is required.
+class Character {
+public:
+    std::string playerName;
+    RigidBody body;
+    AnimationController anim;
+
+    // Classic 2014 palette: yellow head/arms, blue shirt, green legs.
+    Vec3 headColor{1.00f, 0.78f, 0.12f};
+    Vec3 armColor{1.00f, 0.72f, 0.08f};
+    Vec3 torsoColor{0.08f, 0.34f, 0.86f};
+    Vec3 legColor{0.16f, 0.66f, 0.16f};
+    Vec3 faceColor{0.035f, 0.025f, 0.018f};
+
+    float walkSpeed = 4.5f;
+    float jumpSpeed = 5.5f;
+
+    Character() {
+        body.height = 1.8f;
+        body.radius = 0.34f;
+        body.mass = 70.f;
+    }
+
+    bool tryJump(const PhysicsWorld& world) {
+        const float floorCenter = world.groundY + body.height * 0.5f;
+        if (anim.isControlLocked() || body.position.y > floorCenter + 0.07f || body.velocity.y > 0.1f) {
+            return false;
+        }
+        body.position.y = floorCenter;
+        body.velocity.y = jumpSpeed;
+        return true;
+    }
+
+    // Input is buffered and converted into acceleration in update(), avoiding
+    // abrupt stops and making keyboard/gamepad/touch input share one path.
+    void applyMoveInput(const Vec3& inputDir, float /*dt*/) {
+        if (anim.isControlLocked()) {
+            moveInput_ = {};
+            return;
+        }
+        moveInput_ = inputDir;
+        const float len = std::sqrt(moveInput_.x * moveInput_.x + moveInput_.z * moveInput_.z);
+        if (len > 1.f) {
+            moveInput_.x /= len;
+            moveInput_.z /= len;
+        }
+    }
+
+    void update(FlingSystem& flingSystem, const PhysicsWorld& world, float dt) {
+        dt = std::max(0.f, std::min(dt, 0.05f));
+        const bool flingingAtStart = anim.isPhysicsDriven();
+        const Vec3 previousPosition = body.position;
+
+        if (!flingingAtStart) {
+            const float floorCenter = world.groundY + body.height * 0.5f;
+            const bool grounded = body.position.y <= floorCenter + 0.045f && body.velocity.y <= 0.15f;
+
+            if (anim.state() == AnimState::Normal) {
+                const float targetX = moveInput_.x * walkSpeed;
+                const float targetZ = moveInput_.z * walkSpeed;
+                const float accel = grounded ? 24.f : 8.f;
+                body.velocity.x = approach(body.velocity.x, targetX, accel * dt);
+                body.velocity.z = approach(body.velocity.z, targetZ, accel * dt);
+
+                const float inputMagnitude = std::sqrt(moveInput_.x * moveInput_.x + moveInput_.z * moveInput_.z);
+                if (inputMagnitude > 0.08f) {
+                    const float targetYaw = std::atan2(moveInput_.x, moveInput_.z);
+                    float yawDelta = targetYaw - facingYaw;
+                    while (yawDelta > 3.14159265f) yawDelta -= 6.28318531f;
+                    while (yawDelta < -3.14159265f) yawDelta += 6.28318531f;
+                    facingYaw += yawDelta * (1.f - std::exp(-13.f * dt));
+                }
+                const float horizontalSpeed = std::sqrt(body.velocity.x * body.velocity.x + body.velocity.z * body.velocity.z);
+                gaitBlend_ = approach(gaitBlend_, std::min(1.f, horizontalSpeed / walkSpeed), 9.f * dt);
+                if (gaitBlend_ > 0.02f) gaitPhase_ += dt * (5.5f + horizontalSpeed * 1.6f);
+                else idleTime_ += dt;
+            } else {
+                // During get-up, damp horizontal sliding and gradually restore upright pose.
+                const float damping = std::exp(-5.5f * dt);
+                body.velocity.x *= damping;
+                body.velocity.z *= damping;
+                body.orientation.angleRad *= std::exp(-7.f * dt);
+                gaitBlend_ = approach(gaitBlend_, 0.f, 7.f * dt);
+                moveInput_ = {};
+            }
+
+            body.velocity.y -= world.gravity * dt;
+            body.position += body.velocity * dt;
+            if (body.position.y < floorCenter) {
+                body.position.y = floorCenter;
+                if (body.velocity.y < 0.f) body.velocity.y = 0.f;
+            }
+        }
+
+        // FlingSystem owns the rigid-body path and the three-second stiff state.
+        flingSystem.update(body, anim, world, dt, previousPosition);
+
+        // Resolve ordinary solid blocks while the avatar is under player control.
+        // A high-speed hit against a crazy block has already switched to Flinging.
+        if (!anim.isPhysicsDriven() && anim.state() == AnimState::Normal) {
+            CollisionHit hit = world.testCharacterCollision(body.position, body.radius, body.height);
+            if (hit.hit && hit.block) {
+                body.position += hit.contactNormal * hit.penetration;
+                const float intoSurface = Vec3::dot(body.velocity, hit.contactNormal);
+                if (intoSurface < 0.f) {
+                    body.velocity -= hit.contactNormal * intoSurface;
+                }
+            }
+        }
+
+        if (anim.state() == AnimState::Normal && std::fabs(body.orientation.angleRad) < 0.015f) {
+            body.orientation.angleRad = 0.f;
+        }
+    }
+
+    Mat4 worldMatrix() const {
+        Vec3 visualPosition = body.position;
+        if (anim.state() == AnimState::Normal) {
+            const float walkBounce = std::fabs(std::sin(gaitPhase_ * 2.05f)) * 0.028f * gaitBlend_;
+            const float unevenStep = std::sin(gaitPhase_ * 3.15f + 0.35f) * 0.006f * gaitBlend_;
+            visualPosition.y += walkBounce + unevenStep + idleBob() * (1.f - gaitBlend_);
+        }
+        Mat4 base = Mat4::multiply(Mat4::translation(visualPosition),
+                                   Mat4::rotation({0.f, 1.f, 0.f}, facingYaw));
+        if (anim.isPhysicsDriven() || anim.state() == AnimState::GettingUp) {
+            base = Mat4::multiply(base, Mat4::rotation(body.orientation.axis, body.orientation.angleRad));
+        } else {
+            // Slightly awkward old-school R6 torso sway. Every part shares this
+            // same root transform, so no limb or head can drift away from the body.
+            const float forwardLean = -0.052f * gaitBlend_ +
+                                      std::sin(gaitPhase_ * 2.0f) * 0.026f * gaitBlend_;
+            const float sideSway = std::sin(gaitPhase_ * 0.93f) * 0.031f * gaitBlend_ +
+                                   std::sin(gaitPhase_ * 2.65f + 0.8f) * 0.010f * gaitBlend_ +
+                                   std::sin(idleTime_ * 1.3f) * 0.013f * (1.f - gaitBlend_);
+            base = Mat4::multiply(base, Mat4::rotation({1.f, 0.f, 0.f}, forwardLean));
+            base = Mat4::multiply(base, Mat4::rotation({0.f, 0.f, 1.f}, sideSway));
+        }
+        return base;
+    }
+
+    float walkSwing() const {
+        // The old R6 cadence is slightly uneven rather than a modern smooth
+        // mocap loop, but it remains anchored to the shared avatar root.
+        return (std::sin(gaitPhase_) * 0.78f +
+                std::sin(gaitPhase_ * 2.1f + 0.45f) * 0.075f) * gaitBlend_;
+    }
+
+    float classicLimbWobble() const {
+        return (std::sin(gaitPhase_ * 1.7f + 0.9f) * 0.12f * gaitBlend_) +
+               (std::sin(idleTime_ * 2.4f) * 0.025f * (1.f - gaitBlend_));
+    }
+
+    float headBob() const {
+        return std::sin(gaitPhase_ * 2.0f + 0.25f) * 0.012f * gaitBlend_ +
+               std::sin(idleTime_ * 1.8f) * 0.008f * (1.f - gaitBlend_);
+    }
+
+    float idleBob() const {
+        return std::sin(idleTime_ * 1.8f) * 0.012f * (1.f - gaitBlend_);
+    }
+
+    float moveBlend() const { return gaitBlend_; }
+    float yaw() const { return facingYaw; }
+
+    void resetToSpawn(const Vec3& spawnPosition) {
+        body = RigidBody{};
+        body.height = 1.8f;
+        body.radius = 0.34f;
+        body.position = spawnPosition;
+        anim.reset();
+        facingYaw = 0.f;
+        moveInput_ = {};
+        gaitPhase_ = gaitBlend_ = idleTime_ = 0.f;
+    }
+
+    // Remote updates are interpolated so 15 Hz network packets still look smooth
+    // at the renderer's frame rate.
+    void setRemotePose(const Vec3& position, float yawRadians) {
+        if (!remoteInitialized_) {
+            body.position = position;
+            remoteInitialized_ = true;
+        }
+        remoteTargetPosition_ = position;
+        remoteTargetYaw_ = yawRadians;
+        body.velocity = {};
+    }
+
+    void triggerRemoteFling() {
+        anim.triggerFling();
+        body.angularVelocity = {3.8f, 7.2f, 2.6f};
+    }
+
+    void updateRemoteVisual(float dt) {
+        const Vec3 delta = remoteTargetPosition_ - body.position;
+        const float distance = delta.length();
+        const float blend = 1.f - std::exp(-14.f * std::max(0.f, dt));
+        body.position = Vec3::lerp(body.position, remoteTargetPosition_, blend);
+        float yawDelta = remoteTargetYaw_ - facingYaw;
+        while (yawDelta > 3.14159265f) yawDelta -= 6.28318531f;
+        while (yawDelta < -3.14159265f) yawDelta += 6.28318531f;
+        facingYaw += yawDelta * blend;
+        const bool moving = distance > 0.04f;
+        gaitBlend_ = approach(gaitBlend_, moving ? 0.55f : 0.f, 5.f * dt);
+        if (moving) gaitPhase_ += dt * 8.f;
+        if (anim.isPhysicsDriven()) {
+            body.orientation.integrate(body.angularVelocity, dt);
+            body.angularVelocity *= std::exp(-1.8f * dt);
+        } else if (anim.state() == AnimState::GettingUp) {
+            body.orientation.angleRad *= std::exp(-6.f * dt);
+        }
+        anim.update(dt);
+    }
+
+    float facingYaw = 0.f;
+
+private:
+    static float approach(float current, float target, float maxDelta) {
+        if (current < target) return std::min(current + maxDelta, target);
+        return std::max(current - maxDelta, target);
+    }
+
+    Vec3 moveInput_{};
+    float gaitPhase_ = 0.f;
+    float gaitBlend_ = 0.f;
+    float idleTime_ = 0.f;
+    bool remoteInitialized_ = false;
+    Vec3 remoteTargetPosition_{};
+    float remoteTargetYaw_ = 0.f;
+};
+
+} // namespace fling

@@ -43,7 +43,7 @@ else
 fi
 
 echo "=== CLONANDO $REPO ==="
-gh repo clone "$REPO" "$WORK"
+git -c http.version=HTTP/1.1 clone --depth 1 "https://github.com/${REPO}.git" "$WORK"
 
 # Replace tracked project files but retain the cloned .git directory.
 find "$WORK" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +

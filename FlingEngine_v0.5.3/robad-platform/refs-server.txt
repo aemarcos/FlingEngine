@@ -1,0 +1,44 @@
+16:const { classifySpeedLanding, buildSpeedLandingImpulse } = require('./scripts/speed-triggered-fling');
+2230:        io.to(roomId).emit('player:moved', riderState);
+2272:  player.activeFlingUntil = 0;
+2301:function startTractorGrab(roomId, carrier, target, durationMs = TRACTOR_GRAB_MAX_MS) {
+2309:  const boundedDuration = Math.max(1000, Math.min(TRACTOR_GRAB_MAX_MS, Number(durationMs) || TRACTOR_GRAB_MAX_MS));
+2314:    carrierId: carrier.id, targetId: target.id, durationMs: boundedDuration,
+4007:      const rigFlingActive = part.type === 'rig' && (part.activeFlingUntil || 0) > now;
+4063:          if (player.dead || player.carriedById || player.onBoatId || player.knockdownUntil > now || player.activeFlingUntil > now) continue;
+4109:              part.activeFlingUntil = now + 6200;
+4133:        const partIsInFling = part.type === 'rig' && (part.activeFlingUntil || 0) > now;
+4238:        current.activeFlingUntil > now || other.activeFlingUntil > now) continue;
+4306:    if (!current.sitting && !other.sitting && pairOrbit.triggered && target.activeFlingUntil <= now && now - (target.lastPlayerFlingAt || 0) >= 5200) {
+4330:        target.activeFlingUntil = now + 9150;
+4340:          durationMs: 8500,
+4394:      pushTarget.activeFlingUntil <= now;
+4412:        pushTarget.activeFlingUntil = now + 8250;
+4422:          durationMs: 7600,
+4497:    activeFlingUntil: 0,
+4562:    io.to(roomId).emit('player:moved', publicPlayer(current));
+4574:    io.to(roomId).emit('player:moved', publicPlayer(current));
+4587:      io.to(roomId).emit('player:moved', publicPlayer(current));
+4759:  socket.on('player:move', async (data) => {
+4784:    const serverAuthorizedFling = Number(current.activeFlingUntil) > now;
+4846:        io.to(roomId).emit('player:moved', publicPlayer(target));
+4869:    io.to(roomId).emit('player:moved', publicPlayer(current));
+4874:    if (!current || current.dead || current.knockdownUntil > Date.now() || current.activeFlingUntil > Date.now()) return;
+4882:      io.to(roomId).emit('player:moved', publicPlayer(current));
+4902:    io.to(roomId).emit('player:moved', publicPlayer(current));
+4928:    if (current.knockdownUntil > now || current.activeFlingUntil > now) return;
+4973:    if (!current || current.tool !== SPEED_BOOST_TOOL_ID || current.dead || current.knockdownUntil > now || current.activeFlingUntil > now) return;
+5111:    if (!current || current.sitting || current.activeFlingUntil > Date.now() || current.seatFallSuppressUntil > Date.now()) return;
+5148:    current.activeFlingUntil = now + impulse.durationMs + 650;
+5161:    if (current.activeFlingUntil > now || now - (current.lastCollisionFlingAt || 0) < 4800) return;
+5269:      const durationMs = 1850;
+5283:        durationMs,
+5360:    current.activeFlingUntil = now + 6100;
+5373:      durationMs: 5600,
+5380:  socket.on('physics:stuck', () => {
+5486:        (current.activeFlingUntil || 0) <= now) {
+5496:        const durationMs = 7600;
+5499:        current.activeFlingUntil = now + durationMs + 350;
+5512:          durationMs,
+5528:          durationMs: 1450,
+5564:    current.activeFlingUntil = 0;

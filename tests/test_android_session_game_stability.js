@@ -28,6 +28,8 @@ const checks = [
   ['native account database migrates from 0.5.2 without overwriting', /FlingEngine_v0\.5\.2\/server\/accounts\.txt/.test(start) && /! -s \"\$GAME\/accounts\.txt\"/.test(start)],
   ['Termux physics build invokes clang++ directly', /clang\+\+ -std=c\+\+17/.test(physicsBuild) && !/node native-physics\/build\.js/.test(physicsBuild)],
   ['Termux build writes the compatibility stamp expected by bridge', /BUILD_INFO_PATH|build-info\.json/.test(bridge) && /BUILD_INFO_PATH/.test(bridge) && /Build stamp escrito/.test(physicsBuild)],
+  ['Termux bridge accepts Android/Linux platform naming while enforcing runtime and ABI', /const platformMatches = info\.platform === process\.platform/.test(bridge) && /runtime === 'termux' && \[\s*'android', 'linux'\]/.test(bridge) && /archMatches && runtimeMatches/.test(bridge)],
+  ['Termux startup sends a real PING to the compiled Spring Physics executable', /PONG,SPRING_PHYSICS_CPP,1/.test(start) && /ENGINE_BIN/.test(start)],
   ['Termux server prebuilds Spring Physics before starting Robad', /Preparando Spring Physics C\+\+ para Termux/.test(start) && start.indexOf('build-termux.sh') < start.indexOf('Iniciando Robad 2014')],
   ['Termux bridge never invokes synchronous Node compiler', /runtimeTag\(\) === 'termux'[\s\S]*?throw new Error/.test(bridge)],
   ['Android debug builds use the persistent CI signing key when configured', /signingConfig signingConfigs\.stableCi/.test(gradle) && /FLINGENGINE_KEYSTORE_PATH/.test(gradle)],
