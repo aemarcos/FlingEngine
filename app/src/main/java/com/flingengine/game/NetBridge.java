@@ -7,6 +7,7 @@ public class NetBridge {
     }
 
     public native boolean nativeConnect(String host, int port);
+    public native boolean nativeIsConnected();
     public native void nativeRegister(String user, String pass);
     public native void nativeLogin(String user, String pass);
     public native void nativeRequestGameList();

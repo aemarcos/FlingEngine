@@ -1,173 +1,536 @@
 package com.flingengine.game;
 
 import android.app.Activity;
+import android.app.AlertDialog;
 import android.content.Intent;
+import android.content.SharedPreferences;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.text.InputType;
 import android.view.Gravity;
 import android.view.View;
-import android.widget.*;
+import android.widget.Button;
+import android.widget.EditText;
+import android.widget.ImageView;
+import android.widget.HorizontalScrollView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.TextView;
+import android.widget.Toast;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
-/**
- * Login/registration + published-games list. Talks to the Termux server
- * through NetBridge (JNIBridge.cpp), which reuses the same NetClient/Protocol
- * the native game engine uses — one networking implementation, not two.
- *
- * Server message type numbers (see network/Protocol.h MsgType):
- *   3 = LoginOk, 4 = LoginFail, 6 = GameListResponse
- */
+/** FlingEngine login, server settings and published-games menu. */
 public class MainActivity extends Activity {
-    private static final String SERVER_HOST = "127.0.0.1"; // <-- point this at your Termux phone's IP
-    private static final int SERVER_PORT = 7777;
+    private static final int DEFAULT_PORT = 7777;
+    private static final String PREFS = "fling_engine_settings";
 
     private final NetBridge net = new NetBridge();
     private final Handler handler = new Handler();
+    private final ExecutorService io = Executors.newSingleThreadExecutor();
+    private final List<String[]> games = new ArrayList<>();
 
-    private EditText userField, passField;
-    private TextView statusText;
-    private ListView gameListView;
-    private Button playButton;
+    private EditText hostField, portField, userField, passField;
+    private TextView statusText, accountText, gamesEmptyText;
+    private LinearLayout gamesContainer;
+    private Button connectButton, registerButton, loginButton, playButton;
+    private ScrollView scrollView;
 
-    private final List<String[]> games = new ArrayList<>(); // [id, title, description]
+    private volatile boolean connected = false;
+    private volatile boolean connecting = false;
+    private String serverHost = "127.0.0.1";
+    private int serverPort = DEFAULT_PORT;
     private String loggedInUser = null;
     private int selectedGameIndex = -1;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
+        serverHost = prefs.getString("host", "127.0.0.1");
+        serverPort = prefs.getInt("port", DEFAULT_PORT);
         setContentView(buildUi());
-
-        new Thread(() -> {
-            boolean connected = net.nativeConnect(SERVER_HOST, SERVER_PORT);
-            runOnUiThread(() -> statusText.setText(connected
-                    ? "Conectado al servidor. Inicia sesion o registrate."
-                    : "No se pudo conectar al servidor (" + SERVER_HOST + ":" + SERVER_PORT + ")"));
-        }).start();
-
+        updateAuthControls();
+        connectToServer(false);
         handler.post(pollRunnable);
     }
 
     private View buildUi() {
+        scrollView = new ScrollView(this);
+        scrollView.setFillViewport(true);
+        scrollView.setBackgroundColor(Color.rgb(15, 25, 39));
+
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(32, 64, 32, 32);
+        root.setPadding(dp(16), dp(18), dp(16), dp(28));
+        scrollView.addView(root);
 
-        TextView title = new TextView(this);
-        title.setText("FlingEngine");
-        title.setTextSize(28);
-        title.setGravity(Gravity.CENTER);
-        root.addView(title);
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(dp(4), dp(4), dp(4), dp(12));
+        ImageView logo = image(R.drawable.ic_launcher, 52, 52, "FlingEngine");
+        header.addView(logo);
+        LinearLayout titleColumn = new LinearLayout(this);
+        titleColumn.setOrientation(LinearLayout.VERTICAL);
+        titleColumn.setPadding(dp(12), 0, 0, 0);
+        TextView title = label("FLING ENGINE", 24, Color.WHITE, true);
+        TextView subtitle = label("Classic multiplayer playground", 12, Color.rgb(177, 196, 218), false);
+        titleColumn.addView(title);
+        titleColumn.addView(subtitle);
+        header.addView(titleColumn, new LinearLayout.LayoutParams(0, -2, 1));
+        root.addView(header);
 
-        userField = new EditText(this);
-        userField.setHint("Usuario");
-        root.addView(userField);
+        ImageView hero = image(R.drawable.classic_town_scene, -1, 176, "FlingEngine classic town");
+        hero.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        hero.setBackground(rounded(Color.rgb(39, 57, 77), 0, 18));
+        hero.setClipToOutline(true);
+        root.addView(hero, new LinearLayout.LayoutParams(-1, dp(176)));
 
-        passField = new EditText(this);
-        passField.setHint("Contrasena");
-        passField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        root.addView(passField);
+        TextView welcome = label("Juega, crea tu cuenta y entra al mundo", 17, Color.WHITE, true);
+        welcome.setPadding(dp(2), dp(16), dp(2), dp(10));
+        root.addView(welcome);
+
+        LinearLayout serverCard = card();
+        serverCard.addView(sectionTitle("CONEXIÓN AL SERVIDOR"));
+        LinearLayout hostRow = new LinearLayout(this);
+        hostRow.setGravity(Gravity.CENTER_VERTICAL);
+        hostField = editField("IP o host del servidor", InputType.TYPE_CLASS_TEXT);
+        hostField.setText(serverHost);
+        hostRow.addView(hostField, new LinearLayout.LayoutParams(0, dp(50), 1));
+        portField = editField("Puerto", InputType.TYPE_CLASS_NUMBER);
+        portField.setText(String.valueOf(serverPort));
+        LinearLayout.LayoutParams portParams = new LinearLayout.LayoutParams(dp(92), dp(50));
+        portParams.leftMargin = dp(8);
+        hostRow.addView(portField, portParams);
+        serverCard.addView(hostRow);
+
+        connectButton = actionButton("Conectar / Reintentar", Color.rgb(36, 117, 207));
+        connectButton.setCompoundDrawablesWithIntrinsicBounds(R.drawable.server_network_icon, 0, 0, 0);
+        connectButton.setOnClickListener(v -> connectToServer(true));
+        LinearLayout.LayoutParams connectParams = new LinearLayout.LayoutParams(-1, dp(50));
+        connectParams.topMargin = dp(9);
+        serverCard.addView(connectButton, connectParams);
+
+        statusText = label("Preparando conexión...", 13, Color.rgb(199, 215, 232), false);
+        statusText.setPadding(0, dp(10), 0, 0);
+        serverCard.addView(statusText);
+        root.addView(serverCard);
+
+        LinearLayout accountCard = card();
+        accountCard.addView(sectionTitle("CUENTA"));
+        userField = editField("Nombre de usuario", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        accountCard.addView(userField, new LinearLayout.LayoutParams(-1, dp(50)));
+        passField = editField("Contraseña", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        LinearLayout.LayoutParams passParams = new LinearLayout.LayoutParams(-1, dp(50));
+        passParams.topMargin = dp(8);
+        accountCard.addView(passField, passParams);
 
         LinearLayout authRow = new LinearLayout(this);
-        Button registerBtn = new Button(this);
-        registerBtn.setText("Registrarse");
-        registerBtn.setOnClickListener(v -> net.nativeRegister(userField.getText().toString(),
-                passField.getText().toString()));
-        Button loginBtn = new Button(this);
-        loginBtn.setText("Entrar");
-        loginBtn.setOnClickListener(v -> net.nativeLogin(userField.getText().toString(),
-                passField.getText().toString()));
-        authRow.addView(registerBtn);
-        authRow.addView(loginBtn);
-        root.addView(authRow);
+        Button create = actionButton("Crear cuenta", Color.rgb(30, 145, 87));
+        registerButton = create;
+        create.setOnClickListener(v -> submitAuth(true));
+        Button enter = actionButton("Entrar", Color.rgb(37, 105, 190));
+        loginButton = enter;
+        enter.setOnClickListener(v -> submitAuth(false));
+        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, dp(50), 1);
+        authRow.addView(create, half);
+        LinearLayout.LayoutParams half2 = new LinearLayout.LayoutParams(0, dp(50), 1);
+        half2.leftMargin = dp(8);
+        authRow.addView(enter, half2);
+        LinearLayout.LayoutParams authParams = new LinearLayout.LayoutParams(-1, -2);
+        authParams.topMargin = dp(10);
+        accountCard.addView(authRow, authParams);
+        accountText = label("No has iniciado sesión", 13, Color.rgb(190, 207, 224), false);
+        accountText.setPadding(0, dp(10), 0, 0);
+        accountCard.addView(accountText);
+        root.addView(accountCard);
 
-        statusText = new TextView(this);
-        statusText.setText("Conectando...");
-        root.addView(statusText);
+        TextView quickTitle = label("ACCESOS RÁPIDOS", 16, Color.WHITE, true);
+        quickTitle.setPadding(dp(3), dp(16), dp(3), dp(8));
+        root.addView(quickTitle);
+        LinearLayout quickRow = new LinearLayout(this);
+        quickRow.setGravity(Gravity.CENTER);
+        quickRow.addView(actionTile(R.drawable.play_button_icon, "Juegos", () -> showGames()));
+        quickRow.addView(actionTile(R.drawable.classic_avatar, "Avatar", () -> showAvatar()));
+        quickRow.addView(actionTile(R.drawable.profile_button_icon, "Perfil", () -> showProfile()));
+        quickRow.addView(actionTile(R.drawable.settings_button_icon, "Ajustes", () -> showSettings()));
+        root.addView(quickRow);
 
-        TextView gamesLabel = new TextView(this);
-        gamesLabel.setText("Juegos publicados:");
-        gamesLabel.setTextSize(18);
-        root.addView(gamesLabel);
+        TextView galleryTitle = label("MUNDOS, PERSONAJES Y OBJETOS", 14, Color.WHITE, true);
+        galleryTitle.setPadding(dp(3), dp(16), dp(3), dp(8));
+        root.addView(galleryTitle);
+        HorizontalScrollView galleryScroll = new HorizontalScrollView(this);
+        galleryScroll.setHorizontalScrollBarEnabled(false);
+        LinearLayout galleryRow = new LinearLayout(this);
+        galleryRow.setOrientation(LinearLayout.HORIZONTAL);
+        galleryRow.addView(galleryThumb(R.drawable.grass_terrain_block, "Terreno"));
+        galleryRow.addView(galleryThumb(R.drawable.obstacle_course_platform, "Obby"));
+        galleryRow.addView(galleryThumb(R.drawable.floating_island_scene, "Isla"));
+        galleryRow.addView(galleryThumb(R.drawable.red_cap_avatar, "Avatar rojo"));
+        galleryRow.addView(galleryThumb(R.drawable.blue_cap_avatar, "Avatar azul"));
+        galleryRow.addView(galleryThumb(R.drawable.friends_button_icon, "Amigos"));
+        galleryRow.addView(galleryThumb(R.drawable.backpack_button_icon, "Mochila"));
+        galleryRow.addView(galleryThumb(R.drawable.gold_coins_icon, "Monedas"));
+        galleryRow.addView(galleryThumb(R.drawable.home_button_icon, "Inicio"));
+        galleryScroll.addView(galleryRow);
+        root.addView(galleryScroll, new LinearLayout.LayoutParams(-1, dp(112)));
 
-        gameListView = new ListView(this);
-        gameListView.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, new ArrayList<String>()));
-        gameListView.setOnItemClickListener((parent, view, position, id) -> {
-            selectedGameIndex = position;
-            playButton.setEnabled(loggedInUser != null);
-        });
-        root.addView(gameListView, new LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f));
-
-        playButton = new Button(this);
-        playButton.setText("Jugar");
+        LinearLayout gamesCard = card();
+        gamesCard.addView(sectionTitle("JUEGOS PUBLICADOS"));
+        gamesEmptyText = label("Conéctate e inicia sesión para cargar los juegos.", 13, Color.rgb(187, 204, 222), false);
+        gamesEmptyText.setPadding(0, dp(4), 0, dp(8));
+        gamesCard.addView(gamesEmptyText);
+        gamesContainer = new LinearLayout(this);
+        gamesContainer.setOrientation(LinearLayout.VERTICAL);
+        gamesCard.addView(gamesContainer);
+        playButton = actionButton("Jugar al juego seleccionado", Color.rgb(33, 157, 91));
         playButton.setEnabled(false);
         playButton.setOnClickListener(v -> launchSelectedGame());
-        root.addView(playButton);
+        LinearLayout.LayoutParams playParams = new LinearLayout.LayoutParams(-1, dp(52));
+        playParams.topMargin = dp(10);
+        gamesCard.addView(playButton, playParams);
+        root.addView(gamesCard);
 
-        return root;
+        TextView footer = label("FlingEngine · C++ Native Engine · Puerto 7777", 11, Color.rgb(130, 151, 174), false);
+        footer.setGravity(Gravity.CENTER);
+        footer.setPadding(0, dp(16), 0, 0);
+        root.addView(footer);
+        return scrollView;
+    }
+
+    private LinearLayout card() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(14), dp(14), dp(14), dp(14));
+        box.setBackground(rounded(Color.rgb(28, 43, 62), Color.rgb(53, 75, 100), 16));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.topMargin = dp(12);
+        box.setLayoutParams(p);
+        return box;
+    }
+
+    private TextView sectionTitle(String text) {
+        TextView t = label(text, 13, Color.rgb(123, 190, 255), true);
+        t.setPadding(0, 0, 0, dp(10));
+        return t;
+    }
+
+    private TextView label(String text, float size, int color, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(text);
+        t.setTextSize(size);
+        t.setTextColor(color);
+        if (bold) t.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return t;
+    }
+
+    private EditText editField(String hint, int inputType) {
+        EditText e = new EditText(this);
+        e.setSingleLine(true);
+        e.setTextSize(15);
+        e.setTextColor(Color.WHITE);
+        e.setHintTextColor(Color.rgb(155, 174, 194));
+        e.setHint(hint);
+        e.setInputType(inputType);
+        e.setPadding(dp(12), 0, dp(12), 0);
+        e.setBackground(rounded(Color.rgb(16, 29, 45), Color.rgb(66, 91, 119), 10));
+        return e;
+    }
+
+    private Button actionButton(String text, int color) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setTextAllCaps(false);
+        b.setTextSize(14);
+        b.setTextColor(Color.WHITE);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(10), 0, dp(10), 0);
+        b.setBackground(rounded(color, 0, 12));
+        return b;
+    }
+
+    private View galleryThumb(int imageRes, String title) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setGravity(Gravity.CENTER);
+        tile.setPadding(dp(5), dp(5), dp(5), dp(5));
+        tile.setBackground(rounded(Color.rgb(28, 43, 62), Color.rgb(53, 75, 100), 12));
+        tile.addView(image(imageRes, 62, 62, title));
+        TextView caption = label(title, 10, Color.WHITE, false);
+        caption.setGravity(Gravity.CENTER);
+        caption.setPadding(0, dp(2), 0, 0);
+        tile.addView(caption);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(dp(88), dp(102));
+        p.setMargins(dp(3), 0, dp(3), 0);
+        tile.setLayoutParams(p);
+        return tile;
+    }
+
+    private View actionTile(int imageRes, String title, Runnable action) {
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setGravity(Gravity.CENTER);
+        tile.setPadding(dp(5), dp(8), dp(5), dp(8));
+        tile.setBackground(rounded(Color.rgb(28, 43, 62), Color.rgb(53, 75, 100), 14));
+        ImageView icon = image(imageRes, 54, 54, title);
+        tile.addView(icon);
+        TextView caption = label(title, 12, Color.WHITE, true);
+        caption.setGravity(Gravity.CENTER);
+        caption.setPadding(0, dp(5), 0, 0);
+        tile.addView(caption);
+        tile.setOnClickListener(v -> action.run());
+        tile.setClickable(true);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(105), 1);
+        p.setMargins(dp(3), 0, dp(3), 0);
+        tile.setLayoutParams(p);
+        return tile;
+    }
+
+    private ImageView image(int resource, int widthDp, int heightDp, String description) {
+        ImageView img = new ImageView(this);
+        img.setImageResource(resource);
+        img.setContentDescription(description);
+        img.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        if (widthDp > 0 || heightDp > 0) {
+            img.setLayoutParams(new LinearLayout.LayoutParams(widthDp < 0 ? -1 : dp(widthDp), heightDp < 0 ? -1 : dp(heightDp)));
+        }
+        return img;
+    }
+
+    private GradientDrawable rounded(int color, int stroke, int radiusDp) {
+        GradientDrawable d = new GradientDrawable();
+        d.setColor(color);
+        d.setCornerRadius(dp(radiusDp));
+        if (stroke != 0) d.setStroke(dp(1), stroke);
+        return d;
+    }
+
+    private int dp(float value) { return (int) (value * getResources().getDisplayMetrics().density + 0.5f); }
+
+    private void connectToServer(boolean fromButton) {
+        if (connecting) return;
+        String host = hostField == null ? serverHost : hostField.getText().toString().trim();
+        String portValue = portField == null ? String.valueOf(serverPort) : portField.getText().toString().trim();
+        int port;
+        try {
+            port = Integer.parseInt(portValue);
+            if (host.isEmpty() || port < 1 || port > 65535) throw new NumberFormatException();
+        } catch (NumberFormatException ex) {
+            setStatus("Escribe un host y un puerto válido (1-65535).", true);
+            return;
+        }
+
+        serverHost = host;
+        serverPort = port;
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("host", host).putInt("port", port).apply();
+        connecting = true;
+        connected = false;
+        updateAuthControls();
+        if (connectButton != null) connectButton.setText("Conectando...");
+        setStatus("Conectando con " + host + ":" + port + "...", false);
+
+        io.execute(() -> {
+            net.nativeDisconnect();
+            boolean ok = net.nativeConnect(host, port);
+            runOnUiThread(() -> {
+                connecting = false;
+                connected = ok;
+                if (connectButton != null) connectButton.setText("Conectar / Reintentar");
+                setStatus(ok ? "Conectado a " + host + ":" + port + ". Ya puedes entrar o registrarte." :
+                        "No se pudo conectar. Inicia el servidor en Termux y pulsa Reintentar.", !ok);
+                updateAuthControls();
+                if (fromButton && !ok) Toast.makeText(this, "Servidor no disponible", Toast.LENGTH_SHORT).show();
+            });
+        });
+    }
+
+    private void submitAuth(boolean register) {
+        String username = userField.getText().toString().trim();
+        String password = passField.getText().toString();
+        if (username.isEmpty() || password.isEmpty()) {
+            setStatus("Completa usuario y contraseña.", true);
+            return;
+        }
+        if (username.contains("|") || password.contains("|")) {
+            setStatus("No uses el carácter | en usuario o contraseña.", true);
+            return;
+        }
+        if (!connected) {
+            setStatus("Primero conecta el servidor con el botón azul.", true);
+            return;
+        }
+        setStatus(register ? "Enviando registro..." : "Comprobando cuenta...", false);
+        io.execute(() -> {
+            if (register) net.nativeRegister(username, password);
+            else net.nativeLogin(username, password);
+            runOnUiThread(() -> setStatus("Solicitud enviada. Esperando respuesta del servidor...", false));
+        });
+    }
+
+    private void updateAuthControls() {
+        if (registerButton != null) registerButton.setEnabled(connected && !connecting);
+        if (loginButton != null) loginButton.setEnabled(connected && !connecting);
+        if (connectButton != null) connectButton.setEnabled(!connecting);
+        if (playButton != null) playButton.setEnabled(connected && loggedInUser != null && selectedGameIndex >= 0);
+        if (accountText != null) accountText.setText(loggedInUser == null ? "No has iniciado sesión" : "Sesión iniciada: " + loggedInUser);
+    }
+
+    private void setStatus(String message, boolean error) {
+        if (statusText != null) {
+            statusText.setText(message);
+            statusText.setTextColor(error ? Color.rgb(255, 132, 132) : Color.rgb(177, 220, 255));
+        }
     }
 
     private final Runnable pollRunnable = new Runnable() {
-        @Override
-        public void run() {
+        @Override public void run() {
             String event;
-            while ((event = net.nativePollEvent()) != null) {
-                handleServerEvent(event);
+            while ((event = net.nativePollEvent()) != null) handleServerEvent(event);
+            boolean nativeConnected = net.nativeIsConnected();
+            if (connected && !nativeConnected) {
+                connected = false;
+                setStatus("Se perdió la conexión. Inicia el servidor y pulsa Reintentar.", true);
+                updateAuthControls();
             }
-            handler.postDelayed(this, 150);
+            if (!isFinishing()) handler.postDelayed(this, 180);
         }
     };
 
     private void handleServerEvent(String encoded) {
         int sep = encoded.indexOf('|');
         if (sep < 0) return;
-        int type = Integer.parseInt(encoded.substring(0, sep));
+        int type;
+        try { type = Integer.parseInt(encoded.substring(0, sep)); }
+        catch (NumberFormatException ex) { return; }
         String payload = encoded.substring(sep + 1);
-
-        switch (type) {
-            case 3: // LoginOk
-                loggedInUser = payload;
-                statusText.setText("Sesion iniciada como " + loggedInUser);
-                net.nativeRequestGameList();
-                break;
-            case 4: // LoginFail
-                statusText.setText("Error: " + payload);
-                break;
-            case 6: // GameListResponse: "id,title,desc,players;id,title,desc,players;..."
-                games.clear();
-                for (String entry : payload.split(";")) {
-                    if (entry.isEmpty()) continue;
-                    games.add(entry.split(",", 4));
-                }
-                List<String> titles = new ArrayList<>();
-                for (String[] g : games) titles.add(g.length > 1 ? g[1] : g[0]);
-                gameListView.setAdapter(new ArrayAdapter<>(this, android.R.layout.simple_list_item_1, titles));
-                break;
-            default:
-                break;
+        if (type == 3) {
+            // A successful registration now returns the new username, just like login.
+            loggedInUser = payload;
+            setStatus("Sesión iniciada como " + loggedInUser + ". Cargando juegos...", false);
+            updateAuthControls();
+            io.execute(net::nativeRequestGameList);
+        } else if (type == 4 || type == 99) {
+            setStatus("Error del servidor: " + payload, true);
+        } else if (type == 6) {
+            games.clear();
+            for (String entry : payload.split(";")) {
+                if (entry.isEmpty()) continue;
+                String[] fields = entry.split(",", 4);
+                if (fields.length >= 2) games.add(fields);
+            }
+            renderGames();
         }
     }
 
-    private void launchSelectedGame() {
-        if (selectedGameIndex < 0 || selectedGameIndex >= games.size() || loggedInUser == null) return;
-        String gameId = games.get(selectedGameIndex)[0];
+    private void renderGames() {
+        gamesContainer.removeAllViews();
+        selectedGameIndex = -1;
+        if (games.isEmpty()) {
+            gamesEmptyText.setText("No hay juegos publicados en este servidor.");
+        } else {
+            gamesEmptyText.setText("Toca un juego para seleccionarlo.");
+            for (int i = 0; i < games.size(); i++) {
+                final int index = i;
+                String[] game = games.get(i);
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(10), dp(9), dp(10), dp(9));
+                row.setBackground(rounded(Color.rgb(17, 31, 48), Color.rgb(58, 80, 106), 10));
+                ImageView icon = image(R.drawable.floating_island_scene, 54, 48, "Mapa de juego");
+                row.addView(icon);
+                LinearLayout details = new LinearLayout(this);
+                details.setOrientation(LinearLayout.VERTICAL);
+                details.setPadding(dp(10), 0, 0, 0);
+                details.addView(label(game[1], 15, Color.WHITE, true));
+                String description = game.length > 2 ? game[2] : "Experiencia FlingEngine";
+                details.addView(label(description, 11, Color.rgb(170, 190, 210), false));
+                row.addView(details, new LinearLayout.LayoutParams(0, -2, 1));
+                row.setOnClickListener(v -> {
+                    selectedGameIndex = index;
+                    for (int j = 0; j < gamesContainer.getChildCount(); j++) {
+                        gamesContainer.getChildAt(j).setBackground(rounded(
+                                j == index ? Color.rgb(35, 74, 110) : Color.rgb(17, 31, 48),
+                                Color.rgb(58, 80, 106), 10));
+                    }
+                    updateAuthControls();
+                    setStatus("Seleccionado: " + games.get(index)[1], false);
+                });
+                LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2);
+                rowParams.bottomMargin = dp(7);
+                gamesContainer.addView(row, rowParams);
+            }
+        }
+        updateAuthControls();
+    }
 
+    private void launchSelectedGame() {
+        if (!connected || loggedInUser == null || selectedGameIndex < 0 || selectedGameIndex >= games.size()) {
+            setStatus("Conecta el servidor, inicia sesión y selecciona un juego.", true);
+            return;
+        }
+        String gameId = games.get(selectedGameIndex)[0];
         Intent intent = new Intent(this, android.app.NativeActivity.class);
         intent.putExtra("game_id", gameId);
-        intent.putExtra("server_host", SERVER_HOST);
-        intent.putExtra("server_port", SERVER_PORT);
+        intent.putExtra("server_host", serverHost);
+        intent.putExtra("server_port", serverPort);
         intent.putExtra("player_name", loggedInUser);
         startActivity(intent);
     }
 
-    @Override
-    protected void onDestroy() {
+    private void showGames() {
+        scrollView.smoothScrollTo(0, gamesContainer.getTop());
+        if (connected && loggedInUser != null) io.execute(net::nativeRequestGameList);
+        else Toast.makeText(this, "Conecta e inicia sesión para cargar los juegos", Toast.LENGTH_SHORT).show();
+    }
+
+    private void showAvatar() {
+        ImageView avatar = image(R.drawable.classic_avatar, 220, 220, "Avatar clásico FlingEngine");
+        LinearLayout box = new LinearLayout(this);
+        box.setGravity(Gravity.CENTER);
+        box.setPadding(dp(18), dp(12), dp(18), dp(12));
+        box.addView(avatar);
+        new AlertDialog.Builder(this).setTitle("Avatar clásico").setView(box)
+                .setPositiveButton("Cerrar", null).show();
+    }
+
+    private void showProfile() {
+        String name = loggedInUser == null ? "No has iniciado sesión" : "Usuario: " + loggedInUser;
+        new AlertDialog.Builder(this).setTitle("Perfil FlingEngine").setMessage(name + "\nServidor: " + serverHost + ":" + serverPort)
+                .setPositiveButton("Cerrar", null).show();
+    }
+
+    private void showSettings() {
+        LinearLayout box = new LinearLayout(this);
+        box.setPadding(dp(18), dp(8), dp(18), dp(8));
+        box.setOrientation(LinearLayout.VERTICAL);
+        EditText host = editField("IP o host", InputType.TYPE_CLASS_TEXT);
+        host.setText(serverHost);
+        EditText port = editField("Puerto", InputType.TYPE_CLASS_NUMBER);
+        port.setText(String.valueOf(serverPort));
+        box.addView(host, new LinearLayout.LayoutParams(-1, dp(50)));
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(50));
+        p.topMargin = dp(8);
+        box.addView(port, p);
+        new AlertDialog.Builder(this).setTitle("Ajustes de conexión").setView(box)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Guardar y conectar", (dialog, which) -> {
+                    hostField.setText(host.getText().toString().trim());
+                    portField.setText(port.getText().toString().trim());
+                    connectToServer(true);
+                }).show();
+    }
+
+    @Override protected void onDestroy() {
         handler.removeCallbacks(pollRunnable);
-        net.nativeDisconnect();
+        io.execute(net::nativeDisconnect);
+        io.shutdown();
         super.onDestroy();
     }
 }

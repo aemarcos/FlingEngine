@@ -17,7 +17,8 @@ public:
     void resize(ANativeWindow* window);
 
     // Draws every block in the world plus the character, from the camera's point of view.
-    void renderFrame(const PhysicsWorld& world, const Character& character, const Camera& camera);
+    void renderFrame(const PhysicsWorld& world, const Character& character, const Camera& camera,
+                     float stickX = 0.f, float stickZ = 0.f);
 
 private:
     EGLDisplay display_ = EGL_NO_DISPLAY;
@@ -27,6 +28,12 @@ private:
 
     Shader shader_;
     BoxMesh boxMesh_;
+    GLuint uiProgram_ = 0;
+    GLuint uiVbo_ = 0;
+    GLint uiColorLoc_ = -1;
+
+    void drawTouchControls(float stickX, float stickZ);
+    void drawCircle(float cx, float cy, float rx, float ry, const float color[4]);
 };
 
 } // namespace fling

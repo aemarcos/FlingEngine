@@ -98,7 +98,13 @@ void handleClient(int fd) {
                 auto fields = proto::splitFields(payload); // user|pass
                 std::string err;
                 if (fields.size() == 2 && g_accounts->registerAccount(fields[0], fields[1], err)) {
-                    sendMessage(fd, {proto::MsgType::LoginOk, "registered"});
+                    // Treat successful registration as a login so the client can
+                    // immediately request the published game list.
+                    {
+                        std::lock_guard<std::mutex> lock(g_clientsMutex);
+                        g_clients[fd].playerName = fields[0];
+                    }
+                    sendMessage(fd, {proto::MsgType::LoginOk, fields[0]});
                 } else {
                     sendMessage(fd, {proto::MsgType::LoginFail, err.empty() ? "bad request" : err});
                 }

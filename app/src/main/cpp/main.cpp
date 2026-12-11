@@ -2,6 +2,9 @@
 #include <android/log.h>
 #include <jni.h>
 #include <chrono>
+#include <algorithm>
+#include <cmath>
+#include <cstddef>
 
 #include "engine/Renderer.h"
 #include "engine/Camera.h"
@@ -26,7 +29,8 @@ struct GameState {
     NetClient net;
 
     bool rendererReady = false;
-    float moveX = 0.f, moveZ = 0.f; // from touch/drag input, [-1, 1]
+    bool jumpQueued = false;
+    float moveX = 0.f, moveZ = 0.f; // held virtual joystick input, [-1, 1]
 };
 
 struct IntentExtras {
@@ -121,18 +125,57 @@ void handleNetMessages(GameState& gs) {
 
 int32_t onInput(struct android_app* app, AInputEvent* event) {
     auto* gs = static_cast<GameState*>(app->userData);
-    if (AInputEvent_getType(event) == AINPUT_EVENT_TYPE_MOTION) {
-        // Minimal left-half-of-screen = move stick. Swap for a real virtual
-        // joystick widget later; this just proves input reaches the character.
-        float x = AMotionEvent_getX(event, 0);
-        float screenW = static_cast<float>(ANativeWindow_getWidth(app->window));
-        if (x < screenW * 0.5f) {
-            gs->moveX = 1.f; // walk toward +X for this minimal demo
-            gs->moveZ = 0.f;
-        }
+    if (AInputEvent_getType(event) != AINPUT_EVENT_TYPE_MOTION || app->window == nullptr) return 0;
+
+    const int action = AMotionEvent_getAction(event);
+    const int masked = action & AMOTION_EVENT_ACTION_MASK;
+    const int actionIndex = (action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >>
+                            AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
+    const float screenW = static_cast<float>(ANativeWindow_getWidth(app->window));
+    const float screenH = static_cast<float>(ANativeWindow_getHeight(app->window));
+
+    if (masked == AMOTION_EVENT_ACTION_CANCEL) {
+        gs->moveX = gs->moveZ = 0.f;
         return 1;
     }
-    return 0;
+
+    bool joystickActive = false;
+    if (masked == AMOTION_EVENT_ACTION_DOWN || masked == AMOTION_EVENT_ACTION_POINTER_DOWN) {
+        if (actionIndex < AMotionEvent_getPointerCount(event)) {
+            const float x = AMotionEvent_getX(event, actionIndex);
+            const float y = AMotionEvent_getY(event, actionIndex);
+            // Right-bottom circular button is a one-shot jump action.
+            if (x > screenW * 0.62f && y > screenH * 0.56f) gs->jumpQueued = true;
+        }
+    }
+
+    // Recompute the joystick from all fingers still held. This keeps movement
+    // active between motion events and allows a second finger to press Jump.
+    const size_t pointerCount = AMotionEvent_getPointerCount(event);
+    for (size_t i = 0; i < pointerCount; ++i) {
+        if ((masked == AMOTION_EVENT_ACTION_UP || masked == AMOTION_EVENT_ACTION_POINTER_UP) &&
+            static_cast<int>(i) == actionIndex) continue;
+
+        const float x = AMotionEvent_getX(event, static_cast<size_t>(i));
+        const float y = AMotionEvent_getY(event, static_cast<size_t>(i));
+        // The virtual stick occupies the lower-left part of the screen.
+        if (x < screenW * 0.46f && y > screenH * 0.45f) {
+            const float centerX = screenW * 0.18f;
+            const float centerY = screenH * 0.80f;
+            const float radius = std::max(1.f, std::min(screenW, screenH) * 0.16f);
+            float dx = (x - centerX) / radius;
+            float dz = (y - centerY) / radius;
+            const float length = std::sqrt(dx * dx + dz * dz);
+            if (length > 1.f) { dx /= length; dz /= length; }
+            gs->moveX = dx;
+            gs->moveZ = dz;
+            joystickActive = true;
+            break;
+        }
+    }
+
+    if (!joystickActive) gs->moveX = gs->moveZ = 0.f;
+    return 1;
 }
 
 void onAppCmd(struct android_app* app, int32_t cmd) {
@@ -201,7 +244,10 @@ void android_main(struct android_app* app) {
         handleNetMessages(gs);
 
         gs.player.applyMoveInput({gs.moveX, 0.f, gs.moveZ}, dt);
-        gs.moveX = gs.moveZ = 0.f; // this minimal demo re-reads input fresh each frame
+        if (gs.jumpQueued) {
+            gs.player.tryJump(gs.world);
+            gs.jumpQueued = false;
+        }
         gs.player.update(gs.flingSystem, gs.world, dt);
 
         if (gs.net.isConnected()) {
@@ -212,7 +258,7 @@ void android_main(struct android_app* app) {
         }
 
         if (gs.rendererReady) {
-            gs.renderer.renderFrame(gs.world, gs.player, gs.camera);
+            gs.renderer.renderFrame(gs.world, gs.player, gs.camera, gs.moveX, gs.moveZ);
         }
     }
 }

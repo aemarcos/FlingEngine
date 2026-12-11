@@ -9,6 +9,7 @@
 namespace fling {
 
 bool NetClient::connectToServer(const std::string& host, int port, std::string& errorOut) {
+    disconnect();
     sockFd_ = socket(AF_INET, SOCK_STREAM, 0);
     if (sockFd_ < 0) { errorOut = "socket() failed"; return false; }
 
@@ -40,14 +41,17 @@ bool NetClient::connectToServer(const std::string& host, int port, std::string& 
 }
 
 void NetClient::disconnect() {
-    if (!connected_) return;
+    // readLoop() can set connected_ to false before the owner destroys this
+    // object. Always join a started thread, even when the peer disconnected.
     connected_ = false;
+    if (sockFd_ >= 0) shutdown(sockFd_, SHUT_RDWR);
+    if (readThread_.joinable() && readThread_.get_id() != std::this_thread::get_id()) {
+        readThread_.join();
+    }
     if (sockFd_ >= 0) {
-        shutdown(sockFd_, SHUT_RDWR);
         close(sockFd_);
         sockFd_ = -1;
     }
-    if (readThread_.joinable()) readThread_.join();
 }
 
 void NetClient::send(const proto::Message& msg) {

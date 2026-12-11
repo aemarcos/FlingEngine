@@ -12,6 +12,19 @@ public:
     RigidBody body;
     AnimationController anim;
     float walkSpeed = 4.5f;
+    float jumpSpeed = 5.5f;
+
+    // A single tap from the on-screen jump button. Jump only while standing
+    // on the floor; the rigid-body Fling state keeps its own physics path.
+    bool tryJump(const PhysicsWorld& world) {
+        const float floorCenter = world.groundY + body.height * 0.5f;
+        if (anim.isControlLocked() || body.position.y > floorCenter + 0.06f || body.velocity.y > 0.1f) {
+            return false;
+        }
+        body.position.y = floorCenter;
+        body.velocity.y = jumpSpeed;
+        return true;
+    }
 
     // Normal player-controlled movement; ignored automatically while
     // anim.isControlLocked() is true (stiff or getting up).
@@ -24,9 +37,15 @@ public:
     // Call once per frame.
     void update(FlingSystem& flingSystem, const PhysicsWorld& world, float dt) {
         if (!anim.isPhysicsDriven()) {
-            // Normal locomotion: simple grounded integration, no free-fall tumbling.
+            // Normal locomotion: horizontal input plus a small, stable jump arc.
+            // Clamp to the floor instead of applying the Fling bounce response.
+            body.velocity.y -= world.gravity * dt;
             body.position += body.velocity * dt;
-            body.resolveGroundCollision(world.groundY);
+            const float floorCenter = world.groundY + body.height * 0.5f;
+            if (body.position.y < floorCenter) {
+                body.position.y = floorCenter;
+                if (body.velocity.y < 0.f) body.velocity.y = 0.f;
+            }
         }
         flingSystem.update(body, anim, world, dt);
     }

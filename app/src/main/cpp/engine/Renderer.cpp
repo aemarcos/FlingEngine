@@ -1,5 +1,6 @@
 #include "Renderer.h"
 #include <android/log.h>
+#include <cmath>
 #define LOG_TAG "FlingRenderer"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
@@ -29,6 +30,45 @@ void main() {
     fragColor = vec4(uColor * light, 1.0);
 }
 )";
+
+static GLuint compileUiProgram() {
+    const char* vertexSource = R"(#version 300 es
+        layout(location = 0) in vec2 aPos;
+        void main() { gl_Position = vec4(aPos, 0.0, 1.0); }
+    )";
+    const char* fragmentSource = R"(#version 300 es
+        precision mediump float;
+        uniform vec4 uColor;
+        out vec4 fragColor;
+        void main() { fragColor = uColor; }
+    )";
+    auto compile = [](GLenum type, const char* source) -> GLuint {
+        GLuint shader = glCreateShader(type);
+        glShaderSource(shader, 1, &source, nullptr);
+        glCompileShader(shader);
+        GLint ok = GL_FALSE;
+        glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+        if (ok != GL_TRUE) { glDeleteShader(shader); return 0; }
+        return shader;
+    };
+    GLuint vs = compile(GL_VERTEX_SHADER, vertexSource);
+    GLuint fs = compile(GL_FRAGMENT_SHADER, fragmentSource);
+    if (!vs || !fs) {
+        if (vs) glDeleteShader(vs);
+        if (fs) glDeleteShader(fs);
+        return 0;
+    }
+    GLuint program = glCreateProgram();
+    glAttachShader(program, vs);
+    glAttachShader(program, fs);
+    glLinkProgram(program);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    GLint linked = GL_FALSE;
+    glGetProgramiv(program, GL_LINK_STATUS, &linked);
+    if (linked != GL_TRUE) { glDeleteProgram(program); return 0; }
+    return program;
+}
 
 bool Renderer::init(ANativeWindow* window) {
     display_ = eglGetDisplay(EGL_DEFAULT_DISPLAY);
@@ -69,6 +109,13 @@ bool Renderer::init(ANativeWindow* window) {
         return false;
     }
     boxMesh_.create();
+    uiProgram_ = compileUiProgram();
+    if (uiProgram_ != 0) {
+        uiColorLoc_ = glGetUniformLocation(uiProgram_, "uColor");
+        glGenBuffers(1, &uiVbo_);
+    } else {
+        LOGE("touch-control shader could not be created");
+    }
 
     glEnable(GL_DEPTH_TEST);
     LOGI("Renderer initialized: %dx%d", width_, height_);
@@ -81,7 +128,8 @@ void Renderer::resize(ANativeWindow* window) {
     eglQuerySurface(display_, surface_, EGL_HEIGHT, &height_);
 }
 
-void Renderer::renderFrame(const PhysicsWorld& world, const Character& character, const Camera& camera) {
+void Renderer::renderFrame(const PhysicsWorld& world, const Character& character, const Camera& camera,
+                           float stickX, float stickZ) {
     if (display_ == EGL_NO_DISPLAY) return;
 
     glViewport(0, 0, width_, height_);
@@ -121,11 +169,68 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
     else shader_.setVec3("uColor", 0.2f, 0.6f, 1.0f);
     boxMesh_.draw();
 
+    drawTouchControls(stickX, stickZ);
     eglSwapBuffers(display_, surface_);
+}
+
+void Renderer::drawCircle(float cx, float cy, float rx, float ry, const float color[4]) {
+    if (uiProgram_ == 0 || uiVbo_ == 0) return;
+    constexpr int segments = 36;
+    float vertices[(segments + 2) * 2];
+    vertices[0] = cx;
+    vertices[1] = cy;
+    for (int i = 0; i <= segments; ++i) {
+        const float angle = 6.28318530718f * static_cast<float>(i) / segments;
+        vertices[2 + i * 2] = cx + std::cos(angle) * rx;
+        vertices[3 + i * 2] = cy + std::sin(angle) * ry;
+    }
+    glUniform4fv(uiColorLoc_, 1, color);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STREAM_DRAW);
+    glDrawArrays(GL_TRIANGLE_FAN, 0, segments + 2);
+}
+
+void Renderer::drawTouchControls(float stickX, float stickZ) {
+    if (uiProgram_ == 0 || width_ <= 0 || height_ <= 0) return;
+    const float aspect = static_cast<float>(width_) / static_cast<float>(height_);
+    const float joystickRx = 0.19f;
+    const float joystickRy = joystickRx * aspect;
+    const float jumpRx = 0.145f;
+    const float jumpRy = jumpRx * aspect;
+    const float leftX = -0.68f;
+    const float centerY = -0.64f;
+    const float base[4] = {0.04f, 0.10f, 0.18f, 0.52f};
+    const float rim[4] = {0.30f, 0.62f, 0.88f, 0.68f};
+    const float knob[4] = {0.45f, 0.72f, 0.95f, 0.82f};
+    const float jumpBase[4] = {0.06f, 0.20f, 0.12f, 0.58f};
+    const float jumpInner[4] = {0.24f, 0.82f, 0.43f, 0.86f};
+
+    glDisable(GL_DEPTH_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glUseProgram(uiProgram_);
+    glBindBuffer(GL_ARRAY_BUFFER, uiVbo_);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), nullptr);
+
+    drawCircle(leftX, centerY, joystickRx, joystickRy, base);
+    drawCircle(leftX, centerY, joystickRx * 0.88f, joystickRy * 0.88f, rim);
+    const float knobX = leftX + std::max(-1.f, std::min(1.f, stickX)) * joystickRx * 0.52f;
+    const float knobY = centerY - std::max(-1.f, std::min(1.f, stickZ)) * joystickRy * 0.52f;
+    drawCircle(knobX, knobY, joystickRx * 0.43f, joystickRy * 0.43f, knob);
+
+    drawCircle(0.68f, centerY, jumpRx, jumpRy, jumpBase);
+    drawCircle(0.68f, centerY, jumpRx * 0.72f, jumpRy * 0.72f, jumpInner);
+
+    glDisableVertexAttribArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glDisable(GL_BLEND);
+    glEnable(GL_DEPTH_TEST);
 }
 
 void Renderer::shutdown() {
     boxMesh_.destroy();
+    if (uiVbo_) { glDeleteBuffers(1, &uiVbo_); uiVbo_ = 0; }
+    if (uiProgram_) { glDeleteProgram(uiProgram_); uiProgram_ = 0; }
     if (display_ != EGL_NO_DISPLAY) {
         eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
         if (context_ != EGL_NO_CONTEXT) eglDestroyContext(display_, context_);

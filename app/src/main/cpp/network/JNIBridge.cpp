@@ -1,61 +1,85 @@
-// Bridges Java (MainActivity's login + published-games screen) to the same
-// NetClient/Protocol code the native game engine uses, so there's exactly one
-// networking implementation, not a duplicated Java one.
+// Thread-safe bridge between Java UI callbacks and the native TCP client.
 #include <jni.h>
 #include <memory>
+#include <mutex>
 #include "NetClient.h"
 
 using namespace fling;
 
 namespace {
 std::unique_ptr<NetClient> g_bridgeClient;
+std::mutex g_bridgeMutex;
 }
 
 extern "C" {
 
 JNIEXPORT jboolean JNICALL
 Java_com_flingengine_game_NetBridge_nativeConnect(JNIEnv* env, jobject, jstring jHost, jint port) {
+    if (!jHost || port < 1 || port > 65535) return JNI_FALSE;
     const char* hostChars = env->GetStringUTFChars(jHost, nullptr);
+    if (!hostChars) return JNI_FALSE;
     std::string host(hostChars);
     env->ReleaseStringUTFChars(jHost, hostChars);
 
-    g_bridgeClient = std::make_unique<NetClient>();
-    std::string err;
-    bool ok = g_bridgeClient->connectToServer(host, port, err);
+    auto candidate = std::make_unique<NetClient>();
+    std::string error;
+    const bool ok = candidate->connectToServer(host, static_cast<int>(port), error);
+    {
+        std::lock_guard<std::mutex> lock(g_bridgeMutex);
+        g_bridgeClient = ok ? std::move(candidate) : nullptr;
+    }
     return ok ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_flingengine_game_NetBridge_nativeIsConnected(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lock(g_bridgeMutex);
+    return (g_bridgeClient && g_bridgeClient->isConnected()) ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT void JNICALL
 Java_com_flingengine_game_NetBridge_nativeRegister(JNIEnv* env, jobject, jstring jUser, jstring jPass) {
-    if (!g_bridgeClient) return;
+    if (!jUser || !jPass) return;
     const char* u = env->GetStringUTFChars(jUser, nullptr);
     const char* p = env->GetStringUTFChars(jPass, nullptr);
-    g_bridgeClient->send({proto::MsgType::Register, std::string(u) + "|" + p});
+    if (!u || !p) {
+        if (u) env->ReleaseStringUTFChars(jUser, u);
+        if (p) env->ReleaseStringUTFChars(jPass, p);
+        return;
+    }
+    std::string payload = std::string(u) + "|" + p;
     env->ReleaseStringUTFChars(jUser, u);
     env->ReleaseStringUTFChars(jPass, p);
+    std::lock_guard<std::mutex> lock(g_bridgeMutex);
+    if (g_bridgeClient) g_bridgeClient->send({proto::MsgType::Register, payload});
 }
 
 JNIEXPORT void JNICALL
 Java_com_flingengine_game_NetBridge_nativeLogin(JNIEnv* env, jobject, jstring jUser, jstring jPass) {
-    if (!g_bridgeClient) return;
+    if (!jUser || !jPass) return;
     const char* u = env->GetStringUTFChars(jUser, nullptr);
     const char* p = env->GetStringUTFChars(jPass, nullptr);
-    g_bridgeClient->send({proto::MsgType::Login, std::string(u) + "|" + p});
+    if (!u || !p) {
+        if (u) env->ReleaseStringUTFChars(jUser, u);
+        if (p) env->ReleaseStringUTFChars(jPass, p);
+        return;
+    }
+    std::string payload = std::string(u) + "|" + p;
     env->ReleaseStringUTFChars(jUser, u);
     env->ReleaseStringUTFChars(jPass, p);
+    std::lock_guard<std::mutex> lock(g_bridgeMutex);
+    if (g_bridgeClient) g_bridgeClient->send({proto::MsgType::Login, payload});
 }
 
 JNIEXPORT void JNICALL
 Java_com_flingengine_game_NetBridge_nativeRequestGameList(JNIEnv*, jobject) {
-    if (!g_bridgeClient) return;
-    g_bridgeClient->send({proto::MsgType::GameListRequest, ""});
+    std::lock_guard<std::mutex> lock(g_bridgeMutex);
+    if (g_bridgeClient) g_bridgeClient->send({proto::MsgType::GameListRequest, ""});
 }
 
-// Called from Java on a short timer (e.g. every 100ms) while on the login/menu
-// screen. Returns "type|payload" for the oldest pending message, or null if
-// there is none yet.
 JNIEXPORT jstring JNICALL
 Java_com_flingengine_game_NetBridge_nativePollEvent(JNIEnv* env, jobject) {
+    std::lock_guard<std::mutex> lock(g_bridgeMutex);
     if (!g_bridgeClient) return nullptr;
     proto::Message msg;
     if (!g_bridgeClient->popOne(msg)) return nullptr;
@@ -65,6 +89,7 @@ Java_com_flingengine_game_NetBridge_nativePollEvent(JNIEnv* env, jobject) {
 
 JNIEXPORT void JNICALL
 Java_com_flingengine_game_NetBridge_nativeDisconnect(JNIEnv*, jobject) {
+    std::lock_guard<std::mutex> lock(g_bridgeMutex);
     g_bridgeClient.reset();
 }
 

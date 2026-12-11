@@ -34,6 +34,18 @@ Revisá esos a mano o pedile a Android Studio que los compile antes de
 confiar en ellos al 100%; la logica (fisica, red, protocolo) ya esta
 validada, lo que falta validar es la capa especifica de Android/OpenGL.
 
+## Cambios de la versión 0.2.0
+
+- Pantalla de inicio rediseñada con recursos gráficos PNG integrados en `res/drawable-nodpi/`.
+- Botones de conexión/reintento, registro, inicio de sesión, juegos, avatar, perfil y ajustes.
+- Host y puerto configurables y guardados localmente; predeterminado `127.0.0.1:7777` para servidor en el mismo teléfono.
+- Registro exitoso inicia sesión automáticamente y devuelve el nombre de usuario.
+- Puente JNI protegido con mutex para evitar carreras entre conexión, botones y lectura de eventos.
+- El cliente TCP une siempre su hilo lector al desconectarse, incluso si el servidor cerró la conexión.
+- Controles táctiles visibles dentro del juego: joystick inferior izquierdo y salto inferior derecho.
+- El joystick conserva el movimiento mientras el dedo permanece apoyado; salto con botón dedicado.
+- Script `server/start-server-termux.sh` para compilar e iniciar el servidor en Termux.
+
 ## Arquitectura
 
 ```
@@ -69,12 +81,14 @@ posiciones entre jugadores conectados.
 
 ## Cómo levantar el servidor en Termux
 
+Desde la carpeta `server/` ejecutá:
+
 ```bash
-pkg update && pkg install clang
-cd FlingEngine/server
-g++ -std=c++17 -O2 -pthread main.cpp -o fling_server
-./fling_server 7777
+pkg install clang -y
+bash start-server-termux.sh 7777
 ```
+
+El script compila el servidor y lo inicia escuchando en `0.0.0.0:7777`. Dejá Termux abierto mientras juegas. Si la APK se ejecuta en el mismo teléfono, usa `127.0.0.1`; si se conecta desde otro dispositivo de la misma red, configura la IP LAN del teléfono que ejecuta Termux en Ajustes.
 
 Fijate la IP de tu telefono (`ifconfig` o `ip addr` en Termux) y poné esa IP
 en `SERVER_HOST` dentro de `MainActivity.java` antes de compilar la app (o
