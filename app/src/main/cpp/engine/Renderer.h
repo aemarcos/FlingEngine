@@ -1,6 +1,7 @@
 #pragma once
 #include <android/native_window.h>
 #include <EGL/egl.h>
+#include <vector>
 #include "Shader.h"
 #include "Mesh.h"
 #include "Camera.h"
@@ -15,9 +16,8 @@ public:
     bool init(ANativeWindow* window);
     void shutdown();
     void resize(ANativeWindow* window);
-
-    // Draws every block in the world plus the character, from the camera's point of view.
-    void renderFrame(const PhysicsWorld& world, const Character& character, const Camera& camera,
+    void renderFrame(const PhysicsWorld& world, const Character& character,
+                     const std::vector<Character>& remotePlayers, const Camera& camera,
                      float stickX = 0.f, float stickZ = 0.f);
 
 private:
@@ -28,12 +28,19 @@ private:
 
     Shader shader_;
     BoxMesh boxMesh_;
+    SphereMesh sphereMesh_;
     GLuint uiProgram_ = 0;
     GLuint uiVbo_ = 0;
     GLint uiColorLoc_ = -1;
 
     void drawTouchControls(float stickX, float stickZ);
     void drawCircle(float cx, float cy, float rx, float ry, const float color[4]);
+    void drawRect(float cx, float cy, float halfW, float halfH, const float color[4]);
+    void drawBox(const Mat4& root, const Vec3& center, const Vec3& size, const Vec3& color);
+    void drawSphere(const Mat4& root, const Vec3& center, const Vec3& size, const Vec3& color);
+    void drawLimb(const Mat4& root, const Vec3& pivot, const Vec3& size,
+                  float swingRadians, const Vec3& color);
+    void drawAvatar(const Character& character, bool localPlayer);
 };
 
 } // namespace fling

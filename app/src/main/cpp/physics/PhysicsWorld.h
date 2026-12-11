@@ -1,5 +1,6 @@
 #pragma once
 #include "../math/Vec3.h"
+#include <algorithm>
 #include <vector>
 #include <string>
 
@@ -8,14 +9,10 @@ namespace fling {
 struct Block {
     Vec3 center{0.f, 0.f, 0.f};
     Vec3 halfExtents{0.5f, 0.5f, 0.5f};
-
-    // The "física Fling" trigger: this block has a crazy/exaggerated collision
-    // response instead of a normal solid-wall response.
+    Vec3 color{0.55f, 0.58f, 0.62f};
+    bool collidable = true;
     bool crazyCollision = false;
-
-    // Multiplies the impulse applied to anything that hits it when crazyCollision is true.
     float flingForceMultiplier = 1.f;
-
     std::string id;
 };
 
@@ -35,25 +32,53 @@ public:
     void addBlock(const Block& b) { blocks_.push_back(b); }
     const std::vector<Block>& blocks() const { return blocks_; }
 
-    // Simple AABB-vs-point(character center) test with a radius, good enough for
-    // a first pass; swap for a proper capsule-vs-box test later if needed.
-    CollisionHit testCharacterCollision(const Vec3& charPos, float charRadius) const {
+    // Vertical capsule against an axis-aligned block. The segment is the
+    // character's center line; the radius expands it into a capsule.
+    CollisionHit testCharacterCollision(const Vec3& charPos, float charRadius,
+                                        float charHeight = 0.f) const {
         CollisionHit best;
+        const float safeHeight = std::max(charHeight, charRadius * 2.f);
+        const float halfSegment = std::max(0.f, safeHeight * 0.5f - charRadius);
+        const float segMinY = charPos.y - halfSegment;
+        const float segMaxY = charPos.y + halfSegment;
+
         for (const auto& b : blocks_) {
-            Vec3 delta = charPos - b.center;
-            Vec3 clamped{
-                std::max(-b.halfExtents.x, std::min(b.halfExtents.x, delta.x)),
-                std::max(-b.halfExtents.y, std::min(b.halfExtents.y, delta.y)),
-                std::max(-b.halfExtents.z, std::min(b.halfExtents.z, delta.z))
+            if (!b.collidable) continue;
+            const float minX = b.center.x - b.halfExtents.x;
+            const float maxX = b.center.x + b.halfExtents.x;
+            const float minY = b.center.y - b.halfExtents.y;
+            const float maxY = b.center.y + b.halfExtents.y;
+            const float minZ = b.center.z - b.halfExtents.z;
+            const float maxZ = b.center.z + b.halfExtents.z;
+
+            Vec3 segmentPoint{charPos.x, charPos.y, charPos.z};
+            Vec3 boxPoint{
+                std::max(minX, std::min(maxX, charPos.x)),
+                0.f,
+                std::max(minZ, std::min(maxZ, charPos.z))
             };
-            Vec3 closestPoint = b.center + clamped;
-            Vec3 diff = charPos - closestPoint;
-            float dist = diff.length();
+
+            if (segMaxY < minY) {
+                segmentPoint.y = segMaxY;
+                boxPoint.y = minY;
+            } else if (segMinY > maxY) {
+                segmentPoint.y = segMinY;
+                boxPoint.y = maxY;
+            } else {
+                const float commonMin = std::max(segMinY, minY);
+                const float commonMax = std::min(segMaxY, maxY);
+                const float commonY = std::max(commonMin, std::min(commonMax, charPos.y));
+                segmentPoint.y = commonY;
+                boxPoint.y = commonY;
+            }
+
+            Vec3 diff = segmentPoint - boxPoint;
+            const float dist = diff.length();
             if (dist < charRadius) {
                 CollisionHit hit;
                 hit.hit = true;
-                hit.contactPoint = closestPoint;
-                hit.contactNormal = dist > 1e-5f ? diff.normalized() : Vec3{0.f, 1.f, 0.f};
+                hit.contactPoint = boxPoint;
+                hit.contactNormal = dist > 1e-5f ? diff * (1.f / dist) : Vec3{0.f, 1.f, 0.f};
                 hit.penetration = charRadius - dist;
                 hit.block = &b;
                 if (!best.hit || hit.penetration > best.penetration) best = hit;

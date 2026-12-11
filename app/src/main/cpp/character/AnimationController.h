@@ -23,6 +23,11 @@ public:
         timer_ = 0.f;
     }
 
+    void reset() {
+        state_ = AnimState::Normal;
+        timer_ = 0.f;
+    }
+
     // Call every frame with dt in seconds.
     void update(float dt) {
         switch (state_) {

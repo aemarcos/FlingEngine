@@ -1,42 +1,56 @@
 #include "Renderer.h"
 #include <android/log.h>
 #include <cmath>
+#include <algorithm>
+
 #define LOG_TAG "FlingRenderer"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
 
 namespace fling {
 
-static const char* kVertexShader = R"(#version 300 es
+static const char* kVertexShader = R"( #version 300 es
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNormal;
 uniform mat4 uModel;
 uniform mat4 uView;
 uniform mat4 uProj;
-out vec3 vNormal;
+out mediump vec3 vNormal;
+out mediump vec3 vWorldPos;
 void main() {
-    vNormal = mat3(uModel) * aNormal;
-    gl_Position = uProj * uView * uModel * vec4(aPos, 1.0);
+    vec4 world = uModel * vec4(aPos, 1.0);
+    vWorldPos = world.xyz;
+    vNormal = transpose(inverse(mat3(uModel))) * aNormal;
+    gl_Position = uProj * uView * world;
 }
 )";
 
-static const char* kFragmentShader = R"(#version 300 es
+static const char* kFragmentShader = R"( #version 300 es
 precision mediump float;
-in vec3 vNormal;
+in mediump vec3 vNormal;
+in mediump vec3 vWorldPos;
 uniform vec3 uColor;
 out vec4 fragColor;
 void main() {
-    float light = max(dot(normalize(vNormal), normalize(vec3(0.4, 1.0, 0.3))), 0.15);
-    fragColor = vec4(uColor * light, 1.0);
+    vec3 n = normalize(vNormal);
+    vec3 lightDir = normalize(vec3(-0.42, 0.86, 0.34));
+    float diffuse = max(dot(n, lightDir), 0.0);
+    float hemi = 0.5 + 0.5 * n.y;
+    float lighting = 0.34 + diffuse * 0.58 + hemi * 0.12;
+    vec3 viewDir = normalize(vec3(0.0, 2.0, 5.0) - vWorldPos);
+    vec3 halfDir = normalize(lightDir + viewDir);
+    float specular = pow(max(dot(n, halfDir), 0.0), 24.0) * 0.10;
+    vec3 color = uColor * lighting + vec3(specular);
+    fragColor = vec4(color, 1.0);
 }
 )";
 
 static GLuint compileUiProgram() {
-    const char* vertexSource = R"(#version 300 es
+    const char* vertexSource = R"( #version 300 es
         layout(location = 0) in vec2 aPos;
         void main() { gl_Position = vec4(aPos, 0.0, 1.0); }
     )";
-    const char* fragmentSource = R"(#version 300 es
+    const char* fragmentSource = R"( #version 300 es
         precision mediump float;
         uniform vec4 uColor;
         out vec4 fragColor;
@@ -48,7 +62,15 @@ static GLuint compileUiProgram() {
         glCompileShader(shader);
         GLint ok = GL_FALSE;
         glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
-        if (ok != GL_TRUE) { glDeleteShader(shader); return 0; }
+        if (ok != GL_TRUE) {
+            GLint length = 0;
+            glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &length);
+            std::vector<char> log(static_cast<size_t>(std::max(1, length)));
+            glGetShaderInfoLog(shader, length, nullptr, log.data());
+            LOGE("UI shader compile: %s", log.data());
+            glDeleteShader(shader);
+            return 0;
+        }
         return shader;
     };
     GLuint vs = compile(GL_VERTEX_SHADER, vertexSource);
@@ -66,7 +88,15 @@ static GLuint compileUiProgram() {
     glDeleteShader(fs);
     GLint linked = GL_FALSE;
     glGetProgramiv(program, GL_LINK_STATUS, &linked);
-    if (linked != GL_TRUE) { glDeleteProgram(program); return 0; }
+    if (linked != GL_TRUE) {
+        GLint length = 0;
+        glGetProgramiv(program, GL_INFO_LOG_LENGTH, &length);
+        std::vector<char> log(static_cast<size_t>(std::max(1, length)));
+        glGetProgramInfoLog(program, length, nullptr, log.data());
+        LOGE("UI shader link: %s", log.data());
+        glDeleteProgram(program);
+        return 0;
+    }
     return program;
 }
 
@@ -79,95 +109,173 @@ bool Renderer::init(ANativeWindow* window) {
         EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
         EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
         EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8,
-        EGL_DEPTH_SIZE, 16,
+        EGL_DEPTH_SIZE, 24,
         EGL_NONE
     };
-    EGLConfig config;
-    EGLint numConfigs;
-    eglChooseConfig(display_, configAttribs, &config, 1, &numConfigs);
-    if (numConfigs <= 0) { LOGE("eglChooseConfig found no matching config"); return false; }
+    EGLConfig config{};
+    EGLint numConfigs = 0;
+    if (!eglChooseConfig(display_, configAttribs, &config, 1, &numConfigs) || numConfigs <= 0) {
+        LOGE("eglChooseConfig found no matching config");
+        return false;
+    }
 
-    EGLint format;
+    EGLint format = 0;
     eglGetConfigAttrib(display_, config, EGL_NATIVE_VISUAL_ID, &format);
     ANativeWindow_setBuffersGeometry(window, 0, 0, format);
-
     surface_ = eglCreateWindowSurface(display_, config, window, nullptr);
     const EGLint contextAttribs[] = { EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE };
     context_ = eglCreateContext(display_, config, EGL_NO_CONTEXT, contextAttribs);
-
-    if (!eglMakeCurrent(display_, surface_, surface_, context_)) {
-        LOGE("eglMakeCurrent failed");
+    if (surface_ == EGL_NO_SURFACE || context_ == EGL_NO_CONTEXT ||
+        !eglMakeCurrent(display_, surface_, surface_, context_)) {
+        LOGE("EGL surface/context setup failed: 0x%x", eglGetError());
         return false;
     }
 
     eglQuerySurface(display_, surface_, EGL_WIDTH, &width_);
     eglQuerySurface(display_, surface_, EGL_HEIGHT, &height_);
-
     std::string err;
     if (!shader_.compile(kVertexShader, kFragmentShader, err)) {
-        LOGE("shader compile failed: %s", err.c_str());
+        LOGE("3D shader compile failed: %s", err.c_str());
         return false;
     }
     boxMesh_.create();
+    sphereMesh_.create();
     uiProgram_ = compileUiProgram();
     if (uiProgram_ != 0) {
         uiColorLoc_ = glGetUniformLocation(uiProgram_, "uColor");
         glGenBuffers(1, &uiVbo_);
-    } else {
-        LOGE("touch-control shader could not be created");
     }
 
     glEnable(GL_DEPTH_TEST);
-    LOGI("Renderer initialized: %dx%d", width_, height_);
+    glDepthFunc(GL_LEQUAL);
+    glEnable(GL_CULL_FACE);
+    glCullFace(GL_BACK);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    LOGI("Renderer initialized: %dx%d (classic R6 avatar renderer)", width_, height_);
     return true;
 }
 
 void Renderer::resize(ANativeWindow* window) {
-    if (display_ == EGL_NO_DISPLAY) return;
+    if (display_ == EGL_NO_DISPLAY || surface_ == EGL_NO_SURFACE || !window) return;
     eglQuerySurface(display_, surface_, EGL_WIDTH, &width_);
     eglQuerySurface(display_, surface_, EGL_HEIGHT, &height_);
+    glViewport(0, 0, width_, height_);
 }
 
-void Renderer::renderFrame(const PhysicsWorld& world, const Character& character, const Camera& camera,
-                           float stickX, float stickZ) {
-    if (display_ == EGL_NO_DISPLAY) return;
+static Mat4 scaleMatrix(const Vec3& size) {
+    Mat4 m;
+    m.m[0] = size.x;
+    m.m[5] = size.y;
+    m.m[10] = size.z;
+    return m;
+}
 
+void Renderer::drawBox(const Mat4& root, const Vec3& center, const Vec3& size, const Vec3& color) {
+    Mat4 model = Mat4::multiply(root, Mat4::translation(center));
+    model = Mat4::multiply(model, scaleMatrix(size));
+    shader_.setMat4("uModel", model.m);
+    shader_.setVec3("uColor", color.x, color.y, color.z);
+    boxMesh_.draw();
+}
+
+void Renderer::drawSphere(const Mat4& root, const Vec3& center, const Vec3& size, const Vec3& color) {
+    Mat4 model = Mat4::multiply(root, Mat4::translation(center));
+    model = Mat4::multiply(model, scaleMatrix(size));
+    shader_.setMat4("uModel", model.m);
+    shader_.setVec3("uColor", color.x, color.y, color.z);
+    sphereMesh_.draw();
+}
+
+void Renderer::drawLimb(const Mat4& root, const Vec3& pivot, const Vec3& size,
+                        float swingRadians, const Vec3& color) {
+    Mat4 model = Mat4::multiply(root, Mat4::translation(pivot));
+    model = Mat4::multiply(model, Mat4::rotation({0.f, 0.f, 1.f}, swingRadians));
+    model = Mat4::multiply(model, Mat4::translation({0.f, -size.y * 0.5f, 0.f}));
+    model = Mat4::multiply(model, scaleMatrix(size));
+    shader_.setMat4("uModel", model.m);
+    shader_.setVec3("uColor", color.x, color.y, color.z);
+    boxMesh_.draw();
+}
+
+void Renderer::drawAvatar(const Character& character, bool localPlayer) {
+    const Mat4 root = character.worldMatrix();
+    const bool flinging = character.anim.isPhysicsDriven();
+    float swing = flinging ? 0.f : character.walkSwing();
+    float headBob = flinging ? 0.f : character.idleBob();
+
+    // Classic blocky torso and four separate limbs, all welded to the rigid
+    // character frame so the whole R6 figure tumbles together during Fling.
+    drawBox(root, {0.f, 0.10f, 0.f}, {0.62f, 0.62f, 0.34f}, character.torsoColor);
+    drawBox(root, {0.f, -0.10f, 0.176f}, {0.34f, 0.12f, 0.018f},
+            {std::min(1.f, character.torsoColor.x + 0.20f),
+             std::min(1.f, character.torsoColor.y + 0.20f),
+             std::min(1.f, character.torsoColor.z + 0.12f)});
+
+    float armSwingLeft = -swing;
+    float armSwingRight = swing;
+    float legSwingLeft = swing;
+    float legSwingRight = -swing;
+    if (character.anim.state() == AnimState::GettingUp) {
+        armSwingLeft = -0.42f;
+        armSwingRight = 0.42f;
+    } else if (character.body.velocity.y > 1.0f && !flinging) {
+        armSwingLeft = -0.48f;
+        armSwingRight = 0.48f;
+        legSwingLeft = 0.20f;
+        legSwingRight = -0.20f;
+    }
+
+    drawLimb(root, {-0.43f, 0.34f, 0.f}, {0.24f, 0.68f, 0.29f}, armSwingLeft, character.armColor);
+    drawLimb(root, { 0.43f, 0.34f, 0.f}, {0.24f, 0.68f, 0.29f}, armSwingRight, character.armColor);
+    drawLimb(root, {-0.16f, -0.21f, 0.f}, {0.28f, 0.70f, 0.31f}, legSwingLeft, character.legColor);
+    drawLimb(root, { 0.16f, -0.21f, 0.f}, {0.28f, 0.70f, 0.31f}, legSwingRight, character.legColor);
+
+    // Rounded yellow head with simple classic dot eyes and a curved smile.
+    const Vec3 headCenter{0.f, 0.72f + headBob, 0.f};
+    const Vec3 headColor = (flinging && localPlayer)
+        ? Vec3{1.0f, 0.88f, 0.28f} : character.headColor;
+    drawSphere(root, headCenter, {0.27f, 0.265f, 0.25f}, headColor);
+    const float eyeZ = 0.224f;
+    drawSphere(root, { -0.092f, headCenter.y + 0.045f, eyeZ }, {0.035f, 0.050f, 0.018f}, character.faceColor);
+    drawSphere(root, {  0.092f, headCenter.y + 0.045f, eyeZ }, {0.035f, 0.050f, 0.018f}, character.faceColor);
+    drawSphere(root, {-0.105f, headCenter.y - 0.070f, 0.218f}, {0.022f, 0.016f, 0.012f}, character.faceColor);
+    drawSphere(root, {-0.055f, headCenter.y - 0.093f, 0.236f}, {0.022f, 0.016f, 0.012f}, character.faceColor);
+    drawSphere(root, { 0.000f, headCenter.y - 0.101f, 0.240f}, {0.022f, 0.016f, 0.012f}, character.faceColor);
+    drawSphere(root, { 0.055f, headCenter.y - 0.093f, 0.236f}, {0.022f, 0.016f, 0.012f}, character.faceColor);
+    drawSphere(root, { 0.105f, headCenter.y - 0.070f, 0.218f}, {0.022f, 0.016f, 0.012f}, character.faceColor);
+
+}
+
+void Renderer::renderFrame(const PhysicsWorld& world, const Character& character,
+                           const std::vector<Character>& remotePlayers, const Camera& camera,
+                           float stickX, float stickZ) {
+    if (display_ == EGL_NO_DISPLAY || surface_ == EGL_NO_SURFACE) return;
     glViewport(0, 0, width_, height_);
-    glClearColor(0.53f, 0.75f, 0.96f, 1.0f); // sky blue
+    glClearColor(0.48f, 0.72f, 0.94f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     shader_.use();
     Camera cam = camera;
-    cam.aspect = height_ > 0 ? static_cast<float>(width_) / height_ : 1.f;
-    Mat4 view = cam.viewMatrix(character.body.position);
-    Mat4 proj = cam.projMatrix();
+    cam.aspect = height_ > 0 ? static_cast<float>(width_) / static_cast<float>(height_) : 1.f;
+    const Mat4 view = cam.viewMatrix(character.body.position);
+    const Mat4 proj = cam.projMatrix();
     shader_.setMat4("uView", view.m);
     shader_.setMat4("uProj", proj.m);
 
-    // Draw every block.
     for (const auto& block : world.blocks()) {
-        Mat4 scale; // reuse Mat4 as scale matrix via identity + manual diag edit
-        scale.m[0] = block.halfExtents.x * 2.f;
-        scale.m[5] = block.halfExtents.y * 2.f;
-        scale.m[10] = block.halfExtents.z * 2.f;
-        Mat4 model = Mat4::multiply(Mat4::translation(block.center), scale);
+        Mat4 model = Mat4::multiply(Mat4::translation(block.center), scaleMatrix(block.halfExtents * 2.f));
         shader_.setMat4("uModel", model.m);
-        if (block.crazyCollision) shader_.setVec3("uColor", 1.0f, 0.35f, 0.2f); // orange = Fling pad
-        else shader_.setVec3("uColor", 0.55f, 0.55f, 0.6f);
+        if (block.crazyCollision) {
+            shader_.setVec3("uColor", 1.0f, 0.30f, 0.08f);
+        } else {
+            shader_.setVec3("uColor", block.color.x, block.color.y, block.color.z);
+        }
         boxMesh_.draw();
     }
 
-    // Draw the character as a stand-in box (swap for a real skinned mesh later).
-    Mat4 charScale;
-    charScale.m[0] = character.body.radius * 2.f;
-    charScale.m[5] = character.body.height;
-    charScale.m[10] = character.body.radius * 2.f;
-    Mat4 charModel = Mat4::multiply(character.worldMatrix(), charScale);
-    shader_.setMat4("uModel", charModel.m);
-    // Flash the character when it's stiff/flying, so the Fling is obviously visible.
-    if (character.anim.isPhysicsDriven()) shader_.setVec3("uColor", 1.0f, 1.0f, 0.3f);
-    else shader_.setVec3("uColor", 0.2f, 0.6f, 1.0f);
-    boxMesh_.draw();
+    for (const Character& remote : remotePlayers) drawAvatar(remote, false);
+    drawAvatar(character, true);
 
     drawTouchControls(stickX, stickZ);
     eglSwapBuffers(display_, surface_);
@@ -189,6 +297,17 @@ void Renderer::drawCircle(float cx, float cy, float rx, float ry, const float co
     glDrawArrays(GL_TRIANGLE_FAN, 0, segments + 2);
 }
 
+void Renderer::drawRect(float cx, float cy, float halfW, float halfH, const float color[4]) {
+    if (uiProgram_ == 0 || uiVbo_ == 0) return;
+    const float vertices[] = {
+        cx-halfW, cy-halfH, cx+halfW, cy-halfH, cx+halfW, cy+halfH,
+        cx-halfW, cy-halfH, cx+halfW, cy+halfH, cx-halfW, cy+halfH
+    };
+    glUniform4fv(uiColorLoc_, 1, color);
+    glBufferData(GL_ARRAY_BUFFER, sizeof(vertices), vertices, GL_STREAM_DRAW);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+}
+
 void Renderer::drawTouchControls(float stickX, float stickZ) {
     if (uiProgram_ == 0 || width_ <= 0 || height_ <= 0) return;
     const float aspect = static_cast<float>(width_) / static_cast<float>(height_);
@@ -198,15 +317,16 @@ void Renderer::drawTouchControls(float stickX, float stickZ) {
     const float jumpRy = jumpRx * aspect;
     const float leftX = -0.68f;
     const float centerY = -0.64f;
-    const float base[4] = {0.04f, 0.10f, 0.18f, 0.52f};
-    const float rim[4] = {0.30f, 0.62f, 0.88f, 0.68f};
-    const float knob[4] = {0.45f, 0.72f, 0.95f, 0.82f};
-    const float jumpBase[4] = {0.06f, 0.20f, 0.12f, 0.58f};
-    const float jumpInner[4] = {0.24f, 0.82f, 0.43f, 0.86f};
+    const float base[4] = {0.035f, 0.075f, 0.12f, 0.50f};
+    const float rim[4] = {0.22f, 0.52f, 0.76f, 0.72f};
+    const float knob[4] = {0.43f, 0.70f, 0.96f, 0.90f};
+    const float jumpBase[4] = {0.04f, 0.16f, 0.09f, 0.58f};
+    const float jumpInner[4] = {0.22f, 0.78f, 0.36f, 0.92f};
+    const float resetBase[4] = {0.82f, 0.25f, 0.12f, 0.78f};
+    const float resetMark[4] = {1.f, 1.f, 1.f, 0.96f};
 
     glDisable(GL_DEPTH_TEST);
     glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glUseProgram(uiProgram_);
     glBindBuffer(GL_ARRAY_BUFFER, uiVbo_);
     glEnableVertexAttribArray(0);
@@ -217,9 +337,13 @@ void Renderer::drawTouchControls(float stickX, float stickZ) {
     const float knobX = leftX + std::max(-1.f, std::min(1.f, stickX)) * joystickRx * 0.52f;
     const float knobY = centerY - std::max(-1.f, std::min(1.f, stickZ)) * joystickRy * 0.52f;
     drawCircle(knobX, knobY, joystickRx * 0.43f, joystickRy * 0.43f, knob);
-
     drawCircle(0.68f, centerY, jumpRx, jumpRy, jumpBase);
     drawCircle(0.68f, centerY, jumpRx * 0.72f, jumpRy * 0.72f, jumpInner);
+
+    // Top-right reset control. Its white cross is drawn as two simple HUD bars.
+    drawCircle(0.84f, 0.80f, 0.075f, 0.075f * aspect, resetBase);
+    drawRect(0.84f, 0.80f, 0.034f, 0.009f * aspect, resetMark);
+    drawRect(0.84f, 0.80f, 0.009f, 0.034f * aspect, resetMark);
 
     glDisableVertexAttribArray(0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
@@ -229,6 +353,7 @@ void Renderer::drawTouchControls(float stickX, float stickZ) {
 
 void Renderer::shutdown() {
     boxMesh_.destroy();
+    sphereMesh_.destroy();
     if (uiVbo_) { glDeleteBuffers(1, &uiVbo_); uiVbo_ = 0; }
     if (uiProgram_) { glDeleteProgram(uiProgram_); uiProgram_ = 0; }
     if (display_ != EGL_NO_DISPLAY) {
@@ -243,3 +368,4 @@ void Renderer::shutdown() {
 }
 
 } // namespace fling
+

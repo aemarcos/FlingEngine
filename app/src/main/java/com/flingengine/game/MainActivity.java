@@ -47,6 +47,8 @@ public class MainActivity extends Activity {
     private String serverHost = "127.0.0.1";
     private int serverPort = DEFAULT_PORT;
     private String loggedInUser = null;
+    private String pendingPassword = null;
+    private String activePassword = null;
     private int selectedGameIndex = -1;
 
     @Override
@@ -365,6 +367,7 @@ public class MainActivity extends Activity {
             setStatus("Primero conecta el servidor con el botón azul.", true);
             return;
         }
+        pendingPassword = password;
         setStatus(register ? "Enviando registro..." : "Comprobando cuenta...", false);
         io.execute(() -> {
             if (register) net.nativeRegister(username, password);
@@ -377,7 +380,8 @@ public class MainActivity extends Activity {
         if (registerButton != null) registerButton.setEnabled(connected && !connecting);
         if (loginButton != null) loginButton.setEnabled(connected && !connecting);
         if (connectButton != null) connectButton.setEnabled(!connecting);
-        if (playButton != null) playButton.setEnabled(connected && loggedInUser != null && selectedGameIndex >= 0);
+        if (playButton != null) playButton.setEnabled(connected && loggedInUser != null &&
+                activePassword != null && selectedGameIndex >= 0);
         if (accountText != null) accountText.setText(loggedInUser == null ? "No has iniciado sesión" : "Sesión iniciada: " + loggedInUser);
     }
 
@@ -410,12 +414,19 @@ public class MainActivity extends Activity {
         catch (NumberFormatException ex) { return; }
         String payload = encoded.substring(sep + 1);
         if (type == 3) {
-            // A successful registration now returns the new username, just like login.
+            // A successful registration/login returns the username. Keep the
+            // password in memory only so the NativeActivity's separate socket
+            // can authenticate; it is never written to SharedPreferences.
             loggedInUser = payload;
+            activePassword = pendingPassword;
+            pendingPassword = null;
             setStatus("Sesión iniciada como " + loggedInUser + ". Cargando juegos...", false);
             updateAuthControls();
             io.execute(net::nativeRequestGameList);
         } else if (type == 4 || type == 99) {
+            activePassword = null;
+            pendingPassword = null;
+            updateAuthControls();
             setStatus("Error del servidor: " + payload, true);
         } else if (type == 6) {
             games.clear();
@@ -471,7 +482,8 @@ public class MainActivity extends Activity {
     }
 
     private void launchSelectedGame() {
-        if (!connected || loggedInUser == null || selectedGameIndex < 0 || selectedGameIndex >= games.size()) {
+        if (!connected || loggedInUser == null || activePassword == null ||
+                selectedGameIndex < 0 || selectedGameIndex >= games.size()) {
             setStatus("Conecta el servidor, inicia sesión y selecciona un juego.", true);
             return;
         }
@@ -481,6 +493,7 @@ public class MainActivity extends Activity {
         intent.putExtra("server_host", serverHost);
         intent.putExtra("server_port", serverPort);
         intent.putExtra("player_name", loggedInUser);
+        intent.putExtra("player_password", activePassword == null ? "" : activePassword);
         startActivity(intent);
     }
 
@@ -531,6 +544,8 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(pollRunnable);
         io.execute(net::nativeDisconnect);
         io.shutdown();
+        pendingPassword = null;
+        activePassword = null;
         super.onDestroy();
     }
 }

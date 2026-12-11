@@ -5,6 +5,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdio>
+#include <cstdlib>
+#include <sstream>
+#include <string>
+#include <unordered_map>
+#include <vector>
 
 #include "engine/Renderer.h"
 #include "engine/Camera.h"
@@ -15,6 +21,7 @@
 
 #define LOG_TAG "FlingMain"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
+#define LOGW(...) __android_log_print(ANDROID_LOG_WARN, LOG_TAG, __VA_ARGS__)
 
 using namespace fling;
 
@@ -27,96 +34,187 @@ struct GameState {
     FlingSystem flingSystem;
     Character player;
     NetClient net;
+    std::vector<Character> remotePlayers;
+    std::unordered_map<std::string, size_t> remoteIndices;
 
     bool rendererReady = false;
     bool jumpQueued = false;
-    float moveX = 0.f, moveZ = 0.f; // held virtual joystick input, [-1, 1]
+    bool resetQueued = false;
+    float moveX = 0.f, moveZ = 0.f;
+    int32_t cameraPointerId = -1;
+    float cameraLastX = 0.f, cameraLastY = 0.f;
+    float networkSendTimer = 0.f;
+    AnimState previousAnimState = AnimState::Normal;
 };
 
 struct IntentExtras {
     std::string gameId;
     std::string serverHost = "127.0.0.1";
     std::string playerName;
+    std::string playerPassword;
     int serverPort = 7777;
 };
 
-// MainActivity (the login/game-list screen) launches android.app.NativeActivity
-// with these extras in its Intent. We read them here with plain JNI calls,
-// since a NativeActivity has no onCreate() of its own to catch them in Java.
 IntentExtras readIntentExtras(android_app* app) {
     IntentExtras extras;
     JavaVM* vm = app->activity->vm;
     JNIEnv* env = nullptr;
-    if (vm->AttachCurrentThread(&env, nullptr) != JNI_OK || env == nullptr) {
-        return extras; // fall back to defaults if something goes wrong
-    }
+#if defined(__ANDROID__)
+    const jint attachResult = vm->AttachCurrentThread(&env, nullptr);
+#else
+    const jint attachResult = vm->AttachCurrentThread(reinterpret_cast<void**>(&env), nullptr);
+#endif
+    if (attachResult != JNI_OK || env == nullptr) return extras;
 
     jobject activity = app->activity->clazz;
     jclass activityClass = env->GetObjectClass(activity);
     jmethodID getIntentMethod = env->GetMethodID(activityClass, "getIntent", "()Landroid/content/Intent;");
-    jobject intent = env->CallObjectMethod(activity, getIntentMethod);
-    jclass intentClass = env->GetObjectClass(intent);
-    jmethodID getStringExtraMethod = env->GetMethodID(
-        intentClass, "getStringExtra", "(Ljava/lang/String;)Ljava/lang/String;");
-    jmethodID getIntExtraMethod = env->GetMethodID(intentClass, "getIntExtra", "(Ljava/lang/String;I)I");
-
-    auto readString = [&](const char* key) -> std::string {
-        jstring jkey = env->NewStringUTF(key);
-        auto jvalue = static_cast<jstring>(env->CallObjectMethod(intent, getStringExtraMethod, jkey));
-        env->DeleteLocalRef(jkey);
-        if (!jvalue) return "";
-        const char* chars = env->GetStringUTFChars(jvalue, nullptr);
-        std::string result(chars);
-        env->ReleaseStringUTFChars(jvalue, chars);
-        env->DeleteLocalRef(jvalue);
-        return result;
-    };
-
-    std::string gameId = readString("game_id");
-    std::string host = readString("server_host");
-    std::string playerName = readString("player_name");
-
-    jstring jportKey = env->NewStringUTF("server_port");
-    jint port = env->CallIntMethod(intent, getIntExtraMethod, jportKey, 7777);
-    env->DeleteLocalRef(jportKey);
-
-    if (!gameId.empty()) extras.gameId = gameId;
-    if (!host.empty()) extras.serverHost = host;
-    if (!playerName.empty()) extras.playerName = playerName;
-    extras.serverPort = port;
-
+    jobject intent = getIntentMethod ? env->CallObjectMethod(activity, getIntentMethod) : nullptr;
+    if (intent) {
+        jclass intentClass = env->GetObjectClass(intent);
+        jmethodID getStringExtraMethod = env->GetMethodID(
+            intentClass, "getStringExtra", "(Ljava/lang/String;)Ljava/lang/String;");
+        jmethodID getIntExtraMethod = env->GetMethodID(intentClass, "getIntExtra", "(Ljava/lang/String;I)I");
+        auto readString = [&](const char* key) -> std::string {
+            if (!getStringExtraMethod) return {};
+            jstring jkey = env->NewStringUTF(key);
+            auto jvalue = static_cast<jstring>(env->CallObjectMethod(intent, getStringExtraMethod, jkey));
+            env->DeleteLocalRef(jkey);
+            if (!jvalue) return {};
+            const char* chars = env->GetStringUTFChars(jvalue, nullptr);
+            std::string result = chars ? chars : "";
+            if (chars) env->ReleaseStringUTFChars(jvalue, chars);
+            env->DeleteLocalRef(jvalue);
+            return result;
+        };
+        const std::string gameId = readString("game_id");
+        const std::string host = readString("server_host");
+        const std::string playerName = readString("player_name");
+        const std::string playerPassword = readString("player_password");
+        if (!gameId.empty()) extras.gameId = gameId;
+        if (!host.empty()) extras.serverHost = host;
+        if (!playerName.empty()) extras.playerName = playerName;
+        if (!playerPassword.empty()) extras.playerPassword = playerPassword;
+        if (getIntExtraMethod) {
+            jstring key = env->NewStringUTF("server_port");
+            extras.serverPort = env->CallIntMethod(intent, getIntExtraMethod, key, 7777);
+            env->DeleteLocalRef(key);
+        }
+        env->DeleteLocalRef(intentClass);
+        env->DeleteLocalRef(intent);
+    }
+    env->DeleteLocalRef(activityClass);
     vm->DetachCurrentThread();
     return extras;
 }
 
-void setupWorld(PhysicsWorld& world) {
-    Block ground; // thin floor slab purely for visual reference
-    ground.id = "ground";
-    ground.center = {0.f, -0.25f, 0.f};
-    ground.halfExtents = {50.f, 0.25f, 50.f};
-    world.addBlock(ground);
+void addBlock(PhysicsWorld& world, const char* id, const Vec3& center, const Vec3& half,
+              const Vec3& color, bool collidable = true, bool crazy = false, float flingMultiplier = 1.f) {
+    Block block;
+    block.id = id;
+    block.center = center;
+    block.halfExtents = half;
+    block.color = color;
+    block.collidable = collidable;
+    block.crazyCollision = crazy;
+    block.flingForceMultiplier = flingMultiplier;
+    world.addBlock(block);
+}
 
-    Block flingPad;
-    flingPad.id = "fling_pad_1";
-    flingPad.center = {5.f, 0.5f, 0.f};
-    flingPad.halfExtents = {0.5f, 0.5f, 0.5f};
-    flingPad.crazyCollision = true;
-    flingPad.flingForceMultiplier = 2.0f;
-    world.addBlock(flingPad);
+void setupWorld(PhysicsWorld& world) {
+    // A broad green base gives the camera a real playground instead of an empty void.
+    addBlock(world, "grass_base", {0.f, -0.25f, 0.f}, {42.f, 0.25f, 42.f},
+             {0.23f, 0.58f, 0.22f});
+    addBlock(world, "spawn_pad", {0.f, 0.025f, 0.f}, {2.4f, 0.025f, 2.4f},
+             {0.36f, 0.66f, 0.30f}, false);
+
+    // Classic obstacle course leading to the orange Fling pad.
+    addBlock(world, "obby_step_1", {2.0f, 0.22f, -1.0f}, {0.65f, 0.22f, 0.65f}, {0.18f, 0.55f, 0.92f});
+    addBlock(world, "obby_step_2", {3.5f, 0.36f, -1.0f}, {0.65f, 0.36f, 0.65f}, {0.95f, 0.72f, 0.16f});
+    addBlock(world, "obby_step_3", {4.9f, 0.50f, -1.0f}, {0.65f, 0.50f, 0.65f}, {0.75f, 0.27f, 0.18f});
+    addBlock(world, "fling_pad_1", {6.2f, 0.50f, -1.0f}, {0.55f, 0.50f, 0.55f},
+             {1.0f, 0.25f, 0.07f}, true, true, 2.0f);
+
+    addBlock(world, "blue_platform", {-5.f, 0.20f, -4.f}, {1.6f, 0.20f, 1.6f}, {0.14f, 0.42f, 0.88f});
+    addBlock(world, "yellow_platform", {-8.f, 0.34f, -4.f}, {1.2f, 0.34f, 1.2f}, {0.96f, 0.73f, 0.12f});
+    addBlock(world, "red_wall", {0.f, 1.0f, -8.f}, {3.2f, 1.0f, 0.22f}, {0.78f, 0.18f, 0.16f});
+
+    // Decorative block trees are rendered but deliberately non-collidable.
+    for (int i = 0; i < 4; ++i) {
+        const float x = -11.f + static_cast<float>(i) * 7.f;
+        addBlock(world, "tree_trunk", {x, 0.80f, 6.f}, {0.22f, 0.80f, 0.22f}, {0.39f, 0.22f, 0.08f}, false);
+        addBlock(world, "tree_crown", {x, 2.05f, 6.f}, {0.90f, 0.72f, 0.90f}, {0.10f, 0.48f, 0.15f}, false);
+    }
+}
+
+Character makeRemoteCharacter(const std::string& name) {
+    Character remote;
+    remote.playerName = name;
+    const size_t hash = std::hash<std::string>{}(name);
+    const Vec3 shirts[] = {
+        {0.08f, 0.34f, 0.86f}, {0.78f, 0.15f, 0.16f},
+        {0.48f, 0.20f, 0.78f}, {0.06f, 0.55f, 0.62f},
+        {0.90f, 0.42f, 0.08f}
+    };
+    remote.torsoColor = shirts[hash % (sizeof(shirts) / sizeof(shirts[0]))];
+    remote.legColor = (hash & 1) ? Vec3{0.16f, 0.48f, 0.18f} : Vec3{0.12f, 0.25f, 0.62f};
+    return remote;
+}
+
+void updateRemotePlayer(GameState& gs, const std::string& payload) {
+    const size_t firstComma = payload.find(',');
+    if (firstComma == std::string::npos) return;
+    const std::string name = payload.substr(0, firstComma);
+    std::istringstream stream(payload.substr(firstComma + 1));
+    float x = 0.f, y = 0.f, z = 0.f, yaw = 0.f;
+    char comma1 = 0, comma2 = 0, comma3 = 0;
+    if (!(stream >> x >> comma1 >> y >> comma2 >> z)) return;
+    if (comma1 != ',' || comma2 != ',') return;
+    if (stream >> comma3) {
+        if (comma3 != ',' || !(stream >> yaw)) yaw = 0.f;
+    }
+    if (name.empty() || name == gs.player.playerName) return;
+
+    auto found = gs.remoteIndices.find(name);
+    if (found == gs.remoteIndices.end()) {
+        const size_t index = gs.remotePlayers.size();
+        gs.remotePlayers.push_back(makeRemoteCharacter(name));
+        gs.remoteIndices.emplace(name, index);
+        found = gs.remoteIndices.find(name);
+    }
+    gs.remotePlayers[found->second].setRemotePose({x, y, z}, yaw);
 }
 
 void handleNetMessages(GameState& gs) {
     gs.net.pollReceived([&gs](const proto::Message& msg) {
         switch (msg.type) {
+            case proto::MsgType::LoginOk:
+                LOGI("game socket authenticated as %s", msg.payload.c_str());
+                gs.net.send({proto::MsgType::GameListRequest, ""});
+                break;
+            case proto::MsgType::LoginFail:
+                LOGW("game socket login failed: %s", msg.payload.c_str());
+                break;
             case proto::MsgType::GameListResponse:
                 LOGI("game list from server: %s", msg.payload.c_str());
                 break;
             case proto::MsgType::PositionBroadcast:
-                // TODO: spawn/update a visual for the other player named in msg.payload.
+                updateRemotePlayer(gs, msg.payload);
                 break;
-            case proto::MsgType::FlingEvent:
-                LOGI("another player got Flinged: %s", msg.payload.c_str());
+            case proto::MsgType::FlingEvent: {
+                if (!msg.payload.empty()) {
+                    auto found = gs.remoteIndices.find(msg.payload);
+                    if (found == gs.remoteIndices.end()) {
+                        const size_t index = gs.remotePlayers.size();
+                        gs.remotePlayers.push_back(makeRemoteCharacter(msg.payload));
+                        gs.remoteIndices.emplace(msg.payload, index);
+                        found = gs.remoteIndices.find(msg.payload);
+                    }
+                    gs.remotePlayers[found->second].triggerRemoteFling();
+                }
+                LOGI("remote Fling event: %s", msg.payload.c_str());
                 break;
+            }
             default:
                 break;
         }
@@ -125,40 +223,62 @@ void handleNetMessages(GameState& gs) {
 
 int32_t onInput(struct android_app* app, AInputEvent* event) {
     auto* gs = static_cast<GameState*>(app->userData);
-    if (AInputEvent_getType(event) != AINPUT_EVENT_TYPE_MOTION || app->window == nullptr) return 0;
+    if (!gs || AInputEvent_getType(event) != AINPUT_EVENT_TYPE_MOTION || app->window == nullptr) return 0;
 
     const int action = AMotionEvent_getAction(event);
     const int masked = action & AMOTION_EVENT_ACTION_MASK;
-    const int actionIndex = (action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >>
-                            AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
+    const int actionIndex = (action & AMOTION_EVENT_ACTION_POINTER_INDEX_MASK) >> AMOTION_EVENT_ACTION_POINTER_INDEX_SHIFT;
     const float screenW = static_cast<float>(ANativeWindow_getWidth(app->window));
     const float screenH = static_cast<float>(ANativeWindow_getHeight(app->window));
+    const size_t pointerCount = AMotionEvent_getPointerCount(event);
 
     if (masked == AMOTION_EVENT_ACTION_CANCEL) {
         gs->moveX = gs->moveZ = 0.f;
+        gs->cameraPointerId = -1;
         return 1;
     }
 
-    bool joystickActive = false;
     if (masked == AMOTION_EVENT_ACTION_DOWN || masked == AMOTION_EVENT_ACTION_POINTER_DOWN) {
-        if (actionIndex < AMotionEvent_getPointerCount(event)) {
+        if (actionIndex < static_cast<int>(pointerCount)) {
             const float x = AMotionEvent_getX(event, actionIndex);
             const float y = AMotionEvent_getY(event, actionIndex);
-            // Right-bottom circular button is a one-shot jump action.
-            if (x > screenW * 0.62f && y > screenH * 0.56f) gs->jumpQueued = true;
+            const int32_t pointerId = AMotionEvent_getPointerId(event, actionIndex);
+            if (x > screenW * 0.78f && y < screenH * 0.23f) gs->resetQueued = true;
+            else if (x > screenW * 0.62f && y > screenH * 0.56f) gs->jumpQueued = true;
+            else if (x > screenW * 0.52f && y < screenH * 0.54f) {
+                gs->cameraPointerId = pointerId;
+                gs->cameraLastX = x;
+                gs->cameraLastY = y;
+            }
         }
     }
 
-    // Recompute the joystick from all fingers still held. This keeps movement
-    // active between motion events and allows a second finger to press Jump.
-    const size_t pointerCount = AMotionEvent_getPointerCount(event);
+    if (masked == AMOTION_EVENT_ACTION_MOVE && gs->cameraPointerId >= 0) {
+        for (size_t i = 0; i < pointerCount; ++i) {
+            if (AMotionEvent_getPointerId(event, i) == gs->cameraPointerId) {
+                const float x = AMotionEvent_getX(event, i);
+                const float y = AMotionEvent_getY(event, i);
+                gs->camera.orbitPixels(x - gs->cameraLastX, y - gs->cameraLastY, screenH);
+                gs->cameraLastX = x;
+                gs->cameraLastY = y;
+                break;
+            }
+        }
+    }
+
+    if ((masked == AMOTION_EVENT_ACTION_UP || masked == AMOTION_EVENT_ACTION_POINTER_UP) &&
+        actionIndex < static_cast<int>(pointerCount) &&
+        AMotionEvent_getPointerId(event, actionIndex) == gs->cameraPointerId) {
+        gs->cameraPointerId = -1;
+    }
+
+    // The left-bottom virtual stick can be held at the same time as Jump or camera drag.
+    bool joystickActive = false;
     for (size_t i = 0; i < pointerCount; ++i) {
         if ((masked == AMOTION_EVENT_ACTION_UP || masked == AMOTION_EVENT_ACTION_POINTER_UP) &&
             static_cast<int>(i) == actionIndex) continue;
-
-        const float x = AMotionEvent_getX(event, static_cast<size_t>(i));
-        const float y = AMotionEvent_getY(event, static_cast<size_t>(i));
-        // The virtual stick occupies the lower-left part of the screen.
+        const float x = AMotionEvent_getX(event, i);
+        const float y = AMotionEvent_getY(event, i);
         if (x < screenW * 0.46f && y > screenH * 0.45f) {
             const float centerX = screenW * 0.18f;
             const float centerY = screenH * 0.80f;
@@ -173,18 +293,16 @@ int32_t onInput(struct android_app* app, AInputEvent* event) {
             break;
         }
     }
-
     if (!joystickActive) gs->moveX = gs->moveZ = 0.f;
     return 1;
 }
 
 void onAppCmd(struct android_app* app, int32_t cmd) {
     auto* gs = static_cast<GameState*>(app->userData);
+    if (!gs) return;
     switch (cmd) {
         case APP_CMD_INIT_WINDOW:
-            if (app->window != nullptr) {
-                gs->rendererReady = gs->renderer.init(app->window);
-            }
+            if (app->window) gs->rendererReady = gs->renderer.init(app->window);
             break;
         case APP_CMD_TERM_WINDOW:
             gs->renderer.shutdown();
@@ -207,26 +325,30 @@ void android_main(struct android_app* app) {
     app->onInputEvent = onInput;
 
     setupWorld(gs.world);
-    gs.player.body.position = {0.f, 0.85f, 0.f};
+    gs.player.body.position = {0.f, 0.90f, 0.f};
 
     IntentExtras extras = readIntentExtras(app);
     gs.player.playerName = extras.playerName;
     LOGI("starting game '%s' as '%s', server %s:%d",
-         extras.gameId.c_str(), extras.playerName.c_str(),
-         extras.serverHost.c_str(), extras.serverPort);
+         extras.gameId.c_str(), extras.playerName.c_str(), extras.serverHost.c_str(), extras.serverPort);
 
     std::string netErr;
     if (gs.net.connectToServer(extras.serverHost, extras.serverPort, netErr)) {
-        gs.net.send({proto::MsgType::GameListRequest, ""});
+        if (!extras.playerName.empty() && !extras.playerPassword.empty()) {
+            // NativeActivity opens its own socket, so it must authenticate that
+            // socket again before the server will relay player positions.
+            gs.net.send({proto::MsgType::Login, extras.playerName + "|" + extras.playerPassword});
+        } else {
+            LOGW("connected without login credentials; multiplayer relay is disabled");
+        }
     } else {
-        LOGI("could not connect to server: %s", netErr.c_str());
+        LOGW("could not connect to server: %s", netErr.c_str());
     }
 
     auto lastTime = std::chrono::steady_clock::now();
-
     while (true) {
-        int events;
-        android_poll_source* source;
+        int events = 0;
+        android_poll_source* source = nullptr;
         while (ALooper_pollOnce(gs.rendererReady ? 0 : -1, nullptr, &events,
                                 reinterpret_cast<void**>(&source)) >= 0) {
             if (source) source->process(app, source);
@@ -236,29 +358,55 @@ void android_main(struct android_app* app) {
             }
         }
 
-        auto now = std::chrono::steady_clock::now();
+        const auto now = std::chrono::steady_clock::now();
         float dt = std::chrono::duration<float>(now - lastTime).count();
-        dt = std::min(dt, 1.f / 20.f); // clamp so a hitch doesn't blow up physics
+        dt = std::min(dt, 1.f / 20.f);
         lastTime = now;
 
         handleNetMessages(gs);
 
-        gs.player.applyMoveInput({gs.moveX, 0.f, gs.moveZ}, dt);
+        // Move relative to the orbit camera, not fixed world axes.
+        const float yaw = gs.camera.yawRadians();
+        const float c = std::cos(yaw), s = std::sin(yaw);
+        const Vec3 moveWorld{
+            gs.moveX * c + gs.moveZ * s,
+            0.f,
+            -gs.moveX * s + gs.moveZ * c
+        };
+        gs.player.applyMoveInput(moveWorld, dt);
+        if (gs.resetQueued) {
+            gs.player.resetToSpawn({0.f, 0.90f, 0.f});
+            gs.flingSystem.reset();
+            gs.jumpQueued = false;
+            gs.resetQueued = false;
+            gs.previousAnimState = AnimState::Normal;
+        }
         if (gs.jumpQueued) {
             gs.player.tryJump(gs.world);
             gs.jumpQueued = false;
         }
         gs.player.update(gs.flingSystem, gs.world, dt);
 
-        if (gs.net.isConnected()) {
-            char buf[128];
-            snprintf(buf, sizeof(buf), "%.3f,%.3f,%.3f,0.0",
-                     gs.player.body.position.x, gs.player.body.position.y, gs.player.body.position.z);
+        for (Character& remote : gs.remotePlayers) remote.updateRemoteVisual(dt);
+
+        if (gs.player.anim.state() == AnimState::Flinging && gs.previousAnimState != AnimState::Flinging && gs.net.isConnected()) {
+            gs.net.send({proto::MsgType::FlingEvent, gs.player.playerName});
+        }
+        gs.previousAnimState = gs.player.anim.state();
+
+        gs.networkSendTimer += dt;
+        if (gs.net.isConnected() && gs.networkSendTimer >= (1.f / 15.f)) {
+            gs.networkSendTimer = 0.f;
+            char buf[160];
+            std::snprintf(buf, sizeof(buf), "%.3f,%.3f,%.3f,%.3f",
+                          gs.player.body.position.x, gs.player.body.position.y,
+                          gs.player.body.position.z, gs.player.yaw());
             gs.net.send({proto::MsgType::PositionUpdate, buf});
         }
 
         if (gs.rendererReady) {
-            gs.renderer.renderFrame(gs.world, gs.player, gs.camera, gs.moveX, gs.moveZ);
+            gs.renderer.renderFrame(gs.world, gs.player, gs.remotePlayers,
+                                    gs.camera, gs.moveX, gs.moveZ);
         }
     }
 }

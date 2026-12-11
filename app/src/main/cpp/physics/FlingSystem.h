@@ -7,6 +7,11 @@ namespace fling {
 
 class FlingSystem {
 public:
+    void reset() {
+        launchedFromBlock_ = nullptr;
+        graceTimer_ = 0.f;
+    }
+
     // Minimum relative speed needed to actually trigger a Fling (so gently bumping
     // a crazy block doesn't send you flying every time).
     float triggerSpeedThreshold = 1.5f;
@@ -30,9 +35,10 @@ public:
     // "crazyCollision" block hard enough, kicks off the Fling: applies the launch
     // impulse to the rigid body AND tells the AnimationController to go stiff.
     void update(RigidBody& body, AnimationController& anim, const PhysicsWorld& world, float dt) {
-        if (!anim.isPhysicsDriven()) {
-            // Not currently flinging: check for a NEW crazy-collision trigger.
-            CollisionHit hit = world.testCharacterCollision(body.position, body.radius);
+        if (anim.state() == AnimState::Normal) {
+            // Only a normal, controllable avatar can trigger a new Fling.
+            // GettingUp is intentionally protected from immediate retriggers.
+            CollisionHit hit = world.testCharacterCollision(body.position, body.radius, body.height);
             if (hit.hit && hit.block && hit.block->crazyCollision &&
                 body.speed() >= triggerSpeedThreshold) {
                 launchFling(body, anim, hit);
@@ -55,7 +61,7 @@ public:
             // normal ones, so the stiff body doesn't clip through the world —
             // but skip the block that just launched it until the grace period
             // ends, so it doesn't get stuck fighting its own launch pad.
-            CollisionHit hit = world.testCharacterCollision(body.position, body.radius);
+            CollisionHit hit = world.testCharacterCollision(body.position, body.radius, body.height);
             bool isDebouncedBlock = graceTimer_ > 0.f && hit.block == launchedFromBlock_;
             if (hit.hit && !isDebouncedBlock) {
                 body.position += hit.contactNormal * hit.penetration;
