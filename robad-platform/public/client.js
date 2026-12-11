@@ -1140,8 +1140,9 @@ function renderAvatarPreviews() {
 function showJoinOverlay(title = currentGameTitle) {
   const overlay = $('joinOverlay');
   if (!overlay) return;
-  $('joinTitle').textContent = 'Uniéndose al juego...';
-  $('joinStatus').textContent = `Conectando con ${title}`;
+  const gameName = String(title || currentGameTitle || 'Robad').trim();
+  $('joinTitle').textContent = `Uniéndote a ${gameName}...`;
+  $('joinStatus').textContent = `Conectando con ${gameName}`;
   $('joinProgressBar').style.width = '12%';
   overlay.classList.remove('hidden');
   clearInterval(joinProgressTimer);

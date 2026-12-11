@@ -35,6 +35,22 @@ public class GameNativeActivity extends NativeActivity {
     private FrameLayout overlayRoot;
     private FrameLayout joiningOverlay;
     private long joiningStartedAt;
+    private TextView joiningStatusText;
+    private int joiningStatusIndex;
+    private final String[] joiningStages = new String[]{
+            "Conectando con el servidor",
+            "Preparando el mundo 3D",
+            "Cargando objetos y físicas",
+            "Sincronizando jugadores"
+    };
+    private final Runnable joiningStatusCycle = new Runnable() {
+        @Override public void run() {
+            if (joiningOverlay == null || joiningStatusText == null) return;
+            joiningStatusIndex = (joiningStatusIndex + 1) % joiningStages.length;
+            joiningStatusText.setText(joiningStages[joiningStatusIndex]);
+            ui.postDelayed(this, 1250L);
+        }
+    };
     private boolean rendererErrorShown;
 
     private static native void nativeSendChat(String message);
@@ -121,20 +137,46 @@ public class GameNativeActivity extends NativeActivity {
         joiningOverlay = new FrameLayout(this);
         joiningOverlay.setClickable(true);
         joiningOverlay.setFocusable(true);
-        GradientDrawable background = new GradientDrawable(
-                GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{0xFF152235, 0xFF090F18});
-        joiningOverlay.setBackground(background);
+        joiningOverlay.setBackgroundColor(Color.WHITE);
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setGravity(Gravity.CENTER_HORIZONTAL);
-        content.setPadding(dp(22), dp(18), dp(22), dp(18));
+        content.setPadding(dp(20), dp(16), dp(20), dp(16));
+
+        LinearLayout brand = new LinearLayout(this);
+        brand.setOrientation(LinearLayout.HORIZONTAL);
+        brand.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView brandLogo = new ImageView(this);
+        brandLogo.setImageResource(R.drawable.robad_logo);
+        brandLogo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        brand.addView(brandLogo, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        TextView brandName = new TextView(this);
+        brandName.setText("Robad");
+        brandName.setTextColor(0xFF111111);
+        brandName.setTextSize(25);
+        brandName.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        LinearLayout.LayoutParams brandNameParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        brandNameParams.leftMargin = dp(9);
+        brand.addView(brandName, brandNameParams);
+        content.addView(brand, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         JoinSpinnerView spinner = new JoinSpinnerView(this);
-        LinearLayout.LayoutParams spinnerParams = new LinearLayout.LayoutParams(dp(66), dp(66));
-        spinnerParams.bottomMargin = dp(20);
+        LinearLayout.LayoutParams spinnerParams = new LinearLayout.LayoutParams(dp(58), dp(58));
+        spinnerParams.topMargin = dp(13);
+        spinnerParams.bottomMargin = dp(8);
         content.addView(spinner, spinnerParams);
+
+        TextView loadingLabel = new TextView(this);
+        loadingLabel.setText("LOADING");
+        loadingLabel.setTextColor(0xFF111111);
+        loadingLabel.setTextSize(25);
+        loadingLabel.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        loadingLabel.setGravity(Gravity.CENTER);
+        content.addView(loadingLabel, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         int thumbnailRes = getIntent().getIntExtra("game_thumbnail_res", R.drawable.classic_town_scene);
         ImageView thumbnail = new ImageView(this);
@@ -144,35 +186,40 @@ public class GameNativeActivity extends NativeActivity {
             thumbnail.setImageResource(R.drawable.classic_town_scene);
         }
         thumbnail.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        thumbnail.setBackground(rounded(0xFF253B54, 0xFF6686A8));
+        thumbnail.setBackground(rounded(0xFFFFFFFF, 0xFFB8B8B8));
         thumbnail.setClipToOutline(true);
-        int availableWidth = getResources().getDisplayMetrics().widthPixels - dp(48);
-        int imageWidth = Math.max(dp(220), Math.min(dp(390), availableWidth));
+        int availableWidth = Math.max(dp(190), getResources().getDisplayMetrics().widthPixels - dp(48));
+        int imageWidth = Math.min(dp(360), availableWidth);
         int imageHeight = Math.round(imageWidth * 9f / 16f);
         LinearLayout.LayoutParams imageParams = new LinearLayout.LayoutParams(imageWidth, imageHeight);
+        imageParams.topMargin = dp(12);
         content.addView(thumbnail, imageParams);
 
         String gameTitle = getIntent().getStringExtra("game_title");
         if (gameTitle == null || gameTitle.trim().isEmpty()) gameTitle = "Partida FlingEngine";
         TextView title = new TextView(this);
         title.setText(gameTitle);
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(20);
+        title.setTextColor(0xFF171717);
+        title.setTextSize(19);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         title.setGravity(Gravity.CENTER);
         title.setMaxLines(2);
-        title.setPadding(dp(8), dp(13), dp(8), 0);
+        title.setPadding(dp(8), dp(11), dp(8), 0);
         content.addView(title, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        TextView status = new TextView(this);
-        status.setText("Uniéndote a la partida...");
-        status.setTextColor(0xFFB7C8DA);
-        status.setTextSize(13);
-        status.setGravity(Gravity.CENTER);
-        status.setPadding(0, dp(8), 0, 0);
-        content.addView(status, new LinearLayout.LayoutParams(
+        joiningStatusText = new TextView(this);
+        joiningStatusText.setText(joiningStages[0]);
+        joiningStatusText.setTextColor(0xFF646464);
+        joiningStatusText.setTextSize(13);
+        joiningStatusText.setGravity(Gravity.CENTER);
+        joiningStatusText.setPadding(0, dp(8), 0, dp(10));
+        content.addView(joiningStatusText, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        JoinProgressView progress = new JoinProgressView(this);
+        LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(dp(240), dp(5));
+        content.addView(progress, progressParams);
 
         FrameLayout.LayoutParams contentParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -181,6 +228,9 @@ public class GameNativeActivity extends NativeActivity {
         addContentView(joiningOverlay, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         joiningOverlay.bringToFront();
+        joiningStatusIndex = 0;
+        ui.removeCallbacks(joiningStatusCycle);
+        ui.postDelayed(joiningStatusCycle, 1250L);
     }
 
     /** Called by native C++ after EGL, world setup and the initial join period are ready. */
@@ -188,13 +238,15 @@ public class GameNativeActivity extends NativeActivity {
         ui.post(() -> {
             if (joiningOverlay == null) return;
             long elapsed = SystemClock.uptimeMillis() - joiningStartedAt;
-            long minimumDisplay = 1850L;
+            long minimumDisplay = 2100L;
             long delay = Math.max(0L, minimumDisplay - elapsed);
             ui.postDelayed(() -> {
                 if (joiningOverlay != null) {
+                    ui.removeCallbacks(joiningStatusCycle);
                     ViewGroup parent = (ViewGroup) joiningOverlay.getParent();
                     if (parent != null) parent.removeView(joiningOverlay);
                     joiningOverlay = null;
+                    joiningStatusText = null;
                 }
             }, delay);
         });
@@ -202,7 +254,7 @@ public class GameNativeActivity extends NativeActivity {
 
     private final class JoinSpinnerView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final float squareSize = dp(29);
+        private final float squareSize = dp(20);
         private final float corner = dp(3);
         private final RectF square = new RectF();
         private final long startTime = SystemClock.uptimeMillis();
@@ -214,23 +266,55 @@ public class GameNativeActivity extends NativeActivity {
 
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            long elapsed = (SystemClock.uptimeMillis() - startTime) % 1080L;
-            float spinPhase = Math.min(1f, elapsed / 680f);
-            // Rotate one full turn, pause briefly, then repeat like the classic join spinner.
-            float eased = 1f - (float) Math.pow(1f - spinPhase, 3.0);
-            float angle = elapsed < 680L ? eased * 360f : 360f;
+            long elapsed = (SystemClock.uptimeMillis() - startTime) % 900L;
+            // Keep the classic outlined square rotating continuously while the world loads.
+            float angle = (elapsed / 900f) * 360f;
             float cx = getWidth() * 0.5f;
             float cy = getHeight() * 0.5f;
             canvas.save();
             canvas.rotate(angle, cx, cy);
             square.set(cx - squareSize, cy - squareSize, cx + squareSize, cy + squareSize);
-            paint.setColor(0xFFF4F7FB);
+            paint.setColor(0xFF111111);
             paint.setStyle(Paint.Style.STROKE);
             paint.setStrokeWidth(dp(4));
             canvas.drawRoundRect(square, corner, corner, paint);
             paint.setStyle(Paint.Style.FILL);
             canvas.drawCircle(cx, cy, dp(3), paint);
             canvas.restore();
+            postInvalidateDelayed(16L);
+        }
+    }
+
+
+    /** Slim animated loading bar matching the Robad join screen. */
+    private final class JoinProgressView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final long startTime = SystemClock.uptimeMillis();
+        private final RectF track = new RectF();
+        private final RectF active = new RectF();
+
+        JoinProgressView(android.content.Context context) {
+            super(context);
+            setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float width = getWidth();
+            float height = getHeight();
+            if (width <= 0f || height <= 0f) return;
+            track.set(0f, 0f, width, height);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setColor(0xFFE5E5E5);
+            canvas.drawRoundRect(track, height / 2f, height / 2f, paint);
+
+            float segmentWidth = width * 0.28f;
+            float phase = ((SystemClock.uptimeMillis() - startTime) % 1150L) / 1150f;
+            float travel = width - segmentWidth;
+            float x = (phase < 0.5f ? phase * 2f : (1f - phase) * 2f) * travel;
+            active.set(x, 0f, x + segmentWidth, height);
+            paint.setColor(0xFF111111);
+            canvas.drawRoundRect(active, height / 2f, height / 2f, paint);
             postInvalidateDelayed(16L);
         }
     }
@@ -279,6 +363,12 @@ public class GameNativeActivity extends NativeActivity {
                     })
                     .show();
         });
+    }
+
+    @Override
+    protected void onDestroy() {
+        ui.removeCallbacks(joiningStatusCycle);
+        super.onDestroy();
     }
 
     public void showChatMessage(String message) {
