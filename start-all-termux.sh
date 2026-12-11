@@ -12,7 +12,7 @@ OWN_WEB=0
 fail() { echo "ERROR: $1" >&2; exit 1; }
 case "$ROOT/" in
   "$HOME/"*) ;;
-  *) fail "Extrae el proyecto dentro de HOME de Termux (~/FlingEngine_v0.5.1), no en ~/storage/downloads: Android bloquea ejecutar binarios desde almacenamiento compartido." ;;
+  *) fail "Extrae el proyecto dentro de HOME de Termux (~/FlingEngine_v0.5.2), no en ~/storage/downloads: Android bloquea ejecutar binarios desde almacenamiento compartido." ;;
 esac
 [[ "$GAME_PORT" =~ ^[0-9]+$ ]] && (( GAME_PORT >= 1 && GAME_PORT <= 65535 )) || fail "Puerto TCP incorrecto: $GAME_PORT"
 [[ -d "$ROBAD" && -f "$ROBAD/server.js" ]] || fail "No encuentro robad-platform/server.js"

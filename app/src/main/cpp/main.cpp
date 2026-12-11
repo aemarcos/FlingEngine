@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <sstream>
@@ -57,38 +58,86 @@ struct IntentExtras {
     int serverPort = 7777;
 };
 
-void callActivityVoid(android_app* app, const char* methodName) {
-    if (!app || !app->activity || !app->activity->vm) return;
-    JavaVM* vm = app->activity->vm;
-    JNIEnv* env = nullptr;
+class ScopedJniEnv {
+public:
+    explicit ScopedJniEnv(JavaVM* vm) : vm_(vm) {
+        if (!vm_) return;
+        const jint state = vm_->GetEnv(reinterpret_cast<void**>(&env_), JNI_VERSION_1_6);
+        if (state == JNI_OK) return; // android_native_app_glue already attached this thread.
+        if (state != JNI_EDETACHED) { env_ = nullptr; return; }
 #if defined(__ANDROID__)
-    const jint result = vm->AttachCurrentThread(&env, nullptr);
+        const jint result = vm_->AttachCurrentThread(&env_, nullptr);
 #else
-    const jint result = vm->AttachCurrentThread(reinterpret_cast<void**>(&env), nullptr);
+        const jint result = vm_->AttachCurrentThread(reinterpret_cast<void**>(&env_), nullptr);
 #endif
-    if (result != JNI_OK || !env) return;
+        if (result == JNI_OK && env_) attachedByUs_ = true;
+        else env_ = nullptr;
+    }
+
+    ~ScopedJniEnv() {
+        // Never detach the NativeActivity glue thread. Only detach threads that
+        // this helper itself attached after GetEnv returned JNI_EDETACHED.
+        if (attachedByUs_ && vm_) vm_->DetachCurrentThread();
+    }
+
+    JNIEnv* get() const { return env_; }
+
+private:
+    JavaVM* vm_ = nullptr;
+    JNIEnv* env_ = nullptr;
+    bool attachedByUs_ = false;
+};
+
+void clearJniException(JNIEnv* env) {
+    if (env && env->ExceptionCheck()) env->ExceptionClear();
+}
+
+void callActivityVoid(android_app* app, const char* methodName) {
+    if (!app || !app->activity || !app->activity->vm || !methodName) return;
+    ScopedJniEnv scope(app->activity->vm);
+    JNIEnv* env = scope.get();
+    if (!env) return;
+
     jobject activity = app->activity->clazz;
-    jclass cls = env->GetObjectClass(activity);
-    jmethodID method = cls ? env->GetMethodID(cls, methodName, "()V") : nullptr;
+    jclass cls = activity ? env->GetObjectClass(activity) : nullptr;
+    if (!cls) { clearJniException(env); return; }
+    jmethodID method = env->GetMethodID(cls, methodName, "()V");
     if (method) env->CallVoidMethod(activity, method);
-    if (cls) env->DeleteLocalRef(cls);
-    if (env->ExceptionCheck()) env->ExceptionClear();
-    vm->DetachCurrentThread();
+    clearJniException(env);
+    env->DeleteLocalRef(cls);
+}
+
+void callActivityString(android_app* app, const char* methodName, const std::string& value) {
+    if (!app || !app->activity || !app->activity->vm || !methodName) return;
+    ScopedJniEnv scope(app->activity->vm);
+    JNIEnv* env = scope.get();
+    if (!env) return;
+
+    jobject activity = app->activity->clazz;
+    jclass cls = activity ? env->GetObjectClass(activity) : nullptr;
+    if (!cls) { clearJniException(env); return; }
+    jmethodID method = env->GetMethodID(cls, methodName, "(Ljava/lang/String;)V");
+    if (method) {
+        jstring text = env->NewStringUTF(value.c_str());
+        if (text) {
+            env->CallVoidMethod(activity, method, text);
+            env->DeleteLocalRef(text);
+        }
+    }
+    clearJniException(env);
+    env->DeleteLocalRef(cls);
 }
 
 void showJavaChatMessage(android_app* app, const std::string& message) {
     if (!app || !app->activity || !app->activity->vm || message.empty()) return;
-    JavaVM* vm = app->activity->vm;
-    JNIEnv* env = nullptr;
-#if defined(__ANDROID__)
-    const jint result = vm->AttachCurrentThread(&env, nullptr);
-#else
-    const jint result = vm->AttachCurrentThread(reinterpret_cast<void**>(&env), nullptr);
-#endif
-    if (result != JNI_OK || !env) return;
+    ScopedJniEnv scope(app->activity->vm);
+    JNIEnv* env = scope.get();
+    if (!env) return;
+
     jobject activity = app->activity->clazz;
-    jclass cls = env->GetObjectClass(activity);
-    jmethodID method = cls ? env->GetMethodID(cls, "showChatMessage", "(Ljava/lang/String;)V") : nullptr;
+    jclass cls = activity ? env->GetObjectClass(activity) : nullptr;
+    if (!cls) { clearJniException(env); return; }
+    jmethodID method = env->GetMethodID(cls, "showChatMessage", "(Ljava/lang/String;)V");
     if (method) {
         jstring text = env->NewStringUTF(message.c_str());
         if (text) {
@@ -96,61 +145,66 @@ void showJavaChatMessage(android_app* app, const std::string& message) {
             env->DeleteLocalRef(text);
         }
     }
-    if (cls) env->DeleteLocalRef(cls);
-    if (env->ExceptionCheck()) env->ExceptionClear();
-    vm->DetachCurrentThread();
+    clearJniException(env);
+    env->DeleteLocalRef(cls);
 }
 
 IntentExtras readIntentExtras(android_app* app) {
     IntentExtras extras;
-    JavaVM* vm = app->activity->vm;
-    JNIEnv* env = nullptr;
-#if defined(__ANDROID__)
-    const jint attachResult = vm->AttachCurrentThread(&env, nullptr);
-#else
-    const jint attachResult = vm->AttachCurrentThread(reinterpret_cast<void**>(&env), nullptr);
-#endif
-    if (attachResult != JNI_OK || env == nullptr) return extras;
+    if (!app || !app->activity || !app->activity->vm || !app->activity->clazz) return extras;
+    ScopedJniEnv scope(app->activity->vm);
+    JNIEnv* env = scope.get();
+    if (!env) return extras;
 
     jobject activity = app->activity->clazz;
     jclass activityClass = env->GetObjectClass(activity);
+    if (!activityClass) { clearJniException(env); return extras; }
     jmethodID getIntentMethod = env->GetMethodID(activityClass, "getIntent", "()Landroid/content/Intent;");
     jobject intent = getIntentMethod ? env->CallObjectMethod(activity, getIntentMethod) : nullptr;
+    if (env->ExceptionCheck()) { clearJniException(env); intent = nullptr; }
     if (intent) {
         jclass intentClass = env->GetObjectClass(intent);
-        jmethodID getStringExtraMethod = env->GetMethodID(
-            intentClass, "getStringExtra", "(Ljava/lang/String;)Ljava/lang/String;");
-        jmethodID getIntExtraMethod = env->GetMethodID(intentClass, "getIntExtra", "(Ljava/lang/String;I)I");
-        auto readString = [&](const char* key) -> std::string {
-            if (!getStringExtraMethod) return {};
-            jstring jkey = env->NewStringUTF(key);
-            auto jvalue = static_cast<jstring>(env->CallObjectMethod(intent, getStringExtraMethod, jkey));
-            env->DeleteLocalRef(jkey);
-            if (!jvalue) return {};
-            const char* chars = env->GetStringUTFChars(jvalue, nullptr);
-            std::string result = chars ? chars : "";
-            if (chars) env->ReleaseStringUTFChars(jvalue, chars);
-            env->DeleteLocalRef(jvalue);
-            return result;
-        };
-        const std::string gameId = readString("game_id");
-        const std::string host = readString("server_host");
-        const std::string playerName = readString("player_name");
-        const std::string playerPassword = readString("player_password");
-        if (!gameId.empty()) extras.gameId = gameId;
-        if (!host.empty()) extras.serverHost = host;
-        if (!playerName.empty()) extras.playerName = playerName;
-        if (!playerPassword.empty()) extras.playerPassword = playerPassword;
-        if (getIntExtraMethod) {
-            jstring key = env->NewStringUTF("server_port");
-            extras.serverPort = env->CallIntMethod(intent, getIntExtraMethod, key, 7777);
-            env->DeleteLocalRef(key);
+        if (intentClass) {
+            jmethodID getStringExtraMethod = env->GetMethodID(
+                intentClass, "getStringExtra", "(Ljava/lang/String;)Ljava/lang/String;");
+            jmethodID getIntExtraMethod = env->GetMethodID(intentClass, "getIntExtra", "(Ljava/lang/String;I)I");
+            clearJniException(env);
+            auto readString = [&](const char* key) -> std::string {
+                if (!getStringExtraMethod) return {};
+                jstring jkey = env->NewStringUTF(key);
+                if (!jkey) { clearJniException(env); return {}; }
+                auto jvalue = static_cast<jstring>(env->CallObjectMethod(intent, getStringExtraMethod, jkey));
+                env->DeleteLocalRef(jkey);
+                if (env->ExceptionCheck()) { clearJniException(env); return {}; }
+                if (!jvalue) return {};
+                const char* chars = env->GetStringUTFChars(jvalue, nullptr);
+                std::string result = chars ? chars : "";
+                if (chars) env->ReleaseStringUTFChars(jvalue, chars);
+                env->DeleteLocalRef(jvalue);
+                clearJniException(env);
+                return result;
+            };
+            const std::string gameId = readString("game_id");
+            const std::string host = readString("server_host");
+            const std::string playerName = readString("player_name");
+            const std::string playerPassword = readString("player_password");
+            if (!gameId.empty()) extras.gameId = gameId;
+            if (!host.empty()) extras.serverHost = host;
+            if (!playerName.empty()) extras.playerName = playerName;
+            if (!playerPassword.empty()) extras.playerPassword = playerPassword;
+            if (getIntExtraMethod) {
+                jstring key = env->NewStringUTF("server_port");
+                if (key) {
+                    extras.serverPort = env->CallIntMethod(intent, getIntExtraMethod, key, 7777);
+                    env->DeleteLocalRef(key);
+                    clearJniException(env);
+                }
+            }
+            env->DeleteLocalRef(intentClass);
         }
-        env->DeleteLocalRef(intentClass);
         env->DeleteLocalRef(intent);
     }
     env->DeleteLocalRef(activityClass);
-    vm->DetachCurrentThread();
     return extras;
 }
 
@@ -361,7 +415,15 @@ void onAppCmd(struct android_app* app, int32_t cmd) {
     if (!gs) return;
     switch (cmd) {
         case APP_CMD_INIT_WINDOW:
-            if (app->window) gs->rendererReady = gs->renderer.init(app->window);
+            if (app->window) {
+                gs->rendererReady = gs->renderer.init(app->window);
+                if (!gs->rendererReady) {
+                    const std::string detail = gs->renderer.lastError().empty()
+                            ? "No se pudo crear la superficie OpenGL ES 3." : gs->renderer.lastError();
+                    LOGW("renderer initialization failed: %s", detail.c_str());
+                    callActivityString(app, "onGameRendererError", detail);
+                }
+            }
             break;
         case APP_CMD_TERM_WINDOW:
             gs->renderer.shutdown();
@@ -405,25 +467,55 @@ void android_main(struct android_app* app) {
         LOGW("could not connect to server: %s", netErr.c_str());
     }
 
-    auto lastTime = std::chrono::steady_clock::now();
+    using Clock = std::chrono::steady_clock;
+    constexpr auto frameInterval = std::chrono::microseconds(16667); // stable 60 FPS cap
+    auto lastTime = Clock::now();
+    auto nextFrame = lastTime;
     float joinElapsedSeconds = 0.f;
     bool joinReadyNotified = false;
+
     while (true) {
         int events = 0;
         android_poll_source* source = nullptr;
-        while (ALooper_pollOnce(gs.rendererReady ? 0 : -1, nullptr, &events,
-                                reinterpret_cast<void**>(&source)) >= 0) {
+        int timeoutMs = -1;
+        if (gs.rendererReady) {
+            const auto now = Clock::now();
+            const auto remaining = nextFrame - now;
+            if (remaining > Clock::duration::zero()) {
+                const auto roundedMs = std::chrono::duration_cast<std::chrono::milliseconds>(
+                        remaining + std::chrono::milliseconds(1) - Clock::duration(1));
+                timeoutMs = static_cast<int>(std::max<std::int64_t>(0, roundedMs.count()));
+            } else {
+                timeoutMs = 0;
+            }
+        }
+
+        int pollResult;
+        while ((pollResult = ALooper_pollOnce(timeoutMs, nullptr, &events,
+                                               reinterpret_cast<void**>(&source))) >= 0) {
             if (source) source->process(app, source);
+            source = nullptr;
+            timeoutMs = 0; // drain pending lifecycle/input events without blocking again
             if (app->destroyRequested) {
                 setActiveGameChatClient(nullptr);
                 gs.net.disconnect();
+                gs.renderer.shutdown();
                 return;
             }
         }
 
-        const auto now = std::chrono::steady_clock::now();
+        if (app->destroyRequested) {
+            setActiveGameChatClient(nullptr);
+            gs.net.disconnect();
+            gs.renderer.shutdown();
+            return;
+        }
+        // Do not simulate or spin the CPU while Android has no renderable window.
+        if (!gs.rendererReady) continue;
+
+        const auto now = Clock::now();
         float dt = std::chrono::duration<float>(now - lastTime).count();
-        dt = std::min(dt, 1.f / 20.f);
+        dt = std::min(dt, 1.f / 30.f);
         lastTime = now;
         joinElapsedSeconds += dt;
 
@@ -472,16 +564,17 @@ void android_main(struct android_app* app) {
             gs.net.send({proto::MsgType::PositionUpdate, buf});
         }
 
-        if (gs.rendererReady) {
-            gs.renderer.renderFrame(gs.world, gs.player, gs.remotePlayers,
-                                    gs.camera, gs.moveX, gs.moveZ);
-            // Let the first real 3D frame reach the screen before hiding the
-            // full-screen Java join card. The Java overlay enforces its own
-            // minimum visibility time so the spinner completes full cycles.
-            if (!joinReadyNotified && joinElapsedSeconds >= 1.85f) {
-                callActivityVoid(app, "onGameReady");
-                joinReadyNotified = true;
-            }
+        gs.renderer.renderFrame(gs.world, gs.player, gs.remotePlayers,
+                                gs.camera, gs.moveX, gs.moveZ);
+        // Let the first real 3D frame reach the screen before hiding the
+        // full-screen Java join card. Java enforces its minimum display time.
+        if (!joinReadyNotified && joinElapsedSeconds >= 1.85f) {
+            callActivityVoid(app, "onGameReady");
+            joinReadyNotified = true;
         }
+
+        nextFrame += frameInterval;
+        const auto afterRender = Clock::now();
+        if (afterRender - nextFrame > frameInterval * 2) nextFrame = afterRender + frameInterval;
     }
 }

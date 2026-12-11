@@ -2,6 +2,7 @@
 #include <android/native_window.h>
 #include <EGL/egl.h>
 #include <vector>
+#include <string>
 #include <cstdint>
 #include "Shader.h"
 #include "Mesh.h"
@@ -17,6 +18,7 @@ public:
     bool init(ANativeWindow* window);
     void shutdown();
     void resize(ANativeWindow* window);
+    const std::string& lastError() const { return lastError_; }
     void renderFrame(const PhysicsWorld& world, const Character& character,
                      const std::vector<Character>& remotePlayers, const Camera& camera,
                      float stickX = 0.f, float stickZ = 0.f);
@@ -26,6 +28,7 @@ private:
     EGLSurface surface_ = EGL_NO_SURFACE;
     EGLContext context_ = EGL_NO_CONTEXT;
     int width_ = 0, height_ = 0;
+    std::string lastError_;
 
     Shader shader_;
     BoxMesh boxMesh_;

@@ -8,8 +8,3 @@ robad-platform/data/
 robad-platform/*.log
 .robad-sidecar.pid
 robad-platform/package-lock.json
-.env
-**/.env
-**/accounts.txt
-**/.gradle/
-**/node_modules/

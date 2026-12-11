@@ -11,6 +11,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.text.InputType;
 import android.view.Gravity;
+import android.util.Log;
 import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
@@ -470,6 +471,7 @@ public class MainActivity extends Activity {
                     SessionStore.save(this, loggedInUser, activePassword);
                 } catch (Exception storageError) {
                     sessionSaved = false;
+                    Log.e("FlingSession", "Could not persist encrypted login", storageError);
                 }
             }
             setStatus(sessionSaved
@@ -479,16 +481,19 @@ public class MainActivity extends Activity {
             updateAuthControls();
             io.execute(net::nativeRequestGameList);
         } else if (type == 4 || type == 99) {
-            if (rememberedLoginInFlight) {
-                SessionStore.clear(this);
-                rememberedLoginInFlight = false;
-                rememberedUsername = null;
-                rememberedPassword = null;
-            }
+            // A rejected auto-login or a generic server error must not erase the
+            // encrypted device session. Temporary server/account-file problems
+            // are not proof that the locally saved password is invalid.
+            boolean restoring = rememberedLoginInFlight;
+            rememberedLoginInFlight = false;
             activePassword = null;
             pendingPassword = null;
             updateAuthControls();
-            setStatus("Error del servidor: " + payload, true);
+            if (restoring) {
+                setStatus("No se pudo restaurar la sesión automáticamente. El acceso guardado se conserva; inicia sesión manualmente si es necesario. " + payload, true);
+            } else {
+                setStatus("Error del servidor: " + payload, true);
+            }
         } else if (type == 6) {
             games.clear();
             for (String entry : payload.split(";")) {

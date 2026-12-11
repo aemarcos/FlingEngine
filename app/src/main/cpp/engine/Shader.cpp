@@ -64,8 +64,15 @@ void Shader::setVec3(const char* name, float x, float y, float z) const {
     glUniform3f(uniformLocation(name), x, y, z);
 }
 
-Shader::~Shader() {
+void Shader::destroy() {
     if (program_) glDeleteProgram(program_);
+    program_ = 0;
+}
+
+void Shader::abandon() {
+    // The EGL context has already been lost; destroying the context releases
+    // the driver objects, so only clear our stale numeric handle here.
+    program_ = 0;
 }
 
 } // namespace fling

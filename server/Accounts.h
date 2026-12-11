@@ -5,6 +5,7 @@
 #include <sstream>
 #include <mutex>
 #include <functional>
+#include <cstdio>
 
 namespace fling::server {
 
@@ -24,7 +25,11 @@ public:
             return false;
         }
         users_[username] = hashPassword(password, username);
-        save();
+        if (!save()) {
+            users_.erase(username);
+            errorOut = "could not save account file";
+            return false;
+        }
         return true;
     }
 
@@ -55,9 +60,26 @@ private:
         }
     }
 
-    void save() {
-        std::ofstream out(filePath_, std::ios::trunc);
-        for (auto& [user, hash] : users_) out << user << "|" << hash << "\n";
+    bool save() {
+        const std::string temporaryPath = filePath_ + ".tmp";
+        {
+            std::ofstream out(temporaryPath, std::ios::trunc | std::ios::binary);
+            if (!out.is_open()) return false;
+            for (const auto& [user, hash] : users_) out << user << "|" << hash << "\n";
+            out.flush();
+            if (!out.good()) {
+                out.close();
+                std::remove(temporaryPath.c_str());
+                return false;
+            }
+        }
+        // Rename within the same directory so an interrupted write cannot
+        // leave a half-truncated accounts.txt file.
+        if (std::rename(temporaryPath.c_str(), filePath_.c_str()) != 0) {
+            std::remove(temporaryPath.c_str());
+            return false;
+        }
+        return true;
     }
 
     std::string filePath_;

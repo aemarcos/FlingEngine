@@ -6,6 +6,7 @@ import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
 
+import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyStore;
@@ -47,10 +48,18 @@ final class SessionStore {
         packed.put(iv);
         packed.put(encrypted);
         String encoded = Base64.encodeToString(packed.array(), Base64.NO_WRAP);
-        prefs(context).edit()
+        // commit() is intentional: the app may be closed or reclaimed as soon
+        // as the user leaves the game. Do not report a remembered session until
+        // Android confirms that the encrypted blob reached persistent storage.
+        SharedPreferences preferences = prefs(context);
+        boolean stored = preferences.edit()
                 .putString(USER_KEY, username.trim())
                 .putString(SECRET_KEY, encoded)
-                .apply();
+                .commit();
+        if (!stored || !username.trim().equals(preferences.getString(USER_KEY, null)) ||
+                !encoded.equals(preferences.getString(SECRET_KEY, null))) {
+            throw new IOException("Android did not persist the encrypted session");
+        }
     }
 
     static synchronized Credentials load(Context context) {
@@ -76,8 +85,8 @@ final class SessionStore {
         }
     }
 
-    static void clear(Context context) {
-        prefs(context).edit().remove(USER_KEY).remove(SECRET_KEY).apply();
+    static synchronized void clear(Context context) {
+        prefs(context).edit().remove(USER_KEY).remove(SECRET_KEY).commit();
     }
 
     private static SharedPreferences prefs(Context context) {

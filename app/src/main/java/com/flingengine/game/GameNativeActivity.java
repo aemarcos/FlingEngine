@@ -34,6 +34,7 @@ public class GameNativeActivity extends NativeActivity {
     private FrameLayout overlayRoot;
     private FrameLayout joiningOverlay;
     private long joiningStartedAt;
+    private boolean rendererErrorShown;
 
     private static native void nativeSendChat(String message);
     private static native void nativeSetFaceBitmap(Bitmap bitmap);
@@ -224,6 +225,24 @@ public class GameNativeActivity extends NativeActivity {
             canvas.restore();
             postInvalidateDelayed(16L);
         }
+    }
+
+
+    /** Shows a recoverable message when the device cannot initialize GLES/EGL. */
+    public void onGameRendererError(String detail) {
+        ui.post(() -> {
+            if (rendererErrorShown || isFinishing()) return;
+            rendererErrorShown = true;
+            String message = (detail == null || detail.trim().isEmpty())
+                    ? "El motor gráfico no pudo iniciar en este dispositivo."
+                    : detail;
+            new AlertDialog.Builder(this)
+                    .setTitle("No se pudo iniciar el juego")
+                    .setMessage(message + "\n\nPuedes volver al menú e intentarlo otra vez.")
+                    .setCancelable(false)
+                    .setPositiveButton("Volver al menú", (dialog, which) -> finish())
+                    .show();
+        });
     }
 
     public void requestChatInput() {

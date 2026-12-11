@@ -6,10 +6,12 @@
 #include <utility>
 #include <cstring>
 #include <iterator>
+#include <cstdio>
 
 #define LOG_TAG "FlingRenderer"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, LOG_TAG, __VA_ARGS__)
+#define LOGW(...) __android_log_print(ANDROID_LOG_WARN, LOG_TAG, __VA_ARGS__)
 
 namespace fling {
 
@@ -219,42 +221,103 @@ static GLuint compileFaceProgram() {
 }
 
 bool Renderer::init(ANativeWindow* window) {
-    display_ = eglGetDisplay(EGL_DEFAULT_DISPLAY);
-    if (display_ == EGL_NO_DISPLAY) { LOGE("eglGetDisplay failed"); return false; }
-    if (!eglInitialize(display_, nullptr, nullptr)) { LOGE("eglInitialize failed"); return false; }
-
-    const EGLint configAttribs[] = {
-        EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
-        EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
-        EGL_RED_SIZE, 8, EGL_GREEN_SIZE, 8, EGL_BLUE_SIZE, 8,
-        EGL_DEPTH_SIZE, 24,
-        EGL_NONE
-    };
-    EGLConfig config{};
-    EGLint numConfigs = 0;
-    if (!eglChooseConfig(display_, configAttribs, &config, 1, &numConfigs) || numConfigs <= 0) {
-        LOGE("eglChooseConfig found no matching config");
+    lastError_.clear();
+    shutdown();
+    if (!window) {
+        lastError_ = "Android no proporcionó una ventana para el juego.";
+        LOGE("%s", lastError_.c_str());
         return false;
+    }
+
+    auto fail = [this](const std::string& message) {
+        lastError_ = message;
+        LOGE("Renderer initialization failed: %s", lastError_.c_str());
+        shutdown();
+        return false;
+    };
+
+    display_ = eglGetDisplay(EGL_DEFAULT_DISPLAY);
+    if (display_ == EGL_NO_DISPLAY) {
+        return fail("El dispositivo no pudo abrir una pantalla EGL.");
+    }
+    if (!eglInitialize(display_, nullptr, nullptr)) {
+        const EGLint error = eglGetError();
+        char message[96];
+        std::snprintf(message, sizeof(message), "No se pudo inicializar EGL (0x%04x).", error);
+        return fail(message);
+    }
+
+    // Some mobile GPU drivers expose GLES 3 with a 16-bit depth buffer only.
+    // Try the preferred 24-bit config first, then a lighter 16-bit fallback.
+    const EGLint depthSizes[] = {24, 16};
+    EGLConfig config = nullptr;
+    EGLint numConfigs = 0;
+    for (EGLint depthBits : depthSizes) {
+        const EGLint configAttribs[] = {
+            EGL_SURFACE_TYPE, EGL_WINDOW_BIT,
+            EGL_RENDERABLE_TYPE, EGL_OPENGL_ES3_BIT,
+            EGL_RED_SIZE, 8,
+            EGL_GREEN_SIZE, 8,
+            EGL_BLUE_SIZE, 8,
+            EGL_ALPHA_SIZE, 8,
+            EGL_DEPTH_SIZE, depthBits,
+            EGL_NONE
+        };
+        numConfigs = 0;
+        if (eglChooseConfig(display_, configAttribs, &config, 1, &numConfigs) && numConfigs > 0) {
+            break;
+        }
+        config = nullptr;
+    }
+    if (!config) {
+        return fail("El controlador gráfico no ofrece una configuración OpenGL ES 3 compatible.");
     }
 
     EGLint format = 0;
-    eglGetConfigAttrib(display_, config, EGL_NATIVE_VISUAL_ID, &format);
-    ANativeWindow_setBuffersGeometry(window, 0, 0, format);
-    surface_ = eglCreateWindowSurface(display_, config, window, nullptr);
-    const EGLint contextAttribs[] = { EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE };
-    context_ = eglCreateContext(display_, config, EGL_NO_CONTEXT, contextAttribs);
-    if (surface_ == EGL_NO_SURFACE || context_ == EGL_NO_CONTEXT ||
-        !eglMakeCurrent(display_, surface_, surface_, context_)) {
-        LOGE("EGL surface/context setup failed: 0x%x", eglGetError());
-        return false;
+    if (!eglGetConfigAttrib(display_, config, EGL_NATIVE_VISUAL_ID, &format)) {
+        return fail("No se pudo consultar el formato de imagen de EGL.");
+    }
+    if (ANativeWindow_setBuffersGeometry(window, 0, 0, format) != 0) {
+        LOGE("ANativeWindow_setBuffersGeometry could not set the EGL visual format");
     }
 
+    surface_ = eglCreateWindowSurface(display_, config, window, nullptr);
+    if (surface_ == EGL_NO_SURFACE) {
+        const EGLint error = eglGetError();
+        char message[96];
+        std::snprintf(message, sizeof(message), "No se pudo crear la superficie del juego (0x%04x).", error);
+        return fail(message);
+    }
+
+    const EGLint contextAttribs[] = { EGL_CONTEXT_CLIENT_VERSION, 3, EGL_NONE };
+    context_ = eglCreateContext(display_, config, EGL_NO_CONTEXT, contextAttribs);
+    if (context_ == EGL_NO_CONTEXT) {
+        const EGLint error = eglGetError();
+        char message[96];
+        std::snprintf(message, sizeof(message), "No se pudo crear el contexto OpenGL ES 3 (0x%04x).", error);
+        return fail(message);
+    }
+    if (!eglMakeCurrent(display_, surface_, surface_, context_)) {
+        const EGLint error = eglGetError();
+        char message[96];
+        std::snprintf(message, sizeof(message), "No se pudo activar OpenGL ES (0x%04x).", error);
+        return fail(message);
+    }
+
+    eglSwapInterval(display_, 1); // ask the driver to synchronize with display refresh
     eglQuerySurface(display_, surface_, EGL_WIDTH, &width_);
     eglQuerySurface(display_, surface_, EGL_HEIGHT, &height_);
+    if (width_ <= 0 || height_ <= 0) {
+        return fail("La superficie del juego tiene un tamaño no válido.");
+    }
+
+    const char* glVersion = reinterpret_cast<const char*>(glGetString(GL_VERSION));
+    if (!glVersion) return fail("El controlador no inició OpenGL ES correctamente.");
+    LOGI("OpenGL renderer: %s", glVersion);
+
     std::string err;
     if (!shader_.compile(kVertexShader, kFragmentShader, err)) {
-        LOGE("3D shader compile failed: %s", err.c_str());
-        return false;
+        return fail("No se pudo compilar el shader 3D: " + err);
     }
     boxMesh_.create();
     sphereMesh_.create();
@@ -297,14 +360,23 @@ bool Renderer::init(ANativeWindow* window) {
     glCullFace(GL_BACK);
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glViewport(0, 0, width_, height_);
     LOGI("Renderer initialized: %dx%d (classic R6 avatar renderer)", width_, height_);
     return true;
 }
 
 void Renderer::resize(ANativeWindow* window) {
     if (display_ == EGL_NO_DISPLAY || surface_ == EGL_NO_SURFACE || !window) return;
-    eglQuerySurface(display_, surface_, EGL_WIDTH, &width_);
-    eglQuerySurface(display_, surface_, EGL_HEIGHT, &height_);
+    EGLint newWidth = 0;
+    EGLint newHeight = 0;
+    if (!eglQuerySurface(display_, surface_, EGL_WIDTH, &newWidth) ||
+        !eglQuerySurface(display_, surface_, EGL_HEIGHT, &newHeight) ||
+        newWidth <= 0 || newHeight <= 0) {
+        LOGW("Ignoring invalid EGL surface resize");
+        return;
+    }
+    width_ = newWidth;
+    height_ = newHeight;
     glViewport(0, 0, width_, height_);
 }
 
@@ -491,7 +563,10 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
     drawAvatar(character, true);
 
     drawTouchControls(stickX, stickZ);
-    eglSwapBuffers(display_, surface_);
+    if (!eglSwapBuffers(display_, surface_)) {
+        const EGLint error = eglGetError();
+        LOGE("eglSwapBuffers failed: 0x%04x", error);
+    }
 }
 
 void Renderer::drawCircle(float cx, float cy, float rx, float ry, const float color[4]) {
@@ -573,24 +648,47 @@ void Renderer::drawTouchControls(float stickX, float stickZ) {
 
 
 void Renderer::shutdown() {
-    boxMesh_.destroy();
-    sphereMesh_.destroy();
-    cylinderMesh_.destroy();
-    if (uiVbo_) { glDeleteBuffers(1, &uiVbo_); uiVbo_ = 0; }
-    if (uiProgram_) { glDeleteProgram(uiProgram_); uiProgram_ = 0; }
-    if (faceTexture_) { glDeleteTextures(1, &faceTexture_); faceTexture_ = 0; }
-    if (faceVbo_) { glDeleteBuffers(1, &faceVbo_); faceVbo_ = 0; }
-    if (faceVao_) { glDeleteVertexArrays(1, &faceVao_); faceVao_ = 0; }
-    if (faceProgram_) { glDeleteProgram(faceProgram_); faceProgram_ = 0; }
-    if (display_ != EGL_NO_DISPLAY) {
+    bool glContextCurrent = false;
+    if (display_ != EGL_NO_DISPLAY && context_ != EGL_NO_CONTEXT) {
+        glContextCurrent = (eglGetCurrentContext() == context_);
+        if (!glContextCurrent && surface_ != EGL_NO_SURFACE) {
+            glContextCurrent = eglMakeCurrent(display_, surface_, surface_, context_) == EGL_TRUE;
+        }
+    }
+
+    if (glContextCurrent) {
+        boxMesh_.destroy();
+        sphereMesh_.destroy();
+        cylinderMesh_.destroy();
+        shader_.destroy();
+        if (uiVbo_) glDeleteBuffers(1, &uiVbo_);
+        if (uiProgram_) glDeleteProgram(uiProgram_);
+        if (faceTexture_) glDeleteTextures(1, &faceTexture_);
+        if (faceVbo_) glDeleteBuffers(1, &faceVbo_);
+        if (faceVao_) glDeleteVertexArrays(1, &faceVao_);
+        if (faceProgram_) glDeleteProgram(faceProgram_);
         eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
-        if (context_ != EGL_NO_CONTEXT) eglDestroyContext(display_, context_);
+    } else {
+        // Destroying the EGL context releases its GL resources. Clear stale C++
+        // handles without issuing GL calls against a lost/non-current context.
+        shader_.abandon();
+    }
+
+    uiVbo_ = faceVbo_ = faceVao_ = 0;
+    uiProgram_ = faceProgram_ = faceTexture_ = 0;
+    uiColorLoc_ = faceModelLoc_ = faceViewLoc_ = faceProjLoc_ = faceSamplerLoc_ = -1;
+    faceTexturePixels_.clear();
+    faceTextureWidth_ = faceTextureHeight_ = 0;
+
+    if (display_ != EGL_NO_DISPLAY) {
         if (surface_ != EGL_NO_SURFACE) eglDestroySurface(display_, surface_);
+        if (context_ != EGL_NO_CONTEXT) eglDestroyContext(display_, context_);
         eglTerminate(display_);
     }
     display_ = EGL_NO_DISPLAY;
     surface_ = EGL_NO_SURFACE;
     context_ = EGL_NO_CONTEXT;
+    width_ = height_ = 0;
 }
 
 } // namespace fling

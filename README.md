@@ -1,4 +1,4 @@
-# FlingEngine 0.5.1
+# FlingEngine 0.5.2
 
 FlingEngine es un cliente de juego 3D Android nativo: movimiento, colisiones,
 Fling, simulación del personaje y red de partida corren en C++ dentro del
@@ -13,6 +13,16 @@ no inicializa el motor 3D. La unión se cubre con una capa de carga Android de
 pantalla completa y el chat se muestra sobre el juego. Robad Studio se abre
 en un WebView separado.
 
+
+## Cambios 0.5.2
+
+- El bucle 3D se limita a 60 FPS y solicita sincronización vertical a EGL, evitando que el motor consuma todos los ciclos de CPU/GPU en teléfonos modestos.
+- El arranque EGL prueba búfer de profundidad de 24 y 16 bits, limpia recursos ante fallos y muestra un error recuperable en vez de dejar indefinidamente la pantalla de unión.
+- Se corrigió la gestión JNI: el motor consulta primero si su hilo ya está unido a la JVM y solo lo desconecta cuando él mismo lo había unido. El hilo de `android_native_app_glue` ya no se separa accidentalmente.
+- Las conexiones TCP del juego tienen un límite de espera, las escrituras evitan `SIGPIPE` y los mensajes recibidos se validan sin excepciones no controladas.
+- El acceso recordado se guarda con `commit()` y verificación de escritura. Los errores genéricos del servidor ya no eliminan las credenciales cifradas.
+- Las cuentas del servidor se escriben mediante archivo temporal y renombrado atómico. `accounts.txt` se resuelve junto al binario, manteniendo rutas antiguas detectadas, para que cambiar el directorio desde el que se inicia el proceso no cree otra base de cuentas vacía.
+- Se añade `tests/test_accounts.cpp` para verificar que las cuentas sobreviven a un reinicio del servidor.
 
 ## Cambios 0.5.1
 
@@ -85,9 +95,9 @@ restricción `noexec`, que causa `Permission denied` al lanzar el binario C++.
 ```bash
 pkg update -y
 pkg install -y unzip clang nodejs-lts curl
-mkdir -p "$HOME/FlingEngine_v0.5.1"
-unzip -oq "$HOME/storage/downloads/FlingEngine_v0.5.1_SOURCE.zip" -d "$HOME"
-cd "$HOME/FlingEngine_v0.5.1"
+mkdir -p "$HOME/FlingEngine_v0.5.2"
+unzip -oq "$HOME/storage/downloads/FlingEngine_v0.5.2_STABILITY_SESSION_FIX.zip" -d "$HOME"
+cd "$HOME/FlingEngine_v0.5.2"
 bash start-all-termux.sh 7777
 ```
 
@@ -99,7 +109,7 @@ Studio**. Mantén Termux abierto mientras usas los servidores.
 Para detener solo el servidor web Robad si se arrancó desde otro terminal:
 
 ```bash
-cd "$HOME/FlingEngine_v0.5.1"
+cd "$HOME/FlingEngine_v0.5.2"
 bash stop-robad-termux.sh
 ```
 
@@ -126,9 +136,13 @@ g++ -std=c++17 -Wall -Wextra -Wpedantic tests/test_character.cpp -o /tmp/test_ch
 /tmp/test_character
 g++ -std=c++17 -Wall -Wextra -Wpedantic tests/test_fling_thresholds.cpp -o /tmp/test_fling_thresholds
 /tmp/test_fling_thresholds
+g++ -std=c++17 -Wall -Wextra -Wpedantic tests/test_accounts.cpp -o /tmp/test_accounts
+/tmp/test_accounts
 clang++ -std=c++17 -Wall -Wextra -Wpedantic -pthread server/main.cpp -o /tmp/fling_server_test
 ```
 
 La APK debe compilarse con el Android SDK/NDK indicados por `app/build.gradle`
 o desde GitHub Actions. La comprobación portable de C++ no sustituye una
-compilación NDK ni una prueba de ejecución física en el teléfono.
+compilación NDK ni una prueba de ejecución física en el teléfono. Este entorno
+no incluye Android SDK/NDK, así que la compilación Android y la prueba física
+siguen pendientes.

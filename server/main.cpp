@@ -21,6 +21,7 @@
 #include <unordered_map>
 #include <vector>
 #include <atomic>
+#include <cerrno>
 
 using namespace fling;
 using namespace fling::server;
@@ -58,7 +59,7 @@ void sendMessage(int fd, const proto::Message& msg) {
     std::string wire = msg.encode();
     size_t sent = 0;
     while (sent < wire.size()) {
-        ssize_t n = ::send(fd, wire.data() + sent, wire.size() - sent, 0);
+        ssize_t n = ::send(fd, wire.data() + sent, wire.size() - sent, MSG_NOSIGNAL);
         if (n <= 0) return;
         sent += static_cast<size_t>(n);
     }
@@ -78,6 +79,37 @@ void broadcastAll(const proto::Message& msg) {
         if (conn.playerName.empty()) continue;
         sendMessage(fd, msg);
     }
+}
+
+
+std::string directoryOf(const std::string& path) {
+    const size_t slash = path.find_last_of('/');
+    if (slash == std::string::npos) return ".";
+    if (slash == 0) return "/";
+    return path.substr(0, slash);
+}
+
+std::string resolveAccountsPath(const char* argv0) {
+    char executable[4096]{};
+    const ssize_t length = ::readlink("/proc/self/exe", executable, sizeof(executable) - 1);
+    const std::string executablePath = length > 0
+            ? std::string(executable, static_cast<size_t>(length))
+            : std::string(argv0 ? argv0 : "");
+    const std::string executableDirectory = directoryOf(executablePath);
+    const std::string localPath = executableDirectory + "/accounts.txt";
+
+    // Preserve account files made by older launch commands before switching to
+    // a path tied to the server binary rather than the caller's current folder.
+    std::ifstream local(localPath);
+    if (local.good()) return localPath;
+    std::ifstream working("accounts.txt");
+    if (working.good()) return "accounts.txt";
+    const std::string parentPath = directoryOf(executableDirectory) + "/accounts.txt";
+    if (parentPath != localPath) {
+        std::ifstream parent(parentPath);
+        if (parent.good()) return parentPath;
+    }
+    return localPath;
 }
 
 std::string cleanChatText(const std::string& input) {
@@ -195,7 +227,7 @@ void handleClient(int fd) {
 
 int main(int argc, char** argv) {
     int port = (argc >= 2) ? std::atoi(argv[1]) : 7777;
-    std::string accountsPath = "accounts.txt";
+    std::string accountsPath = resolveAccountsPath(argc > 0 ? argv[0] : nullptr);
 
     Accounts accounts(accountsPath);
     g_accounts = &accounts;
