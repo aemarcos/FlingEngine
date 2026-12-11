@@ -31,7 +31,8 @@ function hasCompatibleBuild() {
     return info.platform === process.platform &&
       info.arch === process.arch &&
       info.runtime === runtimeTag() &&
-      info.engine === 'aemarcos-spring-physics-cpp17-v1';
+      info.engine === 'aemarcos-spring-physics-cpp17-v1' &&
+      fs.statSync(binaryPath).mtimeMs >= fs.statSync(path.join(__dirname, 'engine.cpp')).mtimeMs;
   } catch {
     // Unstamped binaries may have been compiled for Linux/glibc on another device.
     return false;
@@ -50,6 +51,13 @@ function buildIfNeeded() {
   if (hasCompatibleBuild()) return;
   if (process.env.AEMARCOS_SPRING_ENGINE_BIN) {
     throw new Error(`No se encontró el motor C++ configurado: ${binaryPath}`);
+  }
+
+  // Termux must build through the shell script. Running clang++ via spawnSync
+  // makes mobile compilation subject to Node's synchronous timeout and kills
+  // the Robad startup path on slower Android CPUs.
+  if (runtimeTag() === 'termux') {
+    throw new Error('Spring Physics no está compilado para este teléfono. Ejecuta desde la raíz del proyecto: bash native-physics/build-termux.sh');
   }
 
   // Never execute the x86-64/glibc binary that came from a desktop ZIP on Termux/Android.

@@ -12,11 +12,25 @@ OWN_WEB=0
 fail() { echo "ERROR: $1" >&2; exit 1; }
 case "$ROOT/" in
   "$HOME/"*) ;;
-  *) fail "Extrae el proyecto dentro de HOME de Termux (~/FlingEngine_v0.5.2), no en ~/storage/downloads: Android bloquea ejecutar binarios desde almacenamiento compartido." ;;
+  *) fail "Extrae el proyecto dentro de HOME de Termux (~/FlingEngine_v0.5.3), no en ~/storage/downloads: Android bloquea ejecutar binarios desde almacenamiento compartido." ;;
 esac
 [[ "$GAME_PORT" =~ ^[0-9]+$ ]] && (( GAME_PORT >= 1 && GAME_PORT <= 65535 )) || fail "Puerto TCP incorrecto: $GAME_PORT"
 [[ -d "$ROBAD" && -f "$ROBAD/server.js" ]] || fail "No encuentro robad-platform/server.js"
 [[ -f "$GAME/start-server-termux.sh" ]] || fail "No encuentro server/start-server-termux.sh"
+
+# Keep native FlingEngine accounts when moving from the previous 0.5.2 folder.
+# Never overwrite a destination account database that already exists.
+if [[ ! -s "$GAME/accounts.txt" ]]; then
+  for old_accounts in \
+    "$HOME/FlingEngine_v0.5.2/server/accounts.txt" \
+    "$HOME/FlingEngine_v0.5.1/server/accounts.txt"; do
+    if [[ -s "$old_accounts" ]]; then
+      cp -p "$old_accounts" "$GAME/accounts.txt"
+      echo "Se conservaron las cuentas nativas desde: $old_accounts"
+      break
+    fi
+  done
+fi
 
 command -v node >/dev/null 2>&1 || fail "Falta Node.js. Ejecuta: pkg install nodejs-lts -y"
 command -v npm >/dev/null 2>&1 || fail "Falta npm. Reinstala Node.js con: pkg install nodejs-lts -y"
@@ -34,6 +48,8 @@ else
   if [[ ! -d node_modules/express || ! -d node_modules/socket.io || ! -d node_modules/fengari ]]; then
     npm install --omit=dev --no-audit --no-fund
   fi
+  echo "=== Preparando Spring Physics C++ para Termux ==="
+  (cd "$ROBAD" && bash native-physics/build-termux.sh)
   echo "=== Iniciando Robad 2014 v1.9.110 en puerto $WEB_PORT ==="
   (cd "$ROBAD" && nohup env PORT="$WEB_PORT" node server.js >> "$LOG_FILE" 2>&1 & echo $! > "$PID_FILE")
   OWN_WEB=1

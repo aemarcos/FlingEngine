@@ -9,6 +9,7 @@ import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
+import android.os.SystemClock;
 import android.text.InputType;
 import android.view.Gravity;
 import android.util.Log;
@@ -53,7 +54,11 @@ public class MainActivity extends Activity {
     private String rememberedUsername = null;
     private String rememberedPassword = null;
     private boolean rememberedLoginInFlight = false;
+    // A TCP connection is not authenticated until this socket receives LoginOk.
+    private boolean socketAuthenticated = false;
     private int selectedGameIndex = -1;
+    private long nextReconnectAtMs = 0L;
+    private boolean hasRememberedSession = false;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -61,6 +66,7 @@ public class MainActivity extends Activity {
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         serverHost = prefs.getString("host", "127.0.0.1");
         serverPort = prefs.getInt("port", DEFAULT_PORT);
+        hasRememberedSession = SessionStore.hasStoredSession(this);
         SessionStore.Credentials remembered = SessionStore.load(this);
         if (remembered != null) {
             rememberedUsername = remembered.username;
@@ -222,7 +228,7 @@ public class MainActivity extends Activity {
         gamesCard.addView(playButton, playParams);
         root.addView(gamesCard);
 
-        TextView footer = label("FlingEngine · C++ Native Engine + Robad Studio · 7777 / 8080", 11, Color.rgb(130, 151, 174), false);
+        TextView footer = label("FlingEngine · C++ Native Engine + Robad Studio · 7777 / 8081", 11, Color.rgb(130, 151, 174), false);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(16), 0, 0);
         root.addView(footer);
@@ -356,6 +362,7 @@ public class MainActivity extends Activity {
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("host", host).putInt("port", port).apply();
         connecting = true;
         connected = false;
+        socketAuthenticated = false;
         updateAuthControls();
         if (connectButton != null) connectButton.setText("Conectando...");
         setStatus("Conectando con " + host + ":" + port + "...", false);
@@ -366,6 +373,8 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 connecting = false;
                 connected = ok;
+                socketAuthenticated = false;
+                nextReconnectAtMs = ok ? 0L : SystemClock.uptimeMillis() + 5000L;
                 if (connectButton != null) connectButton.setText("Conectar / Reintentar");
                 setStatus(ok ? "Conectado a " + host + ":" + port + ". Ya puedes entrar o registrarte." :
                         "No se pudo conectar. Inicia el servidor en Termux y pulsa Reintentar.", !ok);
@@ -377,15 +386,23 @@ public class MainActivity extends Activity {
     }
 
     private void startRememberedLoginIfNeeded() {
-        if (!connected || rememberedLoginInFlight) return;
-        // Use saved credentials on a fresh launch, or the in-memory session
-        // after a temporary network reconnect during the same app process.
+        if (!connected || socketAuthenticated || rememberedLoginInFlight) return;
+        // Read again after the TCP connection is ready. This also covers a
+        // device Keystore that was not ready during the earliest Activity call.
+        if (rememberedUsername == null || rememberedPassword == null) {
+            SessionStore.Credentials stored = SessionStore.load(this);
+            if (stored != null) {
+                rememberedUsername = stored.username;
+                rememberedPassword = stored.password;
+            }
+        }
         final String user = rememberedUsername != null ? rememberedUsername : loggedInUser;
         final String password = rememberedPassword != null ? rememberedPassword : activePassword;
         if (user == null || password == null) return;
         rememberedLoginInFlight = true;
         pendingPassword = password;
         if (userField != null) userField.setText(user);
+        if (passField != null) passField.setText(password);
         setStatus("Restaurando la sesión de " + user + "...", false);
         io.execute(() -> net.nativeLogin(user, password));
     }
@@ -437,14 +454,25 @@ public class MainActivity extends Activity {
             boolean nativeConnected = net.nativeIsConnected();
             if (connected && !nativeConnected) {
                 connected = false;
+                socketAuthenticated = false;
                 if (loggedInUser != null && activePassword != null) {
+                    persistActiveSession("socket-disconnect");
                     rememberedUsername = loggedInUser;
                     rememberedPassword = activePassword;
                     loggedInUser = null;
                     activePassword = null;
                 }
-                setStatus("Se perdió la conexión. Inicia el servidor y pulsa Reintentar.", true);
+                // Let the next successful connection try the saved credentials again.
+                rememberedLoginInFlight = false;
+                pendingPassword = null;
+                setStatus("Se perdió la conexión. La sesión se conserva; reconecta para restaurarla.", true);
                 updateAuthControls();
+            }
+            if (!connected && !connecting && !isFinishing() &&
+                    (hasRememberedSession || rememberedUsername != null ||
+                            (loggedInUser != null && activePassword != null)) &&
+                    SystemClock.uptimeMillis() >= nextReconnectAtMs) {
+                connectToServer(false);
             }
             if (!isFinishing()) handler.postDelayed(this, 180);
         }
@@ -460,15 +488,25 @@ public class MainActivity extends Activity {
         if (type == 3) {
             // Keep the remembered password encrypted with a device-bound Android Keystore key.
             loggedInUser = payload;
+            socketAuthenticated = true;
             activePassword = pendingPassword;
+            if (activePassword == null && rememberedUsername != null &&
+                    rememberedUsername.equals(payload)) {
+                activePassword = rememberedPassword;
+            }
+            if (activePassword == null && passField != null) {
+                String visibleEntry = passField.getText().toString();
+                if (!visibleEntry.isEmpty()) activePassword = visibleEntry;
+            }
             pendingPassword = null;
             rememberedLoginInFlight = false;
             rememberedUsername = null;
             rememberedPassword = null;
-            boolean sessionSaved = true;
+            boolean sessionSaved = activePassword != null;
             if (activePassword != null) {
                 try {
                     SessionStore.save(this, loggedInUser, activePassword);
+                    hasRememberedSession = true;
                 } catch (Exception storageError) {
                     sessionSaved = false;
                     Log.e("FlingSession", "Could not persist encrypted login", storageError);
@@ -486,6 +524,7 @@ public class MainActivity extends Activity {
             // are not proof that the locally saved password is invalid.
             boolean restoring = rememberedLoginInFlight;
             rememberedLoginInFlight = false;
+            socketAuthenticated = false;
             activePassword = null;
             pendingPassword = null;
             updateAuthControls();
@@ -554,6 +593,7 @@ public class MainActivity extends Activity {
             setStatus("Conecta el servidor, inicia sesión y selecciona un juego.", true);
             return;
         }
+        persistActiveSession("launchGame");
         String[] selectedGame = games.get(selectedGameIndex);
         String gameId = selectedGame[0];
         Intent intent = new Intent(this, GameNativeActivity.class);
@@ -624,7 +664,39 @@ public class MainActivity extends Activity {
                 }).show();
     }
 
+    /** Commit the remembered login before Android backgrounds or destroys this Activity. */
+    private void persistActiveSession(String reason) {
+        if (loggedInUser == null || activePassword == null || activePassword.isEmpty()) return;
+        try {
+            SessionStore.save(this, loggedInUser, activePassword);
+            hasRememberedSession = true;
+            Log.i("FlingSession", "Remembered session committed during " + reason);
+        } catch (Exception error) {
+            Log.e("FlingSession", "Could not persist session during " + reason, error);
+        }
+    }
+
+    @Override protected void onPause() {
+        persistActiveSession("onPause");
+        super.onPause();
+    }
+
+    @Override protected void onStop() {
+        persistActiveSession("onStop");
+        super.onStop();
+    }
+
+    @Override protected void onResume() {
+        super.onResume();
+        // Returning from a native game may find the home-screen socket closed.
+        // Reconnect and authenticate again without asking the player to log in.
+        if (!connected && !connecting && hostField != null && portField != null) {
+            connectToServer(false);
+        }
+    }
+
     @Override protected void onDestroy() {
+        persistActiveSession("onDestroy");
         handler.removeCallbacks(pollRunnable);
         io.execute(net::nativeDisconnect);
         io.shutdown();

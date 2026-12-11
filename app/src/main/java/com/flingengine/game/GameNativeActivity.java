@@ -14,6 +14,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -52,8 +53,15 @@ public class GameNativeActivity extends NativeActivity {
         faceOptions.inPreferredConfig = Bitmap.Config.ARGB_8888;
         Bitmap face = BitmapFactory.decodeResource(getResources(), R.drawable.noob_face_2d, faceOptions);
         if (face != null) {
-            nativeSetFaceBitmap(face);
-            face.recycle();
+            try {
+                nativeSetFaceBitmap(face);
+            } catch (UnsatisfiedLinkError | RuntimeException nativeError) {
+                // The renderer also has a procedural classic face fallback.
+                // Do not terminate the entire game because an optional decal failed.
+                Log.e("FlingGame", "Optional face texture bridge unavailable", nativeError);
+            } finally {
+                if (!face.isRecycled()) face.recycle();
+            }
         }
     }
 
@@ -261,7 +269,13 @@ public class GameNativeActivity extends NativeActivity {
                     .setNegativeButton("Cancelar", null)
                     .setPositiveButton("Enviar", (dialog, which) -> {
                         String message = input.getText().toString().trim();
-                        if (!message.isEmpty()) nativeSendChat(message);
+                        if (!message.isEmpty()) {
+                            try {
+                                nativeSendChat(message);
+                            } catch (UnsatisfiedLinkError | RuntimeException nativeError) {
+                                Log.e("FlingGame", "Chat bridge unavailable", nativeError);
+                            }
+                        }
                     })
                     .show();
         });

@@ -5,6 +5,7 @@ import android.content.SharedPreferences;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
+import android.util.Log;
 
 import java.io.IOException;
 import java.nio.ByteBuffer;
@@ -24,6 +25,7 @@ final class SessionStore {
     private static final String KEY_ALIAS = "com.flingengine.session.aes.v1";
     private static final int GCM_TAG_BITS = 128;
     private static final int IV_LENGTH = 12;
+    private static final String TAG = "FlingSession";
 
     static final class Credentials {
         final String username;
@@ -41,7 +43,7 @@ final class SessionStore {
             throw new IllegalArgumentException("Missing account credentials");
         }
         Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey());
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey(true));
         byte[] iv = cipher.getIV();
         byte[] encrypted = cipher.doFinal(password.getBytes(StandardCharsets.UTF_8));
         ByteBuffer packed = ByteBuffer.allocate(iv.length + encrypted.length);
@@ -66,7 +68,10 @@ final class SessionStore {
         SharedPreferences preferences = prefs(context);
         String username = preferences.getString(USER_KEY, null);
         String encoded = preferences.getString(SECRET_KEY, null);
-        if (username == null || username.trim().isEmpty() || encoded == null) return null;
+        if (username == null || username.trim().isEmpty() || encoded == null || encoded.isEmpty()) {
+            Log.i(TAG, "No remembered session is stored");
+            return null;
+        }
         try {
             byte[] packed = Base64.decode(encoded, Base64.NO_WRAP);
             if (packed.length <= IV_LENGTH) throw new IllegalStateException("Invalid session blob");
@@ -75,14 +80,25 @@ final class SessionStore {
             System.arraycopy(packed, 0, iv, 0, IV_LENGTH);
             System.arraycopy(packed, IV_LENGTH, encrypted, 0, encrypted.length);
             Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), new GCMParameterSpec(GCM_TAG_BITS, iv));
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(false), new GCMParameterSpec(GCM_TAG_BITS, iv));
             String password = new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8);
             if (password.isEmpty()) throw new IllegalStateException("Empty stored password");
+            Log.i(TAG, "Remembered credentials decrypted for user " + username);
             return new Credentials(username, password);
         } catch (Exception ex) {
-            clear(context);
+            // Never erase the only saved login because Keystore was temporarily
+            // unavailable or the encrypted blob could not be read. A later
+            // successful manual login will replace the blob atomically.
+            Log.e(TAG, "Could not decrypt remembered session; preserving stored data", ex);
             return null;
         }
+    }
+
+    static synchronized boolean hasStoredSession(Context context) {
+        SharedPreferences preferences = prefs(context);
+        String username = preferences.getString(USER_KEY, null);
+        String encoded = preferences.getString(SECRET_KEY, null);
+        return username != null && !username.trim().isEmpty() && encoded != null && !encoded.isEmpty();
     }
 
     static synchronized void clear(Context context) {
@@ -93,15 +109,24 @@ final class SessionStore {
         return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
     }
 
-    private static SecretKey getOrCreateKey() throws Exception {
+    private static SecretKey getOrCreateKey(boolean rotateIfUnreadableForFreshSave) throws Exception {
         KeyStore keyStore = KeyStore.getInstance("AndroidKeyStore");
         keyStore.load(null);
-        try {
-            java.security.Key existing = keyStore.getKey(KEY_ALIAS, null);
-            if (existing instanceof SecretKey) return (SecretKey) existing;
-        } catch (Exception invalidKey) {
-            // A reset, restore or OS key-store change can invalidate an old alias.
-            if (keyStore.containsAlias(KEY_ALIAS)) keyStore.deleteEntry(KEY_ALIAS);
+        if (keyStore.containsAlias(KEY_ALIAS)) {
+            try {
+                java.security.Key existing = keyStore.getKey(KEY_ALIAS, null);
+                if (existing instanceof SecretKey) return (SecretKey) existing;
+                throw new java.security.GeneralSecurityException("Stored session key is not an AES secret key");
+            } catch (Exception keyError) {
+                // Reading during app startup must be non-destructive. During a
+                // new, already-authenticated login, rotating an inaccessible key
+                // is safe because save() immediately writes a fresh ciphertext.
+                if (!rotateIfUnreadableForFreshSave) throw keyError;
+                Log.w(TAG, "Replacing inaccessible Keystore key after a fresh login", keyError);
+                keyStore.deleteEntry(KEY_ALIAS);
+            }
+        } else if (!rotateIfUnreadableForFreshSave) {
+            throw new java.security.GeneralSecurityException("Remembered session key is missing from Android Keystore");
         }
 
         KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");

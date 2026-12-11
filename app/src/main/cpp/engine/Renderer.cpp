@@ -26,7 +26,9 @@ out mediump vec3 vWorldPos;
 void main() {
     vec4 world = uModel * vec4(aPos, 1.0);
     vWorldPos = world.xyz;
-    vNormal = transpose(inverse(mat3(uModel))) * aNormal;
+    mat3 modelRotation = mat3(uModel);
+    vec3 modelScale = vec3(length(modelRotation[0]), length(modelRotation[1]), length(modelRotation[2]));
+    vNormal = normalize(modelRotation * (aNormal / max(modelScale, vec3(0.0001))));
     gl_Position = uProj * uView * world;
 }
 )";

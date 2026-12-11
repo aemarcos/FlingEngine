@@ -1,4 +1,4 @@
-# FlingEngine 0.5.2
+# FlingEngine 0.5.3
 
 FlingEngine es un cliente de juego 3D Android nativo: movimiento, colisiones,
 Fling, simulación del personaje y red de partida corren en C++ dentro del
@@ -13,6 +13,17 @@ no inicializa el motor 3D. La unión se cubre con una capa de carga Android de
 pantalla completa y el chat se muestra sobre el juego. Robad Studio se abre
 en un WebView separado.
 
+
+## Cambios 0.5.3
+
+- La restauración de sesión vuelve a consultar el almacenamiento cifrado cuando el socket está listo, conserva el blob aunque Android Keystore no pueda descifrarlo temporalmente y solo rota una clave inaccesible después de un nuevo inicio de sesión autenticado.
+- La sesión activa se confirma de nuevo al salir del menú, pausar la aplicación y antes de abrir un juego. Si el socket se cae, la app conserva las credenciales y reintenta la conexión automáticamente.
+- El renderer usa una transformación de normales compatible con matrices de escala/rotación sin `inverse(mat3)` en el shader, reduciendo trabajo del compilador GLSL móvil.
+- El motor 3D limita el render a 30 FPS para reducir picos de carga en GPU móviles modestos sin eliminar geometría, físicas, chat ni controles.
+- Robad compila Spring Physics desde el shell con `clang++`, escribe el sello de compatibilidad que verifica `bridge.js` y prepara el ejecutable antes de iniciar el servidor web. Evita la compilación síncrona `spawnSync` de Node que se agotaba en Termux.
+- Cada conexión TCP nueva se autentica por separado antes de pedir la lista de juegos, incluso después de una reconexión desde el menú.
+- GitHub Actions firma las APK con un certificado estable guardado en dos GitHub Secrets (keystore en Base64 y contraseña); el alias `flingengine` y la contraseña de clave se derivan de esa misma contraseña; las actualizaciones futuras pueden instalarse encima de la anterior sin desinstalar y perder sesiones. La primera APK estable puede requerir una instalación limpia porque la 0.5.2 usaba la firma efímera del runner.
+- Se añadieron mensajes `FlingMain` / `FlingRenderer` en Logcat para identificar si el cierre ocurre antes de crear EGL, al crear el renderer o ya durante el bucle del juego.
 
 ## Cambios 0.5.2
 
@@ -95,9 +106,9 @@ restricción `noexec`, que causa `Permission denied` al lanzar el binario C++.
 ```bash
 pkg update -y
 pkg install -y unzip clang nodejs-lts curl
-mkdir -p "$HOME/FlingEngine_v0.5.2"
-unzip -oq "$HOME/storage/downloads/FlingEngine_v0.5.2_STABILITY_SESSION_FIX.zip" -d "$HOME"
-cd "$HOME/FlingEngine_v0.5.2"
+mkdir -p "$HOME/FlingEngine_v0.5.3"
+unzip -oq "$HOME/storage/downloads/FlingEngine_v0.5.3_SESSION_GAME_STABILITY.zip" -d "$HOME"
+cd "$HOME/FlingEngine_v0.5.3"
 bash start-all-termux.sh 7777
 ```
 
@@ -109,7 +120,7 @@ Studio**. Mantén Termux abierto mientras usas los servidores.
 Para detener solo el servidor web Robad si se arrancó desde otro terminal:
 
 ```bash
-cd "$HOME/FlingEngine_v0.5.2"
+cd "$HOME/FlingEngine_v0.5.3"
 bash stop-robad-termux.sh
 ```
 
@@ -145,4 +156,13 @@ La APK debe compilarse con el Android SDK/NDK indicados por `app/build.gradle`
 o desde GitHub Actions. La comprobación portable de C++ no sustituye una
 compilación NDK ni una prueba de ejecución física en el teléfono. Este entorno
 no incluye Android SDK/NDK, así que la compilación Android y la prueba física
-siguen pendientes.
+siguen pendientes. `publish-build-termux.sh` crea una clave de firma persistente
+y la guarda en GitHub Secrets para que las siguientes APK actualicen la misma
+instalación sin exigir desinstalar y borrar las sesiones. La primera APK con
+esta clave puede exigir una instalación limpia respecto a las APK antiguas
+firmadas por runners efímeros.
+
+Para compilar y descargar la APK desde GitHub Actions con la cuenta `gh` ya
+conectada en Termux, ejecuta `bash publish-build-termux.sh`. La salida queda
+en `~/FlingEngine_053_APK`. Para capturar el cierre del juego en el teléfono,
+ejecuta `bash capture-game-crash-termux.sh` antes de probar una partida.

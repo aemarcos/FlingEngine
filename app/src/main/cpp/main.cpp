@@ -416,12 +416,15 @@ void onAppCmd(struct android_app* app, int32_t cmd) {
     switch (cmd) {
         case APP_CMD_INIT_WINDOW:
             if (app->window) {
+                LOGI("APP_CMD_INIT_WINDOW: initializing EGL/GLES renderer");
                 gs->rendererReady = gs->renderer.init(app->window);
                 if (!gs->rendererReady) {
                     const std::string detail = gs->renderer.lastError().empty()
                             ? "No se pudo crear la superficie OpenGL ES 3." : gs->renderer.lastError();
                     LOGW("renderer initialization failed: %s", detail.c_str());
                     callActivityString(app, "onGameRendererError", detail);
+                } else {
+                    LOGI("EGL/GLES renderer ready; entering gameplay loop at 30 FPS");
                 }
             }
             break;
@@ -440,6 +443,7 @@ void onAppCmd(struct android_app* app, int32_t cmd) {
 } // namespace
 
 void android_main(struct android_app* app) {
+    LOGI("android_main entered; native game thread is alive");
     GameState gs;
     app->userData = &gs;
     app->onAppCmd = onAppCmd;
@@ -468,7 +472,9 @@ void android_main(struct android_app* app) {
     }
 
     using Clock = std::chrono::steady_clock;
-    constexpr auto frameInterval = std::chrono::microseconds(16667); // stable 60 FPS cap
+    // Conservative 30 FPS cap keeps the PowerVR-class mobile GPU below sustained
+    // load spikes during shader compilation and the first several gameplay frames.
+    constexpr auto frameInterval = std::chrono::microseconds(33333);
     auto lastTime = Clock::now();
     auto nextFrame = lastTime;
     float joinElapsedSeconds = 0.f;
