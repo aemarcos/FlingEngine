@@ -69,6 +69,14 @@ android {
     }
 }
 
+configurations.configureEach {
+    resolutionStrategy.force(
+        'org.jetbrains.kotlin:kotlin-stdlib:1.8.22',
+        'org.jetbrains.kotlin:kotlin-stdlib-jdk7:1.8.22',
+        'org.jetbrains.kotlin:kotlin-stdlib-jdk8:1.8.22'
+    )
+}
+
 dependencies {
     // Keep Kotlin stdlib, stdlib-jdk7 and stdlib-jdk8 on one compatible version.
     // Kotlin 1.8.0+ merged the JDK7/JDK8 classes into kotlin-stdlib.
