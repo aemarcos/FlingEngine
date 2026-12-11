@@ -4,7 +4,24 @@ set -Eeuo pipefail
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 REPO="${FLINGENGINE_REPO:-aemarcos/FlingEngine}"
 BRANCH="${FLINGENGINE_BRANCH:-main}"
+LOG_DIR="${FLINGENGINE_LOG_DIR:-$HOME/FlingEngine_Logs}"
+mkdir -p "$LOG_DIR"
+LOG_FILE="$LOG_DIR/publish-v054-$(date +%Y%m%d-%H%M%S).log"
+command -v tee >/dev/null 2>&1 || { echo "ERROR: falta tee. Ejecuta: pkg install coreutils"; exit 1; }
+exec > >(tee -a "$LOG_FILE") 2>&1
+finish_log() {
+  status=$?
+  if [ "$status" -eq 0 ]; then
+    echo "=== FIN: operación completada ==="
+  else
+    echo "=== FIN: error (código $status) ==="
+  fi
+  echo "REGISTRO COMPLETO: $LOG_FILE"
+  return "$status"
+}
+trap finish_log EXIT
 cd "$ROOT"
+echo "Registro persistente: $LOG_FILE"
 
 command -v node >/dev/null 2>&1 || { echo "ERROR: instala Node.js con: pkg install nodejs"; exit 1; }
 command -v gh >/dev/null 2>&1 || { echo "ERROR: instala GitHub CLI con: pkg install gh"; exit 1; }
@@ -47,16 +64,27 @@ const files = [
   'TERMUX_PHYSICS_HOTFIX.txt',
   'JOIN_DIALOG_VISIBILITY_FIX.txt'
 ];
-function gh(args, input) {
-  const r = spawnSync('gh', ['api', ...args], { cwd: root, input, encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 });
-  if (r.error) throw r.error;
-  if (r.status !== 0) throw new Error((r.stderr || r.stdout || `gh api terminó con código ${r.status}`).trim());
-  const out = (r.stdout || '').trim();
-  return out ? JSON.parse(out) : {};
+function gh(args, input, attempts = 1) {
+  let lastError;
+  for (let attempt = 1; attempt <= attempts; attempt++) {
+    const r = spawnSync('gh', ['api', ...args], { cwd: root, input, encoding: 'utf8', maxBuffer: 20 * 1024 * 1024 });
+    if (!r.error && r.status === 0) {
+      const out = (r.stdout || '').trim();
+      return out ? JSON.parse(out) : {};
+    }
+    lastError = r.error || new Error((r.stderr || r.stdout || `gh api terminó con código ${r.status}`).trim());
+    if (attempt < attempts) {
+      console.log(`Conexión GitHub no disponible (${attempt}/${attempts}); se reintentará una lectura segura.`);
+      spawnSync('sleep', [String(attempt * 2)], { encoding: 'utf8' });
+    }
+  }
+  throw lastError;
 }
 function api(method, endpoint, body) {
-  if (!body) return gh([endpoint]);
-  return gh(['--method', method, endpoint, '--input', '-'], JSON.stringify(body));
+  // GET is safe to retry. Mutating API requests intentionally run once.
+  const attempts = method === 'GET' ? 3 : 1;
+  if (!body) return gh([endpoint], undefined, attempts);
+  return gh(['--method', method, endpoint, '--input', '-'], JSON.stringify(body), attempts);
 }
 function workflow(args) {
   const r = spawnSync('gh', args, { cwd: root, encoding: 'utf8', maxBuffer: 4 * 1024 * 1024 });
@@ -102,29 +130,54 @@ try {
   }
 
   console.log('=== COMPROBANDO SI YA EXISTE UNA EJECUCIÓN PARA ESTE COMMIT ===');
+  const runsEndpoint = `repos/${repo}/actions/workflows/android-build.yml/runs?branch=${encodeURIComponent(branch)}&per_page=30`;
   let existing = null;
   let runLookupFailed = false;
   try {
-    const result = api('GET', `repos/${repo}/actions/workflows/android-build.yml/runs?branch=${encodeURIComponent(branch)}&per_page=10`);
+    const result = api('GET', runsEndpoint);
     existing = (result.workflow_runs || []).find((run) => run.head_sha === headSha) || null;
   } catch (error) {
     runLookupFailed = true;
     console.log(`No se pudo consultar la lista de ejecuciones: ${error.message}`);
   }
+  let dispatchAttempted = false;
   if (runLookupFailed) {
-    console.log('No se lanzará otra compilación sin comprobar primero Actions. Abre el enlace de Actions y revisa si ya existe una ejecución para este commit.');
+    console.log('No se lanzará otra compilación sin comprobar primero Actions.');
   } else if (existing) {
     console.log(`Ya existe una ejecución para este commit: ${existing.html_url}`);
+    console.log(`RUN_ID=${existing.id}`);
     console.log(`Estado actual: ${existing.status}${existing.conclusion ? ` / ${existing.conclusion}` : ''}`);
   } else {
     console.log('=== LANZANDO UNA SOLA COMPILACIÓN ANDROID ===');
+    dispatchAttempted = true;
     try {
       const output = workflow(['workflow', 'run', 'android-build.yml', '--repo', repo, '--ref', branch]);
       if (output) console.log(output);
       console.log('Solicitud de compilación enviada.');
     } catch (error) {
-      console.log(`No se pudo confirmar el lanzamiento por conexión: ${error.message}`);
-      console.log('El código publicado se conserva. Comprueba Actions antes de volver a ejecutar este script.');
+      console.log(`La respuesta del lanzamiento quedó sin confirmar: ${error.message}`);
+      console.log('No se repetirá el lanzamiento automáticamente para evitar ejecuciones duplicadas.');
+    }
+  }
+
+  if (!runLookupFailed && !existing && dispatchAttempted) {
+    console.log('=== ESPERANDO A QUE GITHUB REGISTRE LA EJECUCIÓN ===');
+    for (let attempt = 1; attempt <= 10; attempt++) {
+      try {
+        const result = api('GET', runsEndpoint);
+        existing = (result.workflow_runs || []).find((run) => run.head_sha === headSha) || null;
+        if (existing) break;
+      } catch (error) {
+        console.log(`Consulta ${attempt}/10 no disponible: ${error.message}`);
+      }
+      if (attempt < 10) spawnSync('sleep', ['2'], { encoding: 'utf8' });
+    }
+    if (existing) {
+      console.log(`EJECUCIÓN ENCONTRADA: ${existing.html_url}`);
+      console.log(`RUN_ID=${existing.id}`);
+      console.log(`Estado: ${existing.status}${existing.conclusion ? ` / ${existing.conclusion}` : ''}`);
+    } else {
+      console.log('GitHub todavía no devolvió el identificador. No se volverá a lanzar otra compilación.');
     }
   }
   console.log(`Repositorio: https://github.com/${repo}`);
