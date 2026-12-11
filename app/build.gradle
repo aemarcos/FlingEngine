@@ -70,6 +70,10 @@ android {
 }
 
 dependencies {
+    // Keep Kotlin stdlib, stdlib-jdk7 and stdlib-jdk8 on one compatible version.
+    // Kotlin 1.8.0+ merged the JDK7/JDK8 classes into kotlin-stdlib.
+    implementation platform('org.jetbrains.kotlin:kotlin-bom:1.8.22')
+    implementation 'org.jetbrains.kotlin:kotlin-stdlib:1.8.22'
     implementation 'androidx.appcompat:appcompat:1.6.1'
     implementation 'com.android.billingclient:billing:9.2.1'
 }
