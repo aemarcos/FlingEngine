@@ -12,8 +12,6 @@ public:
         graceTimer_ = 0.f;
     }
 
-    // Legacy spring-pad blocks can still launch at moderate contact speeds.
-    float triggerSpeedThreshold = 1.8f;
     // Ordinary blocks require a genuinely hard impact. The speed-only trigger
     // catches high-speed movement even when no block is touched that frame.
     float impactSpeedThreshold = 8.5f;
@@ -31,13 +29,14 @@ public:
             const float normalImpactSpeed = hit.hit
                 ? std::max(0.f, -Vec3::dot(body.velocity, hit.contactNormal)) : 0.f;
 
-            const bool legacyPadHit = hit.hit && hit.block && hit.block->crazyCollision &&
-                                      speed >= triggerSpeedThreshold;
             const bool hardBlockImpact = hit.hit && hit.block &&
                                          normalImpactSpeed >= impactSpeedThreshold;
             const bool excessiveFreeSpeed = speed >= freeFlightSpeedThreshold;
 
-            if (legacyPadHit || hardBlockImpact) {
+            // No block type or special pad can trigger Fling by itself.
+            // Only a measured high-speed collision impulse or excessive free
+            // velocity can switch the character into the rigid-body Fling state.
+            if (hardBlockImpact) {
                 launchFling(body, anim, hit, normalImpactSpeed);
             } else if (excessiveFreeSpeed) {
                 launchFromVelocity(body, anim);
@@ -82,9 +81,10 @@ public:
 private:
     void launchFling(RigidBody& body, AnimationController& anim, const CollisionHit& hit,
                      float impactSpeed) {
-        const float multiplier = hit.block ? std::max(0.5f, hit.block->flingForceMultiplier) : 1.f;
+        // All collidable blocks use the same physical response. The block's
+        // visual/type flags never grant a scripted launch multiplier.
         const float speedFactor = 0.55f + std::max(body.speed(), impactSpeed) * 0.22f;
-        const float strength = baseImpulseStrength * multiplier * speedFactor;
+        const float strength = baseImpulseStrength * speedFactor;
         const Vec3 launchDir = (hit.contactNormal + Vec3{0.f, 0.48f, 0.f}).normalized();
         const Vec3 impulse = launchDir * strength;
         Vec3 offset = hit.contactPoint - body.position;

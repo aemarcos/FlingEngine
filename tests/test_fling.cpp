@@ -26,17 +26,10 @@ int main() {
     normalWall.crazyCollision = false;
     world.addBlock(normalWall);
 
-    Block crazyBlock;
-    crazyBlock.id = "fling_pad";
-    crazyBlock.center = {3.f, 0.5f, 0.f};
-    crazyBlock.halfExtents = {0.5f, 0.5f, 0.5f};
-    crazyBlock.crazyCollision = true;
-    crazyBlock.flingForceMultiplier = 2.0f;
-    world.addBlock(crazyBlock);
-
     Character player;
     player.playerName = "TestPlayer";
-    player.body.position = {0.f, 0.85f, 0.f};
+    player.body.position = {0.f, 0.95f, 0.f};
+    player.body.velocity = {15.5f, 1.8f, 4.0f};
 
     FlingSystem flingSystem;
 
@@ -46,28 +39,20 @@ int main() {
 
     AnimState lastState = player.anim.state();
     int flingCyclesSeen = 0;
-    bool stopWalking = false;
     printf("t=0.000s  state=%-18s pos=(%.2f, %.2f, %.2f)\n",
            stateName(lastState), player.body.position.x, player.body.position.y, player.body.position.z);
 
     for (int i = 0; i < steps; ++i) {
         float t = i * dt;
 
-        // Walk toward the crazy block until the Fling takes over control.
-        // Stops after one full cycle so a SECOND walk-back-into-the-pad
-        // (a real, repeatable gameplay case) doesn't confuse this smoke test.
-        if (!player.anim.isControlLocked() && !stopWalking) {
-            player.applyMoveInput({1.f, 0.f, 0.f}, dt);
-        } else if (!player.anim.isControlLocked()) {
-            player.applyMoveInput({0.f, 0.f, 0.f}, dt);
-        }
+        // A high free-flight speed must activate Fling without any special pad.
+        // Leave input neutral so the test measures the physics trigger itself.
 
         player.update(flingSystem, world, dt);
 
         if (player.anim.state() != lastState) {
             if (lastState == AnimState::GettingUp && player.anim.state() == AnimState::Normal) {
                 flingCyclesSeen++;
-                stopWalking = true; // one full cycle proven, stand still so it doesn't re-trigger
             }
             lastState = player.anim.state();
             printf("t=%.3fs  state=%-18s pos=(%.2f, %.2f, %.2f) speed=%.2f\n",
@@ -81,7 +66,7 @@ int main() {
            player.body.position.x, player.body.position.y, player.body.position.z);
 
     bool ok = (flingCyclesSeen >= 1 && lastState == AnimState::Normal);
-    printf(ok ? "\n[OK] Fling cycle completed: Normal -> stiff 3s -> GettingUp -> Normal.\n"
-              : "\n[FAIL] Did not complete a clean Fling cycle.\n");
+    printf(ok ? "\n[OK] Speed-triggered Fling cycle completed without a Fling block.\n"
+              : "\n[FAIL] Did not complete a clean speed-triggered Fling cycle.\n");
     return ok ? 0 : 1;
 }

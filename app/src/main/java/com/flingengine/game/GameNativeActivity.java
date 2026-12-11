@@ -16,12 +16,11 @@ import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.widget.EditText;
 import android.widget.FrameLayout;
-import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import java.util.ArrayDeque;
 
-/** Android overlay for the native game: join transition and in-game chat UI. */
+/** Android chat input/transcript overlay for the native C++ game. Join animation is rendered by C++. */
 public class GameNativeActivity extends NativeActivity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ArrayDeque<String> chatLines = new ArrayDeque<>();
@@ -43,7 +42,6 @@ public class GameNativeActivity extends NativeActivity {
             nativeSetFaceBitmap(face);
             face.recycle();
         }
-        playJoinTransition();
     }
 
     private int dp(float value) {
@@ -82,39 +80,6 @@ public class GameNativeActivity extends NativeActivity {
         overlayRoot.addView(chatPanel, chatParams);
     }
 
-    private void playJoinTransition() {
-        FrameLayout card = new FrameLayout(this);
-        card.setBackground(rounded(0xE6152639, 0xAA75B9F5));
-        card.setPadding(dp(24), dp(18), dp(24), dp(18));
-        card.setAlpha(0f);
-        card.setScaleX(0.88f);
-        card.setScaleY(0.88f);
-
-        TextView title = new TextView(this);
-        title.setText("ENTRANDO AL JUEGO");
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(17);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        title.setGravity(Gravity.CENTER);
-        FrameLayout.LayoutParams titleParams = new FrameLayout.LayoutParams(-1, -2,
-                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        card.addView(title, titleParams);
-
-        ProgressBar progress = new ProgressBar(this);
-        FrameLayout.LayoutParams progressParams = new FrameLayout.LayoutParams(dp(34), dp(34),
-                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
-        progressParams.topMargin = dp(14);
-        card.addView(progress, progressParams);
-
-        FrameLayout.LayoutParams cardParams = new FrameLayout.LayoutParams(dp(290), dp(116),
-                Gravity.CENTER);
-        overlayRoot.addView(card, cardParams);
-        card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(260).start();
-        ui.postDelayed(() -> title.setText("¡ENTRASTE AL JUEGO!"), 850);
-        ui.postDelayed(() -> card.animate().alpha(0f).scaleX(1.06f).scaleY(1.06f)
-                .setDuration(360).withEndAction(() -> overlayRoot.removeView(card)).start(), 1450);
-    }
-
     public void requestChatInput() {
         ui.post(() -> {
             EditText input = new EditText(this);
@@ -149,7 +114,6 @@ public class GameNativeActivity extends NativeActivity {
             }
             chatPanel.setText(text.toString());
             chatPanel.setVisibility(View.VISIBLE);
-            chatPanel.animate().alpha(1f).setDuration(120).start();
         });
     }
 }

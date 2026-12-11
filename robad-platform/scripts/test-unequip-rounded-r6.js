@@ -1,0 +1,61 @@
+#!/usr/bin/env node
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const root = path.resolve(__dirname, '..');
+const client = fs.readFileSync(path.join(root, 'public/client-v1.9.104.js'), 'utf8');
+const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
+const sw = fs.readFileSync(path.join(root, 'public/sw.js'), 'utf8');
+const css = fs.readFileSync(path.join(root, 'public/style.css'), 'utf8');
+const server = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
+const gradle = fs.readFileSync(path.join(root, 'AEmarcosAndroid/app/build.gradle'), 'utf8');
+
+assert.match(client, /RoundedBoxGeometry.*geometries\/RoundedBoxGeometry\.js/);
+assert.match(client, /function createSoftSquareGeometry\(/);
+assert.match(client, /new RoundedBoxGeometry\(width, height, depth, segments, safeRadius\)/);
+assert.match(client, /createSoftSquareGeometry\(1\.65, 1\.65, 0\.82, 0\.13\)/);
+assert.match(client, /createSoftSquareGeometry\(0\.68, 1\.72, 0\.72, 0\.10\)/);
+assert.match(client, /createSoftSquareGeometry\(0\.78, 1\.5, 0\.78, 0\.12\)/);
+assert.match(client, /new THREE\.CylinderGeometry\(0\.56, 0\.56, 1\.12, 16/);
+
+const renderInventoryAt = client.indexOf('function renderInventory()');
+const renderInventoryEnd = client.indexOf('\nfunction updateSpeedBoostHotbarUI()', renderInventoryAt);
+assert.ok(renderInventoryAt >= 0 && renderInventoryEnd > renderInventoryAt);
+const inventoryCode = client.slice(renderInventoryAt, renderInventoryEnd);
+assert.match(inventoryCode, /unequipToolButton/);
+assert.match(inventoryCode, /equipTool\('none'\)/);
+assert.match(inventoryCode, /Desequipar objeto/);
+const equipAt = client.indexOf('function equipTool(tool)');
+const equipEnd = client.indexOf('\nfunction createSoundAudio', equipAt);
+const equipCode = client.slice(equipAt, equipEnd);
+assert.match(equipCode, /tool === 'none' \|\| gameInventory\.some/);
+assert.match(equipCode, /updateHotbarUnequipButton\(\)/);
+assert.match(server, /tool === 'none'/, 'server accepts desequip command');
+assert.match(css, /\.hotbar-unequip/);
+assert.match(css, /\.hotbar-unequip:disabled/);
+
+const animationAt = client.indexOf('function updateAvatarAnimation(avatar, dt, time) {');
+const animationEnd = client.indexOf('\nfunction updateRemotePlayers(dt, time) {', animationAt);
+const animation = client.slice(animationAt, animationEnd);
+assert.match(animation, /The classic R6 limb pose is produced by OldSpringRigSolver/);
+assert.match(animation, /if \(!avatar\.physicsRig\)/);
+assert.match(animation, /armSwing/);
+assert.match(animation, /legSwing/);
+assert.match(animation, /a === 'idle'/);
+assert.match(animation, /a === 'walk' \|\| a === 'run'/);
+assert.match(animation, /a === 'jump'/);
+assert.match(animation, /a === 'climb'/);
+assert.match(animation, /armPivots\[0\]\.rotation/);
+assert.match(animation, /armPivots\[1\]\.rotation/);
+assert.match(animation, /legPivots\[0\]\.rotation/);
+assert.match(animation, /legPivots\[1\]\.rotation/);
+const executable = animation.replace(/\/\*[\s\S]*?\*\//g, '').replace(/\/\/[^\n]*/g, '');
+assert.doesNotMatch(executable, /AnimationMixer|Skeleton|\.bones\b/);
+
+assert.match(html, /client-v1\.9\.104\.js\?v=1\.9\.104-r0b70x-contact-physics/);
+assert.match(sw, /robad-shell-v116-1-9-104-r0b70x-contact-physics/);
+assert.match(sw, /\/client-v1\.9\.104\.js/);
+assert.match(gradle, /versionCode 2001/);
+assert.match(gradle, /versionName '1\.9\.104-android'/);
+console.log('Unequip hotbar + softened square R6 parts + script-driven classic Roblox gait: OK');

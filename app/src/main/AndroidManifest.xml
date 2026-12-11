@@ -5,6 +5,8 @@
 
     <application
         android:allowBackup="true"
+        android:usesCleartextTraffic="true"
+        android:hardwareAccelerated="true"
         android:label="@string/app_name"
         android:icon="@drawable/classic_noob_head"
         android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
@@ -27,6 +29,13 @@
             android:exported="false">
             <meta-data android:name="android.app.lib_name" android:value="flingengine" />
         </activity>
+
+        <!-- Robad Studio: local Node.js platform shown in Android WebView. -->
+        <activity
+            android:name=".RobadStudioActivity"
+            android:label="Robad Studio"
+            android:exported="false"
+            android:configChanges="orientation|keyboardHidden|screenSize" />
 
     </application>
 </manifest>

@@ -1,0 +1,36 @@
+FlingEngine 0.5.0 — notas de validación
+
+Cambios revisados:
+- Join overlay dibujado en C++/OpenGL ES, sin View.animate/ValueAnimator.
+- Android WebView de hardware para Robad Studio; servidor local Node en 8081.
+- Servidor C++ de juego en 7777; supervisor combinado para Termux.
+- Fling C++ por impacto >= 8.5 unidades/s o velocidad libre >= 14 unidades/s.
+- El tag legacy crazyCollision y el multiplicador de bloques no activan Fling.
+- Se retiró el Fling pad del mundo de muestra.
+- Shader GLES3 mejorado con iluminación hemisférica, GGX, filmic mapping y fog.
+- Se empaquetó fuente Robad 1.9.110 completa, sin datos privados ni node_modules.
+
+Validación completada en este entorno:
+- `test_fling.cpp`: ciclo de Fling, caída y recuperación sin bloque especial.
+- `test_character.cpp`: movimiento, giro, marcha, salto, interpolación, colisión y reset.
+- `test_fling_thresholds.cpp`: choque normal rápido, velocidad libre alta y bloque antiguo sin activación.
+- El servidor C++ compiló con clang++ C++17, warnings y pthread.
+- Renderer.cpp pasó una comprobación C++ de sintaxis usando stubs de EGL/GLES/Android.
+- Robad Studio: API estática 10/10, API avanzada 21/21, expansión 12/12,
+  herramientas 19/19 y gameplay 22/22.
+- Login/estabilidad 16/16, movimiento de avatar 8/8, presión corporal,
+  colisiones, estabilidad del Fling y caída alta pasaron sus pruebas dirigidas.
+- `node --check` para server.js, lua-worker.js y cliente 1.9.110.
+- `bash -n` para ambos scripts Termux y parseo XML del AndroidManifest.
+
+Limitaciones conocidas:
+- Esta versión no convierte automáticamente mundos Robad publicados en
+  escenas C++ nativas ni sincroniza cuentas de ambas plataformas.
+- Los gráficos nativos no incluyen shadow mapping ni ray tracing.
+- Android SDK/NDK no está disponible en el entorno de empaquetado: no se
+  afirma que se haya generado o probado una APK 0.5.0.
+- WebView requiere servidor Robad iniciado en localhost:8081 y conexión para
+  descargar la dependencia Three.js del CDN.
+
+Privacidad: no incluir cuentas, sesiones, datos persistentes, node_modules,
+logs, binarios C++ ni directorios build en el ZIP fuente.

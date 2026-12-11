@@ -1,0 +1,15 @@
+<!doctype html><html><head><meta charset="utf-8"><script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js"}}</script></head><body><canvas id="test" width="320" height="240"></canvas><pre id="result">starting</pre><script type="module">
+import * as THREE from 'three';
+import { AEmarcosCppRenderer } from '/native-renderer/renderer.js';
+const canvas=document.getElementById('test');
+const renderer=new AEmarcosCppRenderer({canvas,antialias:false});
+renderer.setSize(320,240,false);
+const scene=new THREE.Scene(); scene.background=new THREE.Color('#9ebbd6');
+scene.add(new THREE.HemisphereLight(0xffffff,0x69634e,1.8));
+const mesh=new THREE.Mesh(new THREE.BoxGeometry(2,2,2),new THREE.MeshLambertMaterial({color:'#edc954'}));
+scene.add(mesh);
+const camera=new THREE.PerspectiveCamera(58,320/240,0.1,100); camera.position.set(4,3,5); camera.lookAt(0,0,0);
+await renderer.readyPromise;
+renderer.render(scene,camera);
+document.getElementById('result').textContent=JSON.stringify({ready:renderer.ready,failed:String(renderer.failed||''),calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,glError:renderer.gl?.getError?.()},null,2);
+</script></body></html>

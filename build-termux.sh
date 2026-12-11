@@ -74,7 +74,7 @@ aapt2 compile --dir "$SRC/res" -o "$OUT/res.zip"
 aapt2 link -o "$OUT/base.apk" -I "$ANDROID_JAR" \
   --manifest "$OUT/AndroidManifest.xml" \
   --min-sdk-version 24 --target-sdk-version 34 \
-  --version-code 4 --version-name 0.4.0 \
+  --version-code 5 --version-name 0.5.0 \
   "$OUT/res.zip"
 ( cd "$OUT/apkroot" && zip -qr ../base.apk classes.dex lib )
 

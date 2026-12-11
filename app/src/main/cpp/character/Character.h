@@ -127,8 +127,9 @@ public:
     Mat4 worldMatrix() const {
         Vec3 visualPosition = body.position;
         if (anim.state() == AnimState::Normal) {
-            const float walkBounce = std::fabs(std::sin(gaitPhase_ * 2.f)) * 0.020f * gaitBlend_;
-            visualPosition.y += walkBounce + idleBob() * (1.f - gaitBlend_);
+            const float walkBounce = std::fabs(std::sin(gaitPhase_ * 2.05f)) * 0.028f * gaitBlend_;
+            const float unevenStep = std::sin(gaitPhase_ * 3.15f + 0.35f) * 0.006f * gaitBlend_;
+            visualPosition.y += walkBounce + unevenStep + idleBob() * (1.f - gaitBlend_);
         }
         Mat4 base = Mat4::multiply(Mat4::translation(visualPosition),
                                    Mat4::rotation({0.f, 1.f, 0.f}, facingYaw));
@@ -137,9 +138,11 @@ public:
         } else {
             // Slightly awkward old-school R6 torso sway. Every part shares this
             // same root transform, so no limb or head can drift away from the body.
-            const float forwardLean = -0.045f * gaitBlend_ + std::sin(gaitPhase_ * 2.f) * 0.018f * gaitBlend_;
-            const float sideSway = std::sin(gaitPhase_) * 0.022f * gaitBlend_ +
-                                   std::sin(idleTime_ * 1.3f) * 0.010f * (1.f - gaitBlend_);
+            const float forwardLean = -0.052f * gaitBlend_ +
+                                      std::sin(gaitPhase_ * 2.0f) * 0.026f * gaitBlend_;
+            const float sideSway = std::sin(gaitPhase_ * 0.93f) * 0.031f * gaitBlend_ +
+                                   std::sin(gaitPhase_ * 2.65f + 0.8f) * 0.010f * gaitBlend_ +
+                                   std::sin(idleTime_ * 1.3f) * 0.013f * (1.f - gaitBlend_);
             base = Mat4::multiply(base, Mat4::rotation({1.f, 0.f, 0.f}, forwardLean));
             base = Mat4::multiply(base, Mat4::rotation({0.f, 0.f, 1.f}, sideSway));
         }
@@ -147,7 +150,20 @@ public:
     }
 
     float walkSwing() const {
-        return std::sin(gaitPhase_) * 0.70f * gaitBlend_;
+        // The old R6 cadence is slightly uneven rather than a modern smooth
+        // mocap loop, but it remains anchored to the shared avatar root.
+        return (std::sin(gaitPhase_) * 0.78f +
+                std::sin(gaitPhase_ * 2.1f + 0.45f) * 0.075f) * gaitBlend_;
+    }
+
+    float classicLimbWobble() const {
+        return (std::sin(gaitPhase_ * 1.7f + 0.9f) * 0.12f * gaitBlend_) +
+               (std::sin(idleTime_ * 2.4f) * 0.025f * (1.f - gaitBlend_));
+    }
+
+    float headBob() const {
+        return std::sin(gaitPhase_ * 2.0f + 0.25f) * 0.012f * gaitBlend_ +
+               std::sin(idleTime_ * 1.8f) * 0.008f * (1.f - gaitBlend_);
     }
 
     float idleBob() const {

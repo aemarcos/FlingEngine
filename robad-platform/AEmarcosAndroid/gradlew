@@ -1,0 +1,25 @@
+#!/usr/bin/env sh
+# Small Gradle bootstrapper. Downloads the declared Gradle distribution on first use,
+# then runs it. Android Studio can also sync the Gradle project directly.
+set -eu
+APP_HOME=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+VERSION=8.9
+GRADLE_USER_HOME=${GRADLE_USER_HOME:-"$HOME/.gradle"}
+INSTALL_DIR="$GRADLE_USER_HOME/aemarcos-wrapper/gradle-$VERSION"
+GRADLE_BIN="$INSTALL_DIR/bin/gradle"
+if [ ! -x "$GRADLE_BIN" ]; then
+  command -v curl >/dev/null 2>&1 || { echo "Falta curl para descargar Gradle $VERSION." >&2; exit 1; }
+  command -v unzip >/dev/null 2>&1 || { echo "Falta unzip para instalar Gradle $VERSION." >&2; exit 1; }
+  mkdir -p "$GRADLE_USER_HOME/aemarcos-wrapper"
+  TEMP_ZIP="$GRADLE_USER_HOME/aemarcos-wrapper/gradle-$VERSION-bin.zip"
+  echo "Descargando Gradle $VERSION..."
+  curl --fail --location --retry 2 "https://services.gradle.org/distributions/gradle-$VERSION-bin.zip" -o "$TEMP_ZIP"
+  TEMP_DIR="$GRADLE_USER_HOME/aemarcos-wrapper/unpack-$VERSION"
+  rm -rf "$TEMP_DIR"
+  mkdir -p "$TEMP_DIR"
+  unzip -q "$TEMP_ZIP" -d "$TEMP_DIR"
+  rm -rf "$INSTALL_DIR"
+  mv "$TEMP_DIR/gradle-$VERSION" "$INSTALL_DIR"
+  rm -rf "$TEMP_DIR" "$TEMP_ZIP"
+fi
+exec "$GRADLE_BIN" -p "$APP_HOME" "$@"

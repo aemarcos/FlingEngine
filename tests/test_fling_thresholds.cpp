@@ -30,8 +30,27 @@ int main() {
     fastPlayer.update(speedFling, openWorld, dt);
     const bool freeSpeedTriggered = fastPlayer.anim.state() == AnimState::Flinging;
 
-    std::printf("ordinaryHighSpeedCollision=%s highSpeedMovement=%s\n",
+    // Even a block carrying the old crazyCollision flag must not launch the
+    // character when the collision speed is low. It is only a visual/game tag.
+    PhysicsWorld noPadWorld;
+    Block oldPad;
+    oldPad.id = "legacy_fling_pad_visual_only";
+    oldPad.center = {0.30f, 0.90f, 0.0f};
+    oldPad.halfExtents = {0.12f, 1.0f, 1.0f};
+    oldPad.crazyCollision = true;
+    oldPad.flingForceMultiplier = 8.0f;
+    noPadWorld.addBlock(oldPad);
+    RigidBody slowBody;
+    slowBody.position = {0.0f, 0.90f, 0.0f};
+    slowBody.velocity = {1.0f, 0.0f, 0.0f};
+    AnimationController slowAnim;
+    FlingSystem noPadFling;
+    noPadFling.update(slowBody, slowAnim, noPadWorld, dt, slowBody.position);
+    const bool specialPadDoesNotTrigger = slowAnim.state() == AnimState::Normal;
+
+    std::printf("ordinaryHighSpeedCollision=%s highSpeedMovement=%s legacyPadNoTrigger=%s\n",
         hardImpactTriggered ? "OK" : "FAIL",
-        freeSpeedTriggered ? "OK" : "FAIL");
-    return hardImpactTriggered && freeSpeedTriggered ? 0 : 1;
+        freeSpeedTriggered ? "OK" : "FAIL",
+        specialPadDoesNotTrigger ? "OK" : "FAIL");
+    return hardImpactTriggered && freeSpeedTriggered && specialPadDoesNotTrigger ? 0 : 1;
 }

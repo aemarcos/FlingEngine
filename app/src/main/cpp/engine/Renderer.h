@@ -19,7 +19,8 @@ public:
     void resize(ANativeWindow* window);
     void renderFrame(const PhysicsWorld& world, const Character& character,
                      const std::vector<Character>& remotePlayers, const Camera& camera,
-                     float stickX = 0.f, float stickZ = 0.f);
+                     float stickX = 0.f, float stickZ = 0.f,
+                     float joinElapsedSeconds = 10.f);
 
 private:
     EGLDisplay display_ = EGL_NO_DISPLAY;
@@ -49,6 +50,9 @@ private:
     Mat4 currentProjection_;
 
     void drawTouchControls(float stickX, float stickZ);
+    void drawJoinOverlay(float elapsedSeconds);
+    void drawPixelText(const char* text, float left, float top, float cellW, float cellH,
+                       const float color[4]);
     void drawCircle(float cx, float cy, float rx, float ry, const float color[4]);
     void drawRect(float cx, float cy, float halfW, float halfH, const float color[4]);
     void drawBox(const Mat4& root, const Vec3& center, const Vec3& size, const Vec3& color);

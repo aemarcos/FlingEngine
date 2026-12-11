@@ -164,6 +164,19 @@ public class MainActivity extends Activity {
         quickRow.addView(actionTile(R.drawable.settings_button_icon, "Ajustes", () -> showSettings()));
         root.addView(quickRow);
 
+        LinearLayout studioCard = card();
+        studioCard.addView(sectionTitle("CREACIÓN DE JUEGOS"));
+        TextView studioDescription = label(
+                "Robad Studio: editor 3D, Explorer, propiedades, scripts Lua, herramientas, inventario y publicación.",
+                13, Color.rgb(187, 204, 222), false);
+        studioDescription.setPadding(0, dp(2), 0, dp(10));
+        studioCard.addView(studioDescription);
+        Button studioButton = actionButton("Abrir Robad Studio", Color.rgb(153, 48, 62));
+        studioButton.setOnClickListener(v -> startActivity(
+                new Intent(MainActivity.this, RobadStudioActivity.class)));
+        studioCard.addView(studioButton, new LinearLayout.LayoutParams(-1, dp(52)));
+        root.addView(studioCard);
+
         TextView galleryTitle = label("MUNDOS, PERSONAJES Y OBJETOS", 14, Color.WHITE, true);
         galleryTitle.setPadding(dp(3), dp(16), dp(3), dp(8));
         root.addView(galleryTitle);
@@ -199,7 +212,7 @@ public class MainActivity extends Activity {
         gamesCard.addView(playButton, playParams);
         root.addView(gamesCard);
 
-        TextView footer = label("FlingEngine · C++ Native Engine · Puerto 7777", 11, Color.rgb(130, 151, 174), false);
+        TextView footer = label("FlingEngine · C++ Native Engine + Robad Studio · 7777 / 8080", 11, Color.rgb(130, 151, 174), false);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(16), 0, 0);
         root.addView(footer);

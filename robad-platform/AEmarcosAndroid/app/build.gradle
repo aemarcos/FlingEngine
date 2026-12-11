@@ -1,0 +1,42 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.aemarcos.android'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.aemarcos.android'
+        minSdk 23
+        targetSdk 35
+        versionCode 2002
+        versionName '1.9.105-android'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildTypes {
+        debug {
+            applicationIdSuffix '.debug'
+            versionNameSuffix '-debug'
+        }
+        release {
+            minifyEnabled false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+        }
+    }
+}
+
+dependencies {
+    implementation('io.socket:socket.io-client:2.1.1') {
+        exclude group: 'org.json', module: 'json'
+    }
+    // Same OkHttp line used by socket.io-client 2.1.1; also supports PATCH on Android.
+    implementation 'com.squareup.okhttp3:okhttp:3.12.12'
+    // Native WebRTC audio: no WebView, browser, or JavaScript is used for voice chat.
+    implementation 'io.github.webrtc-sdk:android:150.7871.09'
+}

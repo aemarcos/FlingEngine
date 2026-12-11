@@ -155,15 +155,15 @@ IntentExtras readIntentExtras(android_app* app) {
 }
 
 void addBlock(PhysicsWorld& world, const char* id, const Vec3& center, const Vec3& half,
-              const Vec3& color, bool collidable = true, bool crazy = false, float flingMultiplier = 1.f) {
+              const Vec3& color, bool collidable = true) {
     Block block;
     block.id = id;
     block.center = center;
     block.halfExtents = half;
     block.color = color;
     block.collidable = collidable;
-    block.crazyCollision = crazy;
-    block.flingForceMultiplier = flingMultiplier;
+    block.crazyCollision = false;
+    block.flingForceMultiplier = 1.f;
     world.addBlock(block);
 }
 
@@ -174,12 +174,13 @@ void setupWorld(PhysicsWorld& world) {
     addBlock(world, "spawn_pad", {0.f, 0.025f, 0.f}, {2.4f, 0.025f, 2.4f},
              {0.36f, 0.66f, 0.30f}, false);
 
-    // Classic obstacle course leading to the orange Fling pad.
+    // Classic obstacle course. Fling pads are intentionally absent: speed and
+    // collision impulses, never a special block, trigger the Fling state.
     addBlock(world, "obby_step_1", {2.0f, 0.22f, -1.0f}, {0.65f, 0.22f, 0.65f}, {0.18f, 0.55f, 0.92f});
     addBlock(world, "obby_step_2", {3.5f, 0.36f, -1.0f}, {0.65f, 0.36f, 0.65f}, {0.95f, 0.72f, 0.16f});
     addBlock(world, "obby_step_3", {4.9f, 0.50f, -1.0f}, {0.65f, 0.50f, 0.65f}, {0.75f, 0.27f, 0.18f});
-    addBlock(world, "fling_pad_1", {6.2f, 0.50f, -1.0f}, {0.55f, 0.50f, 0.55f},
-             {1.0f, 0.25f, 0.07f}, true, true, 2.0f);
+    addBlock(world, "obby_step_4", {6.2f, 0.50f, -1.0f}, {0.55f, 0.50f, 0.55f},
+             {1.0f, 0.48f, 0.12f});
 
     addBlock(world, "blue_platform", {-5.f, 0.20f, -4.f}, {1.6f, 0.20f, 1.6f}, {0.14f, 0.42f, 0.88f});
     addBlock(world, "yellow_platform", {-8.f, 0.34f, -4.f}, {1.2f, 0.34f, 1.2f}, {0.96f, 0.73f, 0.12f});
@@ -405,6 +406,7 @@ void android_main(struct android_app* app) {
     }
 
     auto lastTime = std::chrono::steady_clock::now();
+    float joinElapsedSeconds = 0.f;
     while (true) {
         int events = 0;
         android_poll_source* source = nullptr;
@@ -422,6 +424,7 @@ void android_main(struct android_app* app) {
         float dt = std::chrono::duration<float>(now - lastTime).count();
         dt = std::min(dt, 1.f / 20.f);
         lastTime = now;
+        joinElapsedSeconds += dt;
 
         handleNetMessages(gs, app);
         if (gs.chatQueued) {
@@ -470,7 +473,7 @@ void android_main(struct android_app* app) {
 
         if (gs.rendererReady) {
             gs.renderer.renderFrame(gs.world, gs.player, gs.remotePlayers,
-                                    gs.camera, gs.moveX, gs.moveZ);
+                                    gs.camera, gs.moveX, gs.moveZ, joinElapsedSeconds);
         }
     }
 }
