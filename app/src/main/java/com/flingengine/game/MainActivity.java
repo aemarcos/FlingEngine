@@ -246,7 +246,7 @@ public class MainActivity extends Activity {
     private Button actionButton(String text, int color) {
         Button b = new Button(this);
         b.setText(text);
-        b.setTextAllCaps(false);
+        b.setAllCaps(false);
         b.setTextSize(14);
         b.setTextColor(Color.WHITE);
         b.setGravity(Gravity.CENTER);
