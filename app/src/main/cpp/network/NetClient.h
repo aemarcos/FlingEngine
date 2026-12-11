@@ -40,6 +40,7 @@ private:
     std::thread readThread_;
 
     std::mutex queueMutex_;
+    std::mutex sendMutex_;
     std::queue<proto::Message> inbox_;
 };
 

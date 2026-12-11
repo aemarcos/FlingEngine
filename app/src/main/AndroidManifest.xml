@@ -21,7 +21,7 @@
 
         <!-- The actual 3D gameplay surface: native engine, physics, Fling, rendering -->
         <activity
-            android:name="android.app.NativeActivity"
+            android:name=".GameNativeActivity"
             android:label="FlingEngine Game"
             android:configChanges="orientation|keyboardHidden|screenSize"
             android:exported="false">

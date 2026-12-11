@@ -55,6 +55,7 @@ void NetClient::disconnect() {
 }
 
 void NetClient::send(const proto::Message& msg) {
+    std::lock_guard<std::mutex> sendLock(sendMutex_);
     if (!connected_) return;
     std::string wire = msg.encode();
     size_t sent = 0;

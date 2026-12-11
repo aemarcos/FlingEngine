@@ -56,7 +56,7 @@ CPP="$SRC/cpp"
   "$CPP/main.cpp" "$CPP"/engine/*.cpp "$CPP/network/NetClient.cpp" "$CPP/network/JNIBridge.cpp" \
   "$OUT/glue.o" \
   -o "$OUT/apkroot/lib/arm64-v8a/libflingengine.so" \
-  -llog -landroid -lEGL -lGLESv3 -static-libstdc++
+  -llog -landroid -lEGL -lGLESv3 -ljnigraphics -static-libstdc++
 
 # ---------- 3. Java -> classes.dex ----------
 echo ">> [2/5] Compilando Java..."
@@ -74,7 +74,7 @@ aapt2 compile --dir "$SRC/res" -o "$OUT/res.zip"
 aapt2 link -o "$OUT/base.apk" -I "$ANDROID_JAR" \
   --manifest "$OUT/AndroidManifest.xml" \
   --min-sdk-version 24 --target-sdk-version 34 \
-  --version-code 1 --version-name 0.1.0 \
+  --version-code 4 --version-name 0.4.0 \
   "$OUT/res.zip"
 ( cd "$OUT/apkroot" && zip -qr ../base.apk classes.dex lib )
 

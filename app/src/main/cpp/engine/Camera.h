@@ -24,7 +24,7 @@ public:
 
     float yawRadians() const { return yaw_; }
 
-    Mat4 viewMatrix(const Vec3& targetPos) const {
+    Vec3 position(const Vec3& targetPos) const {
         const Vec3 focus = targetPos + Vec3{0.f, 0.48f, 0.f};
         const float c = std::cos(pitch_);
         const Vec3 offset{
@@ -32,7 +32,12 @@ public:
             1.25f + std::sin(pitch_) * distance_,
             std::cos(yaw_) * distance_ * c
         };
-        return Mat4::lookAt(focus + offset, focus, {0.f, 1.f, 0.f});
+        return focus + offset;
+    }
+
+    Mat4 viewMatrix(const Vec3& targetPos) const {
+        const Vec3 focus = targetPos + Vec3{0.f, 0.48f, 0.f};
+        return Mat4::lookAt(position(targetPos), focus, {0.f, 1.f, 0.f});
     }
 
     Mat4 projMatrix() const {

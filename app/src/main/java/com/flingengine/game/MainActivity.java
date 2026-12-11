@@ -488,7 +488,7 @@ public class MainActivity extends Activity {
             return;
         }
         String gameId = games.get(selectedGameIndex)[0];
-        Intent intent = new Intent(this, android.app.NativeActivity.class);
+        Intent intent = new Intent(this, GameNativeActivity.class);
         intent.putExtra("game_id", gameId);
         intent.putExtra("server_host", serverHost);
         intent.putExtra("server_port", serverPort);

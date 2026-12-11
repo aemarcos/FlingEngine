@@ -33,6 +33,7 @@ struct ClientConn {
 };
 
 std::mutex g_clientsMutex;
+std::mutex g_sendMutex;
 std::unordered_map<int, ClientConn> g_clients;
 Accounts* g_accounts = nullptr;
 
@@ -53,6 +54,7 @@ bool recvExact(int fd, char* buf, size_t len) {
 }
 
 void sendMessage(int fd, const proto::Message& msg) {
+    std::lock_guard<std::mutex> sendLock(g_sendMutex);
     std::string wire = msg.encode();
     size_t sent = 0;
     while (sent < wire.size()) {
@@ -65,10 +67,28 @@ void sendMessage(int fd, const proto::Message& msg) {
 void broadcastExcept(int exceptFd, const proto::Message& msg) {
     std::lock_guard<std::mutex> lock(g_clientsMutex);
     for (auto& [fd, conn] : g_clients) {
-        if (fd == exceptFd) continue;
-        if (conn.playerName.empty()) continue; // only to logged-in players
+        if (fd == exceptFd || conn.playerName.empty()) continue;
         sendMessage(fd, msg);
     }
+}
+
+void broadcastAll(const proto::Message& msg) {
+    std::lock_guard<std::mutex> lock(g_clientsMutex);
+    for (auto& [fd, conn] : g_clients) {
+        if (conn.playerName.empty()) continue;
+        sendMessage(fd, msg);
+    }
+}
+
+std::string cleanChatText(const std::string& input) {
+    std::string clean;
+    clean.reserve(std::min<size_t>(input.size(), 240));
+    for (unsigned char c : input) {
+        if (c == '|' || c == '\r' || c == '\n' || c < 0x20) continue;
+        clean.push_back(static_cast<char>(c));
+        if (clean.size() >= 240) break;
+    }
+    return clean;
 }
 
 void handleClient(int fd) {
@@ -143,6 +163,18 @@ void handleClient(int fd) {
                 }
                 if (playerName.empty()) break;
                 broadcastExcept(fd, {proto::MsgType::FlingEvent, playerName});
+                break;
+            }
+            case proto::MsgType::ChatMessage: {
+                std::string playerName;
+                {
+                    std::lock_guard<std::mutex> lock(g_clientsMutex);
+                    playerName = g_clients[fd].playerName;
+                }
+                if (playerName.empty()) break;
+                const std::string message = cleanChatText(payload);
+                if (message.empty()) break;
+                broadcastAll({proto::MsgType::ChatBroadcast, playerName + "|" + message});
                 break;
             }
             default:

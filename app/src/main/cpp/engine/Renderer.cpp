@@ -1,7 +1,9 @@
 #include "Renderer.h"
+#include "FaceTextureBridge.h"
 #include <android/log.h>
 #include <cmath>
 #include <algorithm>
+#include <utility>
 
 #define LOG_TAG "FlingRenderer"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -30,17 +32,22 @@ precision mediump float;
 in mediump vec3 vNormal;
 in mediump vec3 vWorldPos;
 uniform vec3 uColor;
+uniform vec3 uCameraPos;
 out vec4 fragColor;
 void main() {
     vec3 n = normalize(vNormal);
-    vec3 lightDir = normalize(vec3(-0.42, 0.86, 0.34));
+    vec3 lightDir = normalize(vec3(-0.38, 0.84, 0.40));
     float diffuse = max(dot(n, lightDir), 0.0);
-    float hemi = 0.5 + 0.5 * n.y;
-    float lighting = 0.34 + diffuse * 0.58 + hemi * 0.12;
-    vec3 viewDir = normalize(vec3(0.0, 2.0, 5.0) - vWorldPos);
+    float skyHemisphere = 0.5 + 0.5 * n.y;
+    vec3 ambient = mix(vec3(0.16, 0.17, 0.19), vec3(0.48, 0.58, 0.70), skyHemisphere);
+    vec3 viewDir = normalize(uCameraPos - vWorldPos);
     vec3 halfDir = normalize(lightDir + viewDir);
-    float specular = pow(max(dot(n, halfDir), 0.0), 24.0) * 0.10;
-    vec3 color = uColor * lighting + vec3(specular);
+    float specular = pow(max(dot(n, halfDir), 0.0), 32.0) * (0.035 + diffuse * 0.095);
+    vec3 lit = uColor * (ambient + diffuse * 0.68) + vec3(specular);
+    // Distance haze keeps the classic block world readable while giving it depth.
+    float fog = smoothstep(26.0, 92.0, distance(uCameraPos, vWorldPos));
+    vec3 sky = vec3(0.48, 0.72, 0.94);
+    vec3 color = mix(lit, sky, fog);
     fragColor = vec4(color, 1.0);
 }
 )";
@@ -100,6 +107,74 @@ static GLuint compileUiProgram() {
     return program;
 }
 
+static GLuint compileFaceProgram() {
+    const char* vertexSource = R"( #version 300 es
+        layout(location = 0) in vec3 aPos;
+        layout(location = 1) in vec2 aUV;
+        uniform mat4 uModel;
+        uniform mat4 uView;
+        uniform mat4 uProj;
+        out vec2 vUV;
+        void main() {
+            vUV = aUV;
+            gl_Position = uProj * uView * uModel * vec4(aPos, 1.0);
+        }
+    )";
+    const char* fragmentSource = R"( #version 300 es
+        precision mediump float;
+        in vec2 vUV;
+        uniform sampler2D uFace;
+        out vec4 fragColor;
+        void main() {
+            vec4 texel = texture(uFace, vUV);
+            if (texel.a < 0.025) discard;
+            fragColor = texel;
+        }
+    )";
+    auto compile = [](GLenum type, const char* source) -> GLuint {
+        GLuint shader = glCreateShader(type);
+        glShaderSource(shader, 1, &source, nullptr);
+        glCompileShader(shader);
+        GLint ok = GL_FALSE;
+        glGetShaderiv(shader, GL_COMPILE_STATUS, &ok);
+        if (ok != GL_TRUE) {
+            GLint length = 0;
+            glGetShaderiv(shader, GL_INFO_LOG_LENGTH, &length);
+            std::vector<char> log(static_cast<size_t>(std::max(1, length)));
+            glGetShaderInfoLog(shader, length, nullptr, log.data());
+            LOGE("Face shader compile: %s", log.data());
+            glDeleteShader(shader);
+            return 0;
+        }
+        return shader;
+    };
+    GLuint vs = compile(GL_VERTEX_SHADER, vertexSource);
+    GLuint fs = compile(GL_FRAGMENT_SHADER, fragmentSource);
+    if (!vs || !fs) {
+        if (vs) glDeleteShader(vs);
+        if (fs) glDeleteShader(fs);
+        return 0;
+    }
+    GLuint program = glCreateProgram();
+    glAttachShader(program, vs);
+    glAttachShader(program, fs);
+    glLinkProgram(program);
+    glDeleteShader(vs);
+    glDeleteShader(fs);
+    GLint linked = GL_FALSE;
+    glGetProgramiv(program, GL_LINK_STATUS, &linked);
+    if (linked != GL_TRUE) {
+        GLint length = 0;
+        glGetProgramiv(program, GL_INFO_LOG_LENGTH, &length);
+        std::vector<char> log(static_cast<size_t>(std::max(1, length)));
+        glGetProgramInfoLog(program, length, nullptr, log.data());
+        LOGE("Face shader link: %s", log.data());
+        glDeleteProgram(program);
+        return 0;
+    }
+    return program;
+}
+
 bool Renderer::init(ANativeWindow* window) {
     display_ = eglGetDisplay(EGL_DEFAULT_DISPLAY);
     if (display_ == EGL_NO_DISPLAY) { LOGE("eglGetDisplay failed"); return false; }
@@ -140,10 +215,37 @@ bool Renderer::init(ANativeWindow* window) {
     }
     boxMesh_.create();
     sphereMesh_.create();
+    cylinderMesh_.create();
     uiProgram_ = compileUiProgram();
     if (uiProgram_ != 0) {
         uiColorLoc_ = glGetUniformLocation(uiProgram_, "uColor");
         glGenBuffers(1, &uiVbo_);
+    }
+
+    faceProgram_ = compileFaceProgram();
+    if (faceProgram_ != 0) {
+        faceModelLoc_ = glGetUniformLocation(faceProgram_, "uModel");
+        faceViewLoc_ = glGetUniformLocation(faceProgram_, "uView");
+        faceProjLoc_ = glGetUniformLocation(faceProgram_, "uProj");
+        faceSamplerLoc_ = glGetUniformLocation(faceProgram_, "uFace");
+        const float faceVertices[] = {
+            -0.5f, -0.5f, 0.f, 0.f, 1.f,
+             0.5f, -0.5f, 0.f, 1.f, 1.f,
+             0.5f,  0.5f, 0.f, 1.f, 0.f,
+            -0.5f, -0.5f, 0.f, 0.f, 1.f,
+             0.5f,  0.5f, 0.f, 1.f, 0.f,
+            -0.5f,  0.5f, 0.f, 0.f, 0.f
+        };
+        glGenVertexArrays(1, &faceVao_);
+        glGenBuffers(1, &faceVbo_);
+        glBindVertexArray(faceVao_);
+        glBindBuffer(GL_ARRAY_BUFFER, faceVbo_);
+        glBufferData(GL_ARRAY_BUFFER, sizeof(faceVertices), faceVertices, GL_STATIC_DRAW);
+        glEnableVertexAttribArray(0);
+        glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 5 * sizeof(float), nullptr);
+        glEnableVertexAttribArray(1);
+        glVertexAttribPointer(1, 2, GL_FLOAT, GL_FALSE, 5 * sizeof(float), reinterpret_cast<void*>(3 * sizeof(float)));
+        glBindVertexArray(0);
     }
 
     glEnable(GL_DEPTH_TEST);
@@ -187,6 +289,58 @@ void Renderer::drawSphere(const Mat4& root, const Vec3& center, const Vec3& size
     sphereMesh_.draw();
 }
 
+void Renderer::drawCylinder(const Mat4& root, const Vec3& center, const Vec3& size, const Vec3& color) {
+    Mat4 model = Mat4::multiply(root, Mat4::translation(center));
+    model = Mat4::multiply(model, scaleMatrix(size));
+    shader_.setMat4("uModel", model.m);
+    shader_.setVec3("uColor", color.x, color.y, color.z);
+    cylinderMesh_.draw();
+}
+
+void Renderer::uploadNoobFaceTexture() {
+    if (faceProgram_ == 0) return;
+    std::vector<uint8_t> rgba;
+    int width = 0, height = 0;
+    if (consumeNoobFaceTexture(rgba, width, height)) {
+        faceTexturePixels_ = std::move(rgba);
+        faceTextureWidth_ = width;
+        faceTextureHeight_ = height;
+    }
+    if (faceTexturePixels_.empty() || faceTextureWidth_ <= 0 || faceTextureHeight_ <= 0) return;
+    if (faceTexturePixels_.size() != static_cast<size_t>(faceTextureWidth_) * faceTextureHeight_ * 4u) return;
+    if (faceTexture_) return;
+    glGenTextures(1, &faceTexture_);
+    glBindTexture(GL_TEXTURE_2D, faceTexture_);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, faceTextureWidth_, faceTextureHeight_, 0,
+                 GL_RGBA, GL_UNSIGNED_BYTE, faceTexturePixels_.data());
+    glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+void Renderer::drawFaceDecal(const Mat4& root, const Vec3& headCenter) {
+    if (!faceTexture_ || faceProgram_ == 0 || faceVao_ == 0) return;
+    Mat4 model = Mat4::multiply(root, Mat4::translation({headCenter.x, headCenter.y, 0.266f}));
+    model = Mat4::multiply(model, scaleMatrix({0.34f, 0.34f, 1.f}));
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glUseProgram(faceProgram_);
+    glUniformMatrix4fv(faceModelLoc_, 1, GL_FALSE, model.m);
+    glUniformMatrix4fv(faceViewLoc_, 1, GL_FALSE, currentView_.m);
+    glUniformMatrix4fv(faceProjLoc_, 1, GL_FALSE, currentProjection_.m);
+    glUniform1i(faceSamplerLoc_, 0);
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, faceTexture_);
+    glBindVertexArray(faceVao_);
+    glDrawArrays(GL_TRIANGLES, 0, 6);
+    glBindVertexArray(0);
+    glBindTexture(GL_TEXTURE_2D, 0);
+    shader_.use();
+}
+
 void Renderer::drawLimb(const Mat4& root, const Vec3& pivot, const Vec3& size,
                         float swingRadians, const Vec3& color) {
     Mat4 model = Mat4::multiply(root, Mat4::translation(pivot));
@@ -202,7 +356,7 @@ void Renderer::drawAvatar(const Character& character, bool localPlayer) {
     const Mat4 root = character.worldMatrix();
     const bool flinging = character.anim.isPhysicsDriven();
     float swing = flinging ? 0.f : character.walkSwing();
-    float headBob = flinging ? 0.f : character.idleBob();
+    const float headBob = 0.f;
 
     // Classic blocky torso and four separate limbs, all welded to the rigid
     // character frame so the whole R6 figure tumbles together during Fling.
@@ -231,19 +385,29 @@ void Renderer::drawAvatar(const Character& character, bool localPlayer) {
     drawLimb(root, {-0.16f, -0.21f, 0.f}, {0.28f, 0.70f, 0.31f}, legSwingLeft, character.legColor);
     drawLimb(root, { 0.16f, -0.21f, 0.f}, {0.28f, 0.70f, 0.31f}, legSwingRight, character.legColor);
 
-    // Rounded yellow head with simple classic dot eyes and a curved smile.
+    // Classic noob head: a true cylinder with a flat 2D face decal layout.
     const Vec3 headCenter{0.f, 0.72f + headBob, 0.f};
     const Vec3 headColor = (flinging && localPlayer)
         ? Vec3{1.0f, 0.88f, 0.28f} : character.headColor;
-    drawSphere(root, headCenter, {0.27f, 0.265f, 0.25f}, headColor);
-    const float eyeZ = 0.224f;
-    drawSphere(root, { -0.092f, headCenter.y + 0.045f, eyeZ }, {0.035f, 0.050f, 0.018f}, character.faceColor);
-    drawSphere(root, {  0.092f, headCenter.y + 0.045f, eyeZ }, {0.035f, 0.050f, 0.018f}, character.faceColor);
-    drawSphere(root, {-0.105f, headCenter.y - 0.070f, 0.218f}, {0.022f, 0.016f, 0.012f}, character.faceColor);
-    drawSphere(root, {-0.055f, headCenter.y - 0.093f, 0.236f}, {0.022f, 0.016f, 0.012f}, character.faceColor);
-    drawSphere(root, { 0.000f, headCenter.y - 0.101f, 0.240f}, {0.022f, 0.016f, 0.012f}, character.faceColor);
-    drawSphere(root, { 0.055f, headCenter.y - 0.093f, 0.236f}, {0.022f, 0.016f, 0.012f}, character.faceColor);
-    drawSphere(root, { 0.105f, headCenter.y - 0.070f, 0.218f}, {0.022f, 0.016f, 0.012f}, character.faceColor);
+    constexpr float headRadius = 0.26f;
+    drawCylinder(root, headCenter, {headRadius * 2.f, 0.44f, headRadius * 2.f}, headColor);
+
+    // The exact generated 2D transparent PNG is mapped as a flat face decal.
+    drawFaceDecal(root, headCenter);
+    if (!faceTexture_) {
+        const float faceZ = headRadius + 0.006f;
+        drawSphere(root, {-0.086f, headCenter.y + 0.048f, faceZ - 0.008f},
+                   {0.026f, 0.043f, 0.006f}, character.faceColor);
+        drawSphere(root, { 0.086f, headCenter.y + 0.048f, faceZ - 0.008f},
+                   {0.026f, 0.043f, 0.006f}, character.faceColor);
+        for (int i = 0; i <= 12; ++i) {
+            const float x = -0.108f + 0.018f * static_cast<float>(i);
+            const float nx = x / 0.108f;
+            const float y = headCenter.y - 0.112f + 0.056f * nx * nx;
+            const float z = std::sqrt(std::max(0.001f, headRadius * headRadius - x * x)) + 0.006f;
+            drawSphere(root, {x, y, z}, {0.012f, 0.014f, 0.005f}, character.faceColor);
+        }
+    }
 
 }
 
@@ -260,8 +424,13 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
     cam.aspect = height_ > 0 ? static_cast<float>(width_) / static_cast<float>(height_) : 1.f;
     const Mat4 view = cam.viewMatrix(character.body.position);
     const Mat4 proj = cam.projMatrix();
+    currentView_ = view;
+    currentProjection_ = proj;
+    uploadNoobFaceTexture();
     shader_.setMat4("uView", view.m);
     shader_.setMat4("uProj", proj.m);
+    const Vec3 cameraPosition = cam.position(character.body.position);
+    shader_.setVec3("uCameraPos", cameraPosition.x, cameraPosition.y, cameraPosition.z);
 
     for (const auto& block : world.blocks()) {
         Mat4 model = Mat4::multiply(Mat4::translation(block.center), scaleMatrix(block.halfExtents * 2.f));
@@ -324,6 +493,9 @@ void Renderer::drawTouchControls(float stickX, float stickZ) {
     const float jumpInner[4] = {0.22f, 0.78f, 0.36f, 0.92f};
     const float resetBase[4] = {0.82f, 0.25f, 0.12f, 0.78f};
     const float resetMark[4] = {1.f, 1.f, 1.f, 0.96f};
+    const float chatBase[4] = {0.035f, 0.10f, 0.18f, 0.82f};
+    const float chatMark[4] = {0.92f, 0.96f, 1.f, 0.98f};
+    const float chatInner[4] = {0.08f, 0.18f, 0.27f, 1.f};
 
     glDisable(GL_DEPTH_TEST);
     glEnable(GL_BLEND);
@@ -337,6 +509,10 @@ void Renderer::drawTouchControls(float stickX, float stickZ) {
     const float knobX = leftX + std::max(-1.f, std::min(1.f, stickX)) * joystickRx * 0.52f;
     const float knobY = centerY - std::max(-1.f, std::min(1.f, stickZ)) * joystickRy * 0.52f;
     drawCircle(knobX, knobY, joystickRx * 0.43f, joystickRy * 0.43f, knob);
+    drawCircle(-0.84f, 0.82f, 0.095f, 0.095f * aspect, chatBase);
+    drawRect(-0.84f, 0.825f, 0.052f, 0.032f * aspect, chatMark);
+    drawRect(-0.84f, 0.825f, 0.040f, 0.021f * aspect, chatInner);
+    drawRect(-0.875f, 0.785f, 0.013f, 0.014f * aspect, chatMark);
     drawCircle(0.68f, centerY, jumpRx, jumpRy, jumpBase);
     drawCircle(0.68f, centerY, jumpRx * 0.72f, jumpRy * 0.72f, jumpInner);
 
@@ -354,8 +530,13 @@ void Renderer::drawTouchControls(float stickX, float stickZ) {
 void Renderer::shutdown() {
     boxMesh_.destroy();
     sphereMesh_.destroy();
+    cylinderMesh_.destroy();
     if (uiVbo_) { glDeleteBuffers(1, &uiVbo_); uiVbo_ = 0; }
     if (uiProgram_) { glDeleteProgram(uiProgram_); uiProgram_ = 0; }
+    if (faceTexture_) { glDeleteTextures(1, &faceTexture_); faceTexture_ = 0; }
+    if (faceVbo_) { glDeleteBuffers(1, &faceVbo_); faceVbo_ = 0; }
+    if (faceVao_) { glDeleteVertexArrays(1, &faceVao_); faceVao_ = 0; }
+    if (faceProgram_) { glDeleteProgram(faceProgram_); faceProgram_ = 0; }
     if (display_ != EGL_NO_DISPLAY) {
         eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
         if (context_ != EGL_NO_CONTEXT) eglDestroyContext(display_, context_);

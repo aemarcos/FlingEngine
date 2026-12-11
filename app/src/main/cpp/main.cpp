@@ -18,6 +18,7 @@
 #include "physics/FlingSystem.h"
 #include "character/Character.h"
 #include "network/NetClient.h"
+#include "network/GameChatBridge.h"
 
 #define LOG_TAG "FlingMain"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -40,6 +41,7 @@ struct GameState {
     bool rendererReady = false;
     bool jumpQueued = false;
     bool resetQueued = false;
+    bool chatQueued = false;
     float moveX = 0.f, moveZ = 0.f;
     int32_t cameraPointerId = -1;
     float cameraLastX = 0.f, cameraLastY = 0.f;
@@ -54,6 +56,50 @@ struct IntentExtras {
     std::string playerPassword;
     int serverPort = 7777;
 };
+
+void callActivityVoid(android_app* app, const char* methodName) {
+    if (!app || !app->activity || !app->activity->vm) return;
+    JavaVM* vm = app->activity->vm;
+    JNIEnv* env = nullptr;
+#if defined(__ANDROID__)
+    const jint result = vm->AttachCurrentThread(&env, nullptr);
+#else
+    const jint result = vm->AttachCurrentThread(reinterpret_cast<void**>(&env), nullptr);
+#endif
+    if (result != JNI_OK || !env) return;
+    jobject activity = app->activity->clazz;
+    jclass cls = env->GetObjectClass(activity);
+    jmethodID method = cls ? env->GetMethodID(cls, methodName, "()V") : nullptr;
+    if (method) env->CallVoidMethod(activity, method);
+    if (cls) env->DeleteLocalRef(cls);
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    vm->DetachCurrentThread();
+}
+
+void showJavaChatMessage(android_app* app, const std::string& message) {
+    if (!app || !app->activity || !app->activity->vm || message.empty()) return;
+    JavaVM* vm = app->activity->vm;
+    JNIEnv* env = nullptr;
+#if defined(__ANDROID__)
+    const jint result = vm->AttachCurrentThread(&env, nullptr);
+#else
+    const jint result = vm->AttachCurrentThread(reinterpret_cast<void**>(&env), nullptr);
+#endif
+    if (result != JNI_OK || !env) return;
+    jobject activity = app->activity->clazz;
+    jclass cls = env->GetObjectClass(activity);
+    jmethodID method = cls ? env->GetMethodID(cls, "showChatMessage", "(Ljava/lang/String;)V") : nullptr;
+    if (method) {
+        jstring text = env->NewStringUTF(message.c_str());
+        if (text) {
+            env->CallVoidMethod(activity, method, text);
+            env->DeleteLocalRef(text);
+        }
+    }
+    if (cls) env->DeleteLocalRef(cls);
+    if (env->ExceptionCheck()) env->ExceptionClear();
+    vm->DetachCurrentThread();
+}
 
 IntentExtras readIntentExtras(android_app* app) {
     IntentExtras extras;
@@ -185,8 +231,8 @@ void updateRemotePlayer(GameState& gs, const std::string& payload) {
     gs.remotePlayers[found->second].setRemotePose({x, y, z}, yaw);
 }
 
-void handleNetMessages(GameState& gs) {
-    gs.net.pollReceived([&gs](const proto::Message& msg) {
+void handleNetMessages(GameState& gs, android_app* app) {
+    gs.net.pollReceived([&gs, app](const proto::Message& msg) {
         switch (msg.type) {
             case proto::MsgType::LoginOk:
                 LOGI("game socket authenticated as %s", msg.payload.c_str());
@@ -213,6 +259,17 @@ void handleNetMessages(GameState& gs) {
                     gs.remotePlayers[found->second].triggerRemoteFling();
                 }
                 LOGI("remote Fling event: %s", msg.payload.c_str());
+                break;
+            }
+            case proto::MsgType::ChatBroadcast: {
+                const size_t separator = msg.payload.find('|');
+                if (separator != std::string::npos) {
+                    const std::string playerName = msg.payload.substr(0, separator);
+                    const std::string text = msg.payload.substr(separator + 1);
+                    if (!playerName.empty() && !text.empty()) {
+                        showJavaChatMessage(app, playerName + ": " + text);
+                    }
+                }
                 break;
             }
             default:
@@ -243,7 +300,8 @@ int32_t onInput(struct android_app* app, AInputEvent* event) {
             const float x = AMotionEvent_getX(event, actionIndex);
             const float y = AMotionEvent_getY(event, actionIndex);
             const int32_t pointerId = AMotionEvent_getPointerId(event, actionIndex);
-            if (x > screenW * 0.78f && y < screenH * 0.23f) gs->resetQueued = true;
+            if (x < screenW * 0.22f && y < screenH * 0.18f) gs->chatQueued = true;
+            else if (x > screenW * 0.78f && y < screenH * 0.23f) gs->resetQueued = true;
             else if (x > screenW * 0.62f && y > screenH * 0.56f) gs->jumpQueued = true;
             else if (x > screenW * 0.52f && y < screenH * 0.54f) {
                 gs->cameraPointerId = pointerId;
@@ -334,6 +392,7 @@ void android_main(struct android_app* app) {
 
     std::string netErr;
     if (gs.net.connectToServer(extras.serverHost, extras.serverPort, netErr)) {
+        setActiveGameChatClient(&gs.net);
         if (!extras.playerName.empty() && !extras.playerPassword.empty()) {
             // NativeActivity opens its own socket, so it must authenticate that
             // socket again before the server will relay player positions.
@@ -353,6 +412,7 @@ void android_main(struct android_app* app) {
                                 reinterpret_cast<void**>(&source)) >= 0) {
             if (source) source->process(app, source);
             if (app->destroyRequested) {
+                setActiveGameChatClient(nullptr);
                 gs.net.disconnect();
                 return;
             }
@@ -363,7 +423,11 @@ void android_main(struct android_app* app) {
         dt = std::min(dt, 1.f / 20.f);
         lastTime = now;
 
-        handleNetMessages(gs);
+        handleNetMessages(gs, app);
+        if (gs.chatQueued) {
+            gs.chatQueued = false;
+            callActivityVoid(app, "requestChatInput");
+        }
 
         // Move relative to the orbit camera, not fixed world axes.
         const float yaw = gs.camera.yawRadians();

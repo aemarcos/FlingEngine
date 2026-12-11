@@ -60,6 +60,7 @@ public:
     void update(FlingSystem& flingSystem, const PhysicsWorld& world, float dt) {
         dt = std::max(0.f, std::min(dt, 0.05f));
         const bool flingingAtStart = anim.isPhysicsDriven();
+        const Vec3 previousPosition = body.position;
 
         if (!flingingAtStart) {
             const float floorCenter = world.groundY + body.height * 0.5f;
@@ -74,7 +75,11 @@ public:
 
                 const float inputMagnitude = std::sqrt(moveInput_.x * moveInput_.x + moveInput_.z * moveInput_.z);
                 if (inputMagnitude > 0.08f) {
-                    facingYaw = std::atan2(moveInput_.x, moveInput_.z);
+                    const float targetYaw = std::atan2(moveInput_.x, moveInput_.z);
+                    float yawDelta = targetYaw - facingYaw;
+                    while (yawDelta > 3.14159265f) yawDelta -= 6.28318531f;
+                    while (yawDelta < -3.14159265f) yawDelta += 6.28318531f;
+                    facingYaw += yawDelta * (1.f - std::exp(-13.f * dt));
                 }
                 const float horizontalSpeed = std::sqrt(body.velocity.x * body.velocity.x + body.velocity.z * body.velocity.z);
                 gaitBlend_ = approach(gaitBlend_, std::min(1.f, horizontalSpeed / walkSpeed), 9.f * dt);
@@ -99,7 +104,7 @@ public:
         }
 
         // FlingSystem owns the rigid-body path and the three-second stiff state.
-        flingSystem.update(body, anim, world, dt);
+        flingSystem.update(body, anim, world, dt, previousPosition);
 
         // Resolve ordinary solid blocks while the avatar is under player control.
         // A high-speed hit against a crazy block has already switched to Flinging.
@@ -120,16 +125,29 @@ public:
     }
 
     Mat4 worldMatrix() const {
-        Mat4 base = Mat4::multiply(Mat4::translation(body.position),
+        Vec3 visualPosition = body.position;
+        if (anim.state() == AnimState::Normal) {
+            const float walkBounce = std::fabs(std::sin(gaitPhase_ * 2.f)) * 0.020f * gaitBlend_;
+            visualPosition.y += walkBounce + idleBob() * (1.f - gaitBlend_);
+        }
+        Mat4 base = Mat4::multiply(Mat4::translation(visualPosition),
                                    Mat4::rotation({0.f, 1.f, 0.f}, facingYaw));
         if (anim.isPhysicsDriven() || anim.state() == AnimState::GettingUp) {
             base = Mat4::multiply(base, Mat4::rotation(body.orientation.axis, body.orientation.angleRad));
+        } else {
+            // Slightly awkward old-school R6 torso sway. Every part shares this
+            // same root transform, so no limb or head can drift away from the body.
+            const float forwardLean = -0.045f * gaitBlend_ + std::sin(gaitPhase_ * 2.f) * 0.018f * gaitBlend_;
+            const float sideSway = std::sin(gaitPhase_) * 0.022f * gaitBlend_ +
+                                   std::sin(idleTime_ * 1.3f) * 0.010f * (1.f - gaitBlend_);
+            base = Mat4::multiply(base, Mat4::rotation({1.f, 0.f, 0.f}, forwardLean));
+            base = Mat4::multiply(base, Mat4::rotation({0.f, 0.f, 1.f}, sideSway));
         }
         return base;
     }
 
     float walkSwing() const {
-        return std::sin(gaitPhase_) * 0.62f * gaitBlend_;
+        return std::sin(gaitPhase_) * 0.70f * gaitBlend_;
     }
 
     float idleBob() const {

@@ -2,6 +2,7 @@
 #include <android/native_window.h>
 #include <EGL/egl.h>
 #include <vector>
+#include <cstdint>
 #include "Shader.h"
 #include "Mesh.h"
 #include "Camera.h"
@@ -29,15 +30,32 @@ private:
     Shader shader_;
     BoxMesh boxMesh_;
     SphereMesh sphereMesh_;
+    CylinderMesh cylinderMesh_;
     GLuint uiProgram_ = 0;
     GLuint uiVbo_ = 0;
     GLint uiColorLoc_ = -1;
+    GLuint faceProgram_ = 0;
+    GLuint faceVao_ = 0;
+    GLuint faceVbo_ = 0;
+    GLuint faceTexture_ = 0;
+    std::vector<uint8_t> faceTexturePixels_;
+    int faceTextureWidth_ = 0;
+    int faceTextureHeight_ = 0;
+    GLint faceModelLoc_ = -1;
+    GLint faceViewLoc_ = -1;
+    GLint faceProjLoc_ = -1;
+    GLint faceSamplerLoc_ = -1;
+    Mat4 currentView_;
+    Mat4 currentProjection_;
 
     void drawTouchControls(float stickX, float stickZ);
     void drawCircle(float cx, float cy, float rx, float ry, const float color[4]);
     void drawRect(float cx, float cy, float halfW, float halfH, const float color[4]);
     void drawBox(const Mat4& root, const Vec3& center, const Vec3& size, const Vec3& color);
     void drawSphere(const Mat4& root, const Vec3& center, const Vec3& size, const Vec3& color);
+    void drawCylinder(const Mat4& root, const Vec3& center, const Vec3& size, const Vec3& color);
+    void uploadNoobFaceTexture();
+    void drawFaceDecal(const Mat4& root, const Vec3& headCenter);
     void drawLimb(const Mat4& root, const Vec3& pivot, const Vec3& size,
                   float swingRadians, const Vec3& color);
     void drawAvatar(const Character& character, bool localPlayer);

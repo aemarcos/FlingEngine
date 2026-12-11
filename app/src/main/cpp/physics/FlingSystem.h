@@ -12,44 +12,41 @@ public:
         graceTimer_ = 0.f;
     }
 
-    // Minimum relative speed needed to actually trigger a Fling (so gently bumping
-    // a crazy block doesn't send you flying every time).
-    float triggerSpeedThreshold = 1.5f;
-
-    // Base impulse strength; multiplied by the block's own flingForceMultiplier
-    // and by how hard the character was moving when it hit. Tuned so a normal
-    // walking hit launches the character a few meters, not across the map.
-    float baseImpulseStrength = 180.f;
-
-    // Safety net: no matter what, the stiff/flying body can never exceed this
-    // speed. Prevents any collision-resolution edge case from blowing up into
-    // an infinite-energy launch.
+    // Legacy spring-pad blocks can still launch at moderate contact speeds.
+    float triggerSpeedThreshold = 1.8f;
+    // Ordinary blocks require a genuinely hard impact. The speed-only trigger
+    // catches high-speed movement even when no block is touched that frame.
+    float impactSpeedThreshold = 8.5f;
+    float freeFlightSpeedThreshold = 14.0f;
+    float baseImpulseStrength = 210.f;
     float maxLinearSpeed = 18.f;
+    float launchBlockGraceTime = 0.42f;
 
-    // How long (seconds) to ignore the block that just launched the character,
-    // so the stiff body can actually leave it instead of re-colliding with it
-    // every frame while still overlapping (which was injecting extra energy).
-    float launchBlockGraceTime = 0.5f;
-
-    // Checks the character against the world each frame and, if it hits a
-    // "crazyCollision" block hard enough, kicks off the Fling: applies the launch
-    // impulse to the rigid body AND tells the AnimationController to go stiff.
-    void update(RigidBody& body, AnimationController& anim, const PhysicsWorld& world, float dt) {
+    void update(RigidBody& body, AnimationController& anim, const PhysicsWorld& world,
+                float dt, const Vec3& previousPosition) {
         if (anim.state() == AnimState::Normal) {
-            // Only a normal, controllable avatar can trigger a new Fling.
-            // GettingUp is intentionally protected from immediate retriggers.
-            CollisionHit hit = world.testCharacterCollision(body.position, body.radius, body.height);
-            if (hit.hit && hit.block && hit.block->crazyCollision &&
-                body.speed() >= triggerSpeedThreshold) {
-                launchFling(body, anim, hit);
+            const CollisionHit hit = world.testCharacterSweep(previousPosition, body.position,
+                                                               body.radius, body.height);
+            const float speed = body.speed();
+            const float normalImpactSpeed = hit.hit
+                ? std::max(0.f, -Vec3::dot(body.velocity, hit.contactNormal)) : 0.f;
+
+            const bool legacyPadHit = hit.hit && hit.block && hit.block->crazyCollision &&
+                                      speed >= triggerSpeedThreshold;
+            const bool hardBlockImpact = hit.hit && hit.block &&
+                                         normalImpactSpeed >= impactSpeedThreshold;
+            const bool excessiveFreeSpeed = speed >= freeFlightSpeedThreshold;
+
+            if (legacyPadHit || hardBlockImpact) {
+                launchFling(body, anim, hit, normalImpactSpeed);
+            } else if (excessiveFreeSpeed) {
+                launchFromVelocity(body, anim);
             }
         }
 
         if (anim.isPhysicsDriven()) {
             if (graceTimer_ > 0.f) graceTimer_ -= dt;
-
-            // While stiff/flinging: pure rigid-body physics, ragdoll-style but with
-            // a single rigid piece (no joints to simulate).
+            const Vec3 physicsStart = body.position;
             body.integrate(dt, world.gravity);
             body.resolveGroundCollision(world.groundY);
 
@@ -57,46 +54,63 @@ public:
                 body.velocity = body.velocity.normalized() * maxLinearSpeed;
             }
 
-            // Keep resolving collisions against OTHER blocks too, including
-            // normal ones, so the stiff body doesn't clip through the world —
-            // but skip the block that just launched it until the grace period
-            // ends, so it doesn't get stuck fighting its own launch pad.
-            CollisionHit hit = world.testCharacterCollision(body.position, body.radius, body.height);
-            bool isDebouncedBlock = graceTimer_ > 0.f && hit.block == launchedFromBlock_;
+            CollisionHit hit = world.testCharacterSweep(physicsStart, body.position, body.radius, body.height);
+            const bool isDebouncedBlock = graceTimer_ > 0.f && hit.block == launchedFromBlock_;
             if (hit.hit && !isDebouncedBlock) {
-                body.position += hit.contactNormal * hit.penetration;
-                float vDotN = Vec3::dot(body.velocity, hit.contactNormal);
+                body.position = hit.centerPosition + hit.contactNormal * (hit.penetration + 0.004f);
+                const float vDotN = Vec3::dot(body.velocity, hit.contactNormal);
                 if (vDotN < 0.f) {
                     body.velocity -= hit.contactNormal * (vDotN * (1.f + body.restitution));
+                    // A small off-center angular response gives the old, awkward
+                    // Roblox-like tumbling without separating the six R6 pieces.
+                    const Vec3 tangent = Vec3::cross(hit.contactNormal, body.velocity).normalized();
+                    body.angularVelocity += tangent * std::min(3.5f, std::fabs(vDotN) * 0.12f);
                 }
             }
         } else {
             launchedFromBlock_ = nullptr;
             graceTimer_ = 0.f;
         }
-
         anim.update(dt);
     }
 
+    // Compatibility overload for direct simulations that do not track a sweep start.
+    void update(RigidBody& body, AnimationController& anim, const PhysicsWorld& world, float dt) {
+        update(body, anim, world, dt, body.position);
+    }
+
 private:
-    void launchFling(RigidBody& body, AnimationController& anim, const CollisionHit& hit) {
-        float strength = baseImpulseStrength * hit.block->flingForceMultiplier
-                        * (0.5f + body.speed() * 0.3f);
-
-        // Launch mostly along the collision normal (away from the block), with a bit
-        // of upward lift so it reads as a dramatic launch rather than a shove.
-        Vec3 launchDir = (hit.contactNormal + Vec3{0.f, 0.9f, 0.f}).normalized();
-        Vec3 impulse = launchDir * strength;
-
-        // Offset the "hit point" from the body's center so the impulse also
-        // imparts spin (tumbling), since there are no joints to absorb the hit.
+    void launchFling(RigidBody& body, AnimationController& anim, const CollisionHit& hit,
+                     float impactSpeed) {
+        const float multiplier = hit.block ? std::max(0.5f, hit.block->flingForceMultiplier) : 1.f;
+        const float speedFactor = 0.55f + std::max(body.speed(), impactSpeed) * 0.22f;
+        const float strength = baseImpulseStrength * multiplier * speedFactor;
+        const Vec3 launchDir = (hit.contactNormal + Vec3{0.f, 0.48f, 0.f}).normalized();
+        const Vec3 impulse = launchDir * strength;
         Vec3 offset = hit.contactPoint - body.position;
+        if (offset.length() < 0.05f) offset = Vec3{0.16f, 0.18f, 0.12f};
         body.applyImpulse(impulse, offset);
-
+        clampSpeed(body);
         launchedFromBlock_ = hit.block;
         graceTimer_ = launchBlockGraceTime;
+        anim.triggerFling();
+    }
 
-        anim.triggerFling(); // -> animations go stiff immediately
+    void launchFromVelocity(RigidBody& body, AnimationController& anim) {
+        Vec3 direction = body.velocity.normalized();
+        if (direction.length() < 0.001f) direction = {0.f, 0.f, 1.f};
+        const Vec3 launchDirection = (direction + Vec3{0.f, 0.30f, 0.f}).normalized();
+        const float extraSpeed = std::min(5.0f, std::max(1.0f, body.speed() * 0.18f));
+        body.applyImpulse(launchDirection * (body.mass * extraSpeed),
+                          Vec3{0.14f, 0.20f, -0.10f});
+        clampSpeed(body);
+        launchedFromBlock_ = nullptr;
+        graceTimer_ = 0.f;
+        anim.triggerFling();
+    }
+
+    void clampSpeed(RigidBody& body) const {
+        if (body.speed() > maxLinearSpeed) body.velocity = body.velocity.normalized() * maxLinearSpeed;
     }
 
     const Block* launchedFromBlock_ = nullptr;

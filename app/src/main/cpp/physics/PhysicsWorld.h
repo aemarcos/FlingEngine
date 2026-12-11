@@ -1,6 +1,7 @@
 #pragma once
 #include "../math/Vec3.h"
 #include <algorithm>
+#include <cmath>
 #include <vector>
 #include <string>
 
@@ -19,6 +20,7 @@ struct Block {
 struct CollisionHit {
     bool hit = false;
     Vec3 contactPoint{};
+    Vec3 centerPosition{};
     Vec3 contactNormal{0.f, 1.f, 0.f};
     float penetration = 0.f;
     const Block* block = nullptr;
@@ -78,6 +80,7 @@ public:
                 CollisionHit hit;
                 hit.hit = true;
                 hit.contactPoint = boxPoint;
+                hit.centerPosition = charPos;
                 hit.contactNormal = dist > 1e-5f ? diff * (1.f / dist) : Vec3{0.f, 1.f, 0.f};
                 hit.penetration = charRadius - dist;
                 hit.block = &b;
@@ -85,6 +88,22 @@ public:
             }
         }
         return best;
+    }
+
+    // Swept capsule test. Sampling the movement segment prevents a fast avatar
+    // from tunnelling through a thin wall between two frames.
+    CollisionHit testCharacterSweep(const Vec3& start, const Vec3& end,
+                                    float charRadius, float charHeight = 0.f) const {
+        const Vec3 travel = end - start;
+        const float distance = travel.length();
+        const float stepLength = std::max(0.035f, charRadius * 0.40f);
+        const int steps = std::max(1, std::min(256, static_cast<int>(std::ceil(distance / stepLength))));
+        for (int i = 0; i <= steps; ++i) {
+            const float t = static_cast<float>(i) / static_cast<float>(steps);
+            CollisionHit hit = testCharacterCollision(start + travel * t, charRadius, charHeight);
+            if (hit.hit) return hit;
+        }
+        return {};
     }
 
 private:
