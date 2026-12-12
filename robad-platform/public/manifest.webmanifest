@@ -1,8 +1,8 @@
 {
   "id": "/",
-  "name": "Robad 2014",
+  "name": "Robad",
   "short_name": "Robad",
-  "description": "Mundos cúbicos clásicos y multijugador de Robad.",
+  "description": "Plataforma clásica multijugador Robad.",
   "lang": "es",
   "start_url": "/",
   "scope": "/",
