@@ -65,11 +65,15 @@ int main() {
     cornerDrop.resetToSpawn({0.76f, 2.0f, 0.f});
     cornerDrop.body.velocity = {0.f, -15.f, 0.f};
     FlingSystem cornerFling;
+    // Isolate the corner-landing trigger from the separate free-flight trigger.
+    cornerFling.freeFlightSpeedThreshold = 100.f;
     for (int i = 0; i < 12 && cornerDrop.anim.state() == AnimState::Normal; ++i) {
         cornerDrop.update(cornerFling, cornerWorld, 0.05f);
     }
     assert(cornerDrop.anim.state() == AnimState::Flinging);
     assert(cornerDrop.body.speed() > 20.f);
+    assert(cornerDrop.body.velocity.x > 10.f);
+    assert(cornerDrop.body.velocity.y > 10.f);
     assert(cornerDrop.body.angularVelocity.length() > 5.f);
 
     // Repeated floor contacts consume bounce energy until the body settles.
