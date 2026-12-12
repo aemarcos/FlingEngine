@@ -48,6 +48,8 @@ struct GameState {
     float cameraLastX = 0.f, cameraLastY = 0.f;
     float networkSendTimer = 0.f;
     AnimState previousAnimState = AnimState::Normal;
+    std::string gameId;
+    Vec3 spawnPosition{0.f, 0.90f, 0.f};
 };
 
 struct IntentExtras {
@@ -286,18 +288,103 @@ void updateRemotePlayer(GameState& gs, const std::string& payload) {
     gs.remotePlayers[found->second].setRemotePose({x, y, z}, yaw);
 }
 
+std::vector<std::string> splitPipe(const std::string& line) {
+    std::vector<std::string> fields;
+    std::istringstream input(line);
+    std::string field;
+    while (std::getline(input, field, '|')) fields.push_back(field);
+    return fields;
+}
+
+bool parseNativeFloat(const std::string& text, float& value) {
+    try {
+        size_t used = 0;
+        const float parsed = std::stof(text, &used);
+        if (used != text.size() || !std::isfinite(parsed)) return false;
+        value = parsed;
+        return true;
+    } catch (...) {
+        return false;
+    }
+}
+
+void applyNativeGameWorld(GameState& gs, const std::string& payload) {
+    if (payload.empty()) {
+        LOGW("native game world file is empty; keeping fallback playground");
+        return;
+    }
+
+    std::vector<Block> blocks;
+    Vec3 spawn{0.f, 0.f, -5.f};
+    bool spawnFound = false;
+    std::istringstream lines(payload);
+    std::string line;
+    size_t blockIndex = 0;
+    while (std::getline(lines, line)) {
+        if (line.empty()) continue;
+        const auto fields = splitPipe(line);
+        if (fields.size() == 4 && fields[0] == "SPAWN") {
+            float x = 0.f, y = 0.f, z = 0.f;
+            if (parseNativeFloat(fields[1], x) && parseNativeFloat(fields[2], y) &&
+                parseNativeFloat(fields[3], z)) {
+                spawn = {x, y, z};
+                spawnFound = true;
+            }
+            continue;
+        }
+        if (fields.size() != 11 || fields[0] != "BLOCK") continue;
+        float values[10]{};
+        bool valid = true;
+        for (size_t i = 0; i < 10; ++i) {
+            if (!parseNativeFloat(fields[i + 1], values[i])) { valid = false; break; }
+        }
+        if (!valid || values[3] <= 0.f || values[4] <= 0.f || values[5] <= 0.f) continue;
+        Block block;
+        block.id = "studio-block-" + std::to_string(blockIndex++);
+        block.center = {values[0], values[1], values[2]};
+        block.halfExtents = {values[3], values[4], values[5]};
+        block.color = {std::max(0.f, std::min(1.f, values[6])),
+                       std::max(0.f, std::min(1.f, values[7])),
+                       std::max(0.f, std::min(1.f, values[8]))};
+        block.collidable = values[9] >= 0.5f;
+        block.crazyCollision = false;
+        block.flingForceMultiplier = 1.f;
+        blocks.push_back(std::move(block));
+    }
+
+    if (!spawnFound) {
+        LOGW("native world response did not include a valid spawn point");
+        return;
+    }
+    gs.world.clearBlocks();
+    for (const Block& block : blocks) gs.world.addBlock(block);
+    gs.spawnPosition = {spawn.x, spawn.y + gs.player.body.height * 0.5f, spawn.z};
+    gs.player.resetToSpawn(gs.spawnPosition);
+    gs.flingSystem.reset();
+    gs.remotePlayers.clear();
+    gs.remoteIndices.clear();
+    LOGI("loaded Studio world '%s': %zu blocks, spawn %.2f %.2f %.2f",
+         gs.gameId.c_str(), blocks.size(), gs.spawnPosition.x, gs.spawnPosition.y, gs.spawnPosition.z);
+}
+
 void handleNetMessages(GameState& gs, android_app* app) {
     gs.net.pollReceived([&gs, app](const proto::Message& msg) {
         switch (msg.type) {
             case proto::MsgType::LoginOk:
                 LOGI("game socket authenticated as %s", msg.payload.c_str());
                 gs.net.send({proto::MsgType::GameListRequest, ""});
+                if (!gs.gameId.empty()) {
+                    gs.net.send({proto::MsgType::GameWorldRequest, gs.gameId});
+                }
                 break;
             case proto::MsgType::LoginFail:
                 LOGW("game socket login failed: %s", msg.payload.c_str());
                 break;
             case proto::MsgType::GameListResponse:
                 LOGI("game list from server: %s", msg.payload.c_str());
+                break;
+            case proto::MsgType::GameWorldResponse:
+                applyNativeGameWorld(gs, msg.payload);
                 break;
             case proto::MsgType::PositionBroadcast:
                 updateRemotePlayer(gs, msg.payload);
@@ -450,10 +537,11 @@ void android_main(struct android_app* app) {
     app->onInputEvent = onInput;
 
     setupWorld(gs.world);
-    gs.player.body.position = {0.f, 0.90f, 0.f};
 
     IntentExtras extras = readIntentExtras(app);
+    gs.gameId = extras.gameId;
     gs.player.playerName = extras.playerName;
+    gs.player.resetToSpawn(gs.spawnPosition);
     LOGI("starting game '%s' as '%s', server %s:%d",
          extras.gameId.c_str(), extras.playerName.c_str(), extras.serverHost.c_str(), extras.serverPort);
 
@@ -541,7 +629,7 @@ void android_main(struct android_app* app) {
         };
         gs.player.applyMoveInput(moveWorld, dt);
         if (gs.resetQueued) {
-            gs.player.resetToSpawn({0.f, 0.90f, 0.f});
+            gs.player.resetToSpawn(gs.spawnPosition);
             gs.flingSystem.reset();
             gs.jumpQueued = false;
             gs.resetQueued = false;
@@ -552,6 +640,12 @@ void android_main(struct android_app* app) {
             gs.jumpQueued = false;
         }
         gs.player.update(gs.flingSystem, gs.world, dt);
+        if (gs.player.body.position.y < -60.f) {
+            LOGI("player fell below the void recovery plane; returning to this game's spawn");
+            gs.player.resetToSpawn(gs.spawnPosition);
+            gs.flingSystem.reset();
+            gs.previousAnimState = AnimState::Normal;
+        }
 
         for (Character& remote : gs.remotePlayers) remote.updateRemoteVisual(dt);
 
