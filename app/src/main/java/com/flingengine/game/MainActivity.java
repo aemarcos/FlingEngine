@@ -12,6 +12,7 @@ import android.Manifest;
 import android.os.Build;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.Uri;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -71,6 +72,7 @@ public class MainActivity extends Activity {
     private int selectedGameIndex = -1;
     private long nextReconnectAtMs = 0L;
     private boolean hasRememberedSession = false;
+    private String pendingDeepLinkGameId = null;
     private volatile String apiToken = null;
     private volatile String apiBase = null;
     private volatile boolean apiReady = false;
@@ -89,6 +91,7 @@ public class MainActivity extends Activity {
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         serverHost = prefs.getString("host", "127.0.0.1");
         serverPort = prefs.getInt("port", DEFAULT_PORT);
+        acceptGameDeepLink(getIntent());
         hasRememberedSession = SessionStore.hasStoredSession(this);
         SessionStore.Credentials remembered = SessionStore.load(this);
         if (remembered != null) {
@@ -117,12 +120,12 @@ public class MainActivity extends Activity {
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(4), dp(4), dp(4), dp(12));
-        ImageView logo = image(R.drawable.ic_launcher, 52, 52, "FlingEngine");
+        ImageView logo = image(R.drawable.robad_logo, 52, 52, "Robad");
         header.addView(logo);
         LinearLayout titleColumn = new LinearLayout(this);
         titleColumn.setOrientation(LinearLayout.VERTICAL);
         titleColumn.setPadding(dp(12), 0, 0, 0);
-        TextView title = label("ROBAd", 26, Color.WHITE, true);
+        TextView title = label("Robad", 26, Color.WHITE, true);
         TextView subtitle = label("Inicio · juega, crea y conecta", 12, Color.rgb(185, 185, 197), false);
         titleColumn.addView(title);
         titleColumn.addView(subtitle);
@@ -178,8 +181,16 @@ public class MainActivity extends Activity {
         profileRow.addView(profileLabels, new LinearLayout.LayoutParams(0, -2, 1));
         accountCard.addView(profileRow);
         userField = editField("Nombre de usuario", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            userField.setAutofillHints(View.AUTOFILL_HINT_USERNAME);
+            userField.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_YES);
+        }
         accountCard.addView(userField, new LinearLayout.LayoutParams(-1, dp(50)));
         passField = editField("Contraseña", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            passField.setAutofillHints(View.AUTOFILL_HINT_NEW_PASSWORD, View.AUTOFILL_HINT_PASSWORD);
+            passField.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_YES);
+        }
         LinearLayout.LayoutParams passParams = new LinearLayout.LayoutParams(-1, dp(50));
         passParams.topMargin = dp(8);
         accountCard.addView(passField, passParams);
@@ -615,7 +626,70 @@ public class MainActivity extends Activity {
                 if (fields.length >= 2) games.add(fields);
             }
             renderGames();
+            tryAutoLaunchPendingGame();
         }
+    }
+
+    private void acceptGameDeepLink(Intent intent) {
+        if (intent == null || !Intent.ACTION_VIEW.equals(intent.getAction())) return;
+        Uri uri = intent.getData();
+        if (uri == null || !"robad".equalsIgnoreCase(uri.getScheme())
+                || !"game".equalsIgnoreCase(uri.getHost())) return;
+        String gameId = uri.getLastPathSegment();
+        if (gameId == null || !gameId.matches("[A-Za-z0-9._-]{1,100}")) {
+            setStatus("El enlace de juego de Robad no es válido.", true);
+            return;
+        }
+        String oldHost = serverHost;
+        int oldPort = serverPort;
+        String linkedHost = uri.getQueryParameter("host");
+        if (linkedHost != null && linkedHost.matches("[A-Za-z0-9.:-]{1,253}")
+                && !linkedHost.contains("..")) serverHost = linkedHost;
+        String linkedPort = uri.getQueryParameter("port");
+        if (linkedPort != null) {
+            try {
+                int candidatePort = Integer.parseInt(linkedPort);
+                if (candidatePort >= 1 && candidatePort <= 65535) serverPort = candidatePort;
+            } catch (NumberFormatException ignored) { }
+        }
+        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                .putString("host", serverHost).putInt("port", serverPort).apply();
+        if (hostField != null) hostField.setText(serverHost);
+        if (portField != null) portField.setText(String.valueOf(serverPort));
+        pendingDeepLinkGameId = gameId;
+        if (connected && (oldHost == null || !oldHost.equals(serverHost) || oldPort != serverPort)) {
+            connectToServer(false);
+        } else if (connected && socketAuthenticated) {
+            tryAutoLaunchPendingGame();
+        } else if (connected) {
+            startRememberedLoginIfNeeded();
+        } else if (!connecting && hostField != null) {
+            connectToServer(false);
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        acceptGameDeepLink(intent);
+    }
+
+    private void tryAutoLaunchPendingGame() {
+        if (pendingDeepLinkGameId == null || !connected || !socketAuthenticated
+                || loggedInUser == null || activePassword == null) return;
+        for (int i = 0; i < games.size(); i++) {
+            if (pendingDeepLinkGameId.equals(games.get(i)[0])) {
+                selectedGameIndex = i;
+                pendingDeepLinkGameId = null;
+                updateAuthControls();
+                setStatus("Abriendo " + games.get(i)[1] + " desde Robad...", false);
+                launchSelectedGame();
+                return;
+            }
+        }
+        setStatus("No se encontró el juego solicitado en el servidor: " + pendingDeepLinkGameId, true);
+        pendingDeepLinkGameId = null;
     }
 
     private void renderGames() {
