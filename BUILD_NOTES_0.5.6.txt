@@ -1,0 +1,26 @@
+Robad / FlingEngine 0.5.6
+============================
+
+Native avatar movement
+- Improved stride cadence from actual horizontal travel speed.
+- Increased the visible classic R6 limb swing and counter-swinging arm motion.
+- Remote-player walk cycle uses a smoother movement blend.
+
+Collision and falling
+- Removed the infinite Y=0 floor from player and Fling rigid-body movement.
+- Support is detected from real collidable block tops under the avatar capsule.
+- Jumping requires a real support surface.
+- Swept capsule collision handles solid surfaces along the movement path.
+- Falling below the void recovery height returns the player to the current game's spawn.
+
+Robad Studio -> native app
+- Robad mirrors its built-in and creator-published game catalog to server/published-games.txt.
+- Each saved game world is mirrored to server/native-worlds/<GameID>.world, including chunked Studio worlds.
+- The native TCP game server loads the catalog dynamically and sends the selected world after the socket authenticates.
+- The Android native game renderer loads the received blocks, collision flags, colors and spawn point.
+
+Validation
+- Native game sync serializer unit test.
+- C++ character gait, platform support, edge departure and void-fall regression test.
+- Native TCP server compile check.
+- Android NDK build for arm64-v8a and x86_64.
