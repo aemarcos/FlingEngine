@@ -104,6 +104,12 @@ int main() {
             if (firstBounceSpeed == 0.f) firstBounceSpeed = bouncingBody.velocity.y;
             else if (secondBounceSpeed == 0.f) secondBounceSpeed = bouncingBody.velocity.y;
         }
+        if (i % 12 == 0) {
+            std::cout << "bounceTrace frame=" << i
+                      << " y=" << bouncingBody.position.y
+                      << " vy=" << bouncingBody.velocity.y
+                      << " speed=" << bouncingBody.speed() << "\\n";
+        }
         previousVy = bouncingBody.velocity.y;
 
         float floorTop = 0.f;
@@ -117,6 +123,10 @@ int main() {
             break;
         }
     }
+    std::cout << "bounceSummary first=" << firstBounceSpeed
+              << " second=" << secondBounceSpeed
+              << " finalY=" << bouncingBody.position.y
+              << " finalVy=" << bouncingBody.velocity.y << "\\n";
     assert(firstBounceSpeed > 0.f);
     assert(secondBounceSpeed > 0.f);
     assert(secondBounceSpeed < firstBounceSpeed);
