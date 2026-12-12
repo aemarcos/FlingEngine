@@ -853,3 +853,12 @@ body.shorts-viewer-open { overflow: hidden; }
   .device-session-heading span { align-self: flex-start; }
   .robad-ai-actions { flex-direction: column; }
 }
+
+
+/* Robad 1.9.111: central admin service controls */
+.system-service-hidden { display: none !important; }
+.system-services-modal { width: min(560px, 94vw); max-height: 88vh; overflow: auto; padding: 20px; }
+.system-service-toggle { display: flex; align-items: flex-start; gap: 12px; padding: 13px 12px; margin: 10px 0; border: 1px solid rgba(150,160,180,.28); border-radius: 12px; background: rgba(255,255,255,.035); cursor: pointer; }
+.system-service-toggle input { flex: 0 0 auto; width: 20px; height: 20px; margin-top: 2px; accent-color: #397fce; }
+.system-service-toggle span { display: flex; flex-direction: column; gap: 4px; }
+.system-service-toggle small { color: #aeb8c8; line-height: 1.45; }
