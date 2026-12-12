@@ -33,11 +33,14 @@ public:
     }
 
     bool tryJump(const PhysicsWorld& world) {
-        const float floorCenter = world.groundY + body.height * 0.5f;
-        if (anim.isControlLocked() || body.position.y > floorCenter + 0.07f || body.velocity.y > 0.1f) {
+        float supportTop = 0.f;
+        const float feetY = body.position.y - body.height * 0.5f;
+        if (anim.isControlLocked() || body.velocity.y > 0.1f ||
+            !world.findSupportHeight(body.position.x, body.position.z, body.radius, supportTop) ||
+            std::fabs(feetY - supportTop) > 0.10f) {
             return false;
         }
-        body.position.y = floorCenter;
+        body.position.y = supportTop + body.height * 0.5f;
         body.velocity.y = jumpSpeed;
         return true;
     }
@@ -61,10 +64,15 @@ public:
         dt = std::max(0.f, std::min(dt, 0.05f));
         const bool flingingAtStart = anim.isPhysicsDriven();
         const Vec3 previousPosition = body.position;
+        const float previousFeetY = previousPosition.y - body.height * 0.5f;
 
         if (!flingingAtStart) {
-            const float floorCenter = world.groundY + body.height * 0.5f;
-            const bool grounded = body.position.y <= floorCenter + 0.045f && body.velocity.y <= 0.15f;
+            float supportBefore = 0.f;
+            const bool hasSupportBefore = world.findSupportHeight(
+                body.position.x, body.position.z, body.radius, supportBefore);
+            const bool grounded = hasSupportBefore &&
+                std::fabs(previousFeetY - supportBefore) <= 0.085f &&
+                body.velocity.y <= 0.15f;
 
             if (anim.state() == AnimState::Normal) {
                 const float targetX = moveInput_.x * walkSpeed;
@@ -81,10 +89,16 @@ public:
                     while (yawDelta < -3.14159265f) yawDelta += 6.28318531f;
                     facingYaw += yawDelta * (1.f - std::exp(-13.f * dt));
                 }
+
                 const float horizontalSpeed = std::sqrt(body.velocity.x * body.velocity.x + body.velocity.z * body.velocity.z);
-                gaitBlend_ = approach(gaitBlend_, std::min(1.f, horizontalSpeed / walkSpeed), 9.f * dt);
-                if (gaitBlend_ > 0.02f) gaitPhase_ += dt * (5.5f + horizontalSpeed * 1.6f);
-                else idleTime_ += dt;
+                gaitBlend_ = approach(gaitBlend_, std::min(1.f, horizontalSpeed / walkSpeed), 11.f * dt);
+                if (horizontalSpeed > 0.12f) {
+                    // Phase follows travelled distance, so the stride cadence stays
+                    // connected to movement speed instead of running in place.
+                    gaitPhase_ += dt * horizontalSpeed * 2.85f;
+                } else {
+                    idleTime_ += dt;
+                }
             } else {
                 // During get-up, damp horizontal sliding and gradually restore upright pose.
                 const float damping = std::exp(-5.5f * dt);
@@ -97,25 +111,35 @@ public:
 
             body.velocity.y -= world.gravity * dt;
             body.position += body.velocity * dt;
-            if (body.position.y < floorCenter) {
-                body.position.y = floorCenter;
-                if (body.velocity.y < 0.f) body.velocity.y = 0.f;
+
+            // Land only when a real collidable block lies beneath the capsule.
+            // If the avatar walks beyond the platform edge, there is no support
+            // candidate and gravity continues to pull it down into the void.
+            float supportAfter = 0.f;
+            const float nextFeetY = body.position.y - body.height * 0.5f;
+            if (body.velocity.y <= 0.f &&
+                world.findSupportHeight(body.position.x, body.position.z, body.radius, supportAfter) &&
+                previousFeetY >= supportAfter - 0.10f &&
+                nextFeetY <= supportAfter + 0.025f) {
+                body.position.y = supportAfter + body.height * 0.5f;
+                body.velocity.y = 0.f;
             }
         }
 
         // FlingSystem owns the rigid-body path and the three-second stiff state.
         flingSystem.update(body, anim, world, dt, previousPosition);
 
-        // Resolve ordinary solid blocks while the avatar is under player control.
-        // A high-speed hit against a crazy block has already switched to Flinging.
+        // Resolve ordinary solid blocks along the full movement path to prevent
+        // tunnelling through thin platforms and walls.
         if (!anim.isPhysicsDriven() && anim.state() == AnimState::Normal) {
-            CollisionHit hit = world.testCharacterCollision(body.position, body.radius, body.height);
+            CollisionHit hit = world.testCharacterSweep(previousPosition, body.position, body.radius, body.height);
             if (hit.hit && hit.block) {
-                body.position += hit.contactNormal * hit.penetration;
+                body.position = hit.centerPosition + hit.contactNormal * (hit.penetration + 0.003f);
                 const float intoSurface = Vec3::dot(body.velocity, hit.contactNormal);
                 if (intoSurface < 0.f) {
                     body.velocity -= hit.contactNormal * intoSurface;
                 }
+                if (hit.contactNormal.y > 0.55f && body.velocity.y < 0.f) body.velocity.y = 0.f;
             }
         }
 
@@ -127,8 +151,8 @@ public:
     Mat4 worldMatrix() const {
         Vec3 visualPosition = body.position;
         if (anim.state() == AnimState::Normal) {
-            const float walkBounce = std::fabs(std::sin(gaitPhase_ * 2.05f)) * 0.028f * gaitBlend_;
-            const float unevenStep = std::sin(gaitPhase_ * 3.15f + 0.35f) * 0.006f * gaitBlend_;
+            const float walkBounce = std::fabs(std::sin(gaitPhase_ * 2.0f)) * 0.042f * gaitBlend_;
+            const float unevenStep = std::sin(gaitPhase_ * 3.0f + 0.35f) * 0.010f * gaitBlend_;
             visualPosition.y += walkBounce + unevenStep + idleBob() * (1.f - gaitBlend_);
         }
         Mat4 base = Mat4::multiply(Mat4::translation(visualPosition),
@@ -152,17 +176,17 @@ public:
     float walkSwing() const {
         // The old R6 cadence is slightly uneven rather than a modern smooth
         // mocap loop, but it remains anchored to the shared avatar root.
-        return (std::sin(gaitPhase_) * 0.78f +
-                std::sin(gaitPhase_ * 2.1f + 0.45f) * 0.075f) * gaitBlend_;
+        return (std::sin(gaitPhase_) * 0.92f +
+                std::sin(gaitPhase_ * 2.05f + 0.45f) * 0.095f) * gaitBlend_;
     }
 
     float classicLimbWobble() const {
-        return (std::sin(gaitPhase_ * 1.7f + 0.9f) * 0.12f * gaitBlend_) +
+        return (std::sin(gaitPhase_ * 1.7f + 0.9f) * 0.15f * gaitBlend_) +
                (std::sin(idleTime_ * 2.4f) * 0.025f * (1.f - gaitBlend_));
     }
 
     float headBob() const {
-        return std::sin(gaitPhase_ * 2.0f + 0.25f) * 0.012f * gaitBlend_ +
+        return std::sin(gaitPhase_ * 2.0f + 0.25f) * 0.020f * gaitBlend_ +
                std::sin(idleTime_ * 1.8f) * 0.008f * (1.f - gaitBlend_);
     }
 
@@ -210,9 +234,9 @@ public:
         while (yawDelta > 3.14159265f) yawDelta -= 6.28318531f;
         while (yawDelta < -3.14159265f) yawDelta += 6.28318531f;
         facingYaw += yawDelta * blend;
-        const bool moving = distance > 0.04f;
-        gaitBlend_ = approach(gaitBlend_, moving ? 0.55f : 0.f, 5.f * dt);
-        if (moving) gaitPhase_ += dt * 8.f;
+        const bool moving = distance > 0.025f;
+        gaitBlend_ = approach(gaitBlend_, moving ? 0.72f : 0.f, 7.f * dt);
+        if (moving) gaitPhase_ += dt * 9.5f;
         if (anim.isPhysicsDriven()) {
             body.orientation.integrate(body.angularVelocity, dt);
             body.angularVelocity *= std::exp(-1.8f * dt);
