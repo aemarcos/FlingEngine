@@ -47,7 +47,8 @@ public:
             if (graceTimer_ > 0.f) graceTimer_ -= dt;
             const Vec3 physicsStart = body.position;
             body.integrate(dt, world.gravity);
-            body.resolveGroundCollision(world.groundY);
+            // No global floor plane here. Fling bodies collide only with actual
+            // collidable world blocks, so launching beyond the map remains a fall.
 
             if (body.speed() > maxLinearSpeed) {
                 body.velocity = body.velocity.normalized() * maxLinearSpeed;
