@@ -4,6 +4,7 @@
 #include <cmath>
 #include <vector>
 #include <string>
+#include <limits>
 
 namespace fling {
 
@@ -32,7 +33,27 @@ public:
     float groundY = 0.f;
 
     void addBlock(const Block& b) { blocks_.push_back(b); }
+    void clearBlocks() { blocks_.clear(); }
     const std::vector<Block>& blocks() const { return blocks_; }
+
+    // A character is supported only by an actual collidable block beneath its
+    // feet. There is deliberately no infinite world floor: stepping off every
+    // platform must produce a real fall into the void.
+    bool findSupportHeight(float x, float z, float radius, float& outTopY) const {
+        float bestTop = -std::numeric_limits<float>::infinity();
+        const float safeRadius = std::max(0.f, radius);
+        for (const auto& block : blocks_) {
+            if (!block.collidable) continue;
+            const float dx = std::max(0.f, std::fabs(x - block.center.x) - block.halfExtents.x);
+            const float dz = std::max(0.f, std::fabs(z - block.center.z) - block.halfExtents.z);
+            if ((dx * dx + dz * dz) > safeRadius * safeRadius) continue;
+            const float top = block.center.y + block.halfExtents.y;
+            if (top > bestTop) bestTop = top;
+        }
+        if (!std::isfinite(bestTop)) return false;
+        outTopY = bestTop;
+        return true;
+    }
 
     // Vertical capsule against an axis-aligned block. The segment is the
     // character's center line; the radius expands it into a capsule.
