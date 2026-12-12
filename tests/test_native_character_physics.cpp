@@ -104,16 +104,6 @@ int main() {
             if (firstBounceSpeed == 0.f) firstBounceSpeed = bouncingBody.velocity.y;
             else if (secondBounceSpeed == 0.f) secondBounceSpeed = bouncingBody.velocity.y;
         }
-        if (i % 6 == 0 || bouncingBody.position.y < 1.2f) {
-            const CollisionHit probe = bounceWorld.testCharacterCollision(
-                bouncingBody.position, bouncingBody.radius, bouncingBody.height);
-            std::cerr << "bounceTrace frame=" << i
-                      << " y=" << bouncingBody.position.y
-                      << " vy=" << bouncingBody.velocity.y
-                      << " hit=" << probe.hit
-                      << " normalY=" << probe.contactNormal.y
-                      << " state=" << static_cast<int>(bounceAnim.state()) << std::endl;
-        }
         previousVy = bouncingBody.velocity.y;
 
         float floorTop = 0.f;
@@ -127,10 +117,6 @@ int main() {
             break;
         }
     }
-    std::cerr << "bounceSummary first=" << firstBounceSpeed
-              << " second=" << secondBounceSpeed
-              << " finalY=" << bouncingBody.position.y
-              << " finalVy=" << bouncingBody.velocity.y << std::endl;
     assert(firstBounceSpeed > 0.f);
     assert(secondBounceSpeed > 0.f);
     assert(secondBounceSpeed < firstBounceSpeed);

@@ -132,7 +132,7 @@ public:
                 const float feet = body.position.y - body.height * 0.5f;
                 if (feet <= supportTop + 0.055f &&
                     feet >= supportTop - 0.22f &&
-                    body.velocity.y <= 0.65f) {
+                    body.velocity.y <= 0.65f && body.velocity.y >= -1.5f) {
                     body.position.y = supportTop + body.height * 0.5f;
                     if (body.velocity.y < 0.f) body.velocity.y = 0.f;
                     const float slideDamping = std::exp(-3.8f * dt);
