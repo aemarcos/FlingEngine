@@ -49,6 +49,7 @@ const { normalizePaidObject, settleCreatorPurchase, MAX_CREATOR_OBJECT_PRICE, MI
 const { normalizeAllowedOrigins, isOriginAllowed, sessionTokenDigest, validSessionRecord, createFixedWindowLimiter, clientIpKey } = require('./scripts/security-hardening');
 const { createSessionRecord, publicSession } = require('./scripts/device-sessions');
 const { buildLocalResponse, buildProviderResponse } = require('./scripts/robad-ai');
+const { DEFAULT_SYSTEM_SERVICES, normalizeSystemServices, updateSystemServices } = require('./scripts/system-services');
 
 const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
@@ -60,6 +61,7 @@ const ECONOMY_TRANSACTIONS_FILE = path.join(DATA_DIR, 'economy-transactions.json
 const GROUPS_FILE = path.join(DATA_DIR, 'groups.json');
 const SOCIAL_MESSAGES_FILE = path.join(DATA_DIR, 'social-messages.json');
 const SUPPORT_TICKETS_FILE = path.join(DATA_DIR, 'support-tickets.json');
+const SYSTEM_SERVICES_FILE = path.join(DATA_DIR, 'system-services.json');
 const GROUP_THUMB_DIR = path.join(DATA_DIR, 'group-thumbnails');
 const FACES_FILE = path.join(DATA_DIR, 'faces.json');
 const FACE_DIR = path.join(DATA_DIR, 'faces');
@@ -109,6 +111,9 @@ function writeJson(file, value) {
   fs.renameSync(temp, file);
   try { fs.chmodSync(file, 0o600); } catch {}
 }
+
+let systemServices = normalizeSystemServices(readJson(SYSTEM_SERVICES_FILE, DEFAULT_SYSTEM_SERVICES));
+if (!fs.existsSync(SYSTEM_SERVICES_FILE)) writeJson(SYSTEM_SERVICES_FILE, systemServices);
 
 let accounts = readJson(ACCOUNTS_FILE, {});
 let publishedGames = readJson(GAMES_FILE, []);
@@ -2900,6 +2905,21 @@ app.use((req, res, next) => {
 });
 // Studio chunks are saved by sector. Keep ordinary JSON requests bounded to reduce memory exhaustion risk.
 app.use(express.json({ limit: '16mb', strict: true, type: 'application/json' }));
+app.use((req, res, next) => {
+  if (!systemServices.maintenance || req.method !== 'GET'
+      || req.path.startsWith('/api/') || req.path.startsWith('/socket.io/')
+      || req.path.startsWith('/assets/') || req.path.startsWith('/icons/')
+      || req.path.startsWith('/audio/') || req.path.startsWith('/gifs/')
+      || req.path === '/offline.html' || req.path === '/maintenance.html'
+      || officialAdminFromRequest(req)) return next();
+  const acceptsHtml = String(req.get('accept') || '').includes('text/html');
+  const pageRequest = req.path === '/' || req.path === '/index.html'
+      || req.path.startsWith('/game/') || req.path.startsWith('/games/')
+      || req.path === '/studio' || req.path.startsWith('/studio/');
+  if (!acceptsHtml && !pageRequest) return next();
+  res.set('Cache-Control', 'no-store');
+  return res.status(503).sendFile(path.join(ROOT, 'public', 'maintenance.html'));
+});
 app.use(express.static(path.join(ROOT, 'public'), { dotfiles: 'deny', etag: true, maxAge: '1h' }));
 
 // MeshPart uploads are stored separately from world JSON; Parts keep only a UUID.
@@ -2943,6 +2963,26 @@ app.get('/healthz', (_req, res) => {
 app.get('/api/status', (_req, res) => {
   const memory = process.memoryUsage();
   res.json({ name: 'Robad', version: '1.9.110', bootId: BOOT_ID, port: PORT, supervised: SERVER_SUPERVISED, activeShortUploads: activeShortUploadRequests, online: [...rooms.values()].reduce((sum, room) => sum + room.size, 0), moderation: { automated: true, videosExcluded: true }, memory: { rssMb: Math.round(memory.rss / 1048576), heapUsedMb: Math.round(memory.heapUsed / 1048576) }, shuttingDown: serverDraining });
+});
+
+app.get('/api/system-services', (_req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json(systemServices);
+});
+
+app.get('/api/admin/system-services', (req, res) => {
+  if (!officialAdminFromRequest(req)) return res.status(403).json({ error: 'Solo la cuenta oficial verificada AEmarcos puede administrar los servicios.' });
+  res.set('Cache-Control', 'no-store');
+  res.json(systemServices);
+});
+
+app.put('/api/admin/system-services', (req, res) => {
+  if (!officialAdminFromRequest(req)) return res.status(403).json({ error: 'Solo la cuenta oficial verificada AEmarcos puede cambiar los servicios.' });
+  const patch = req.body?.services && typeof req.body.services === 'object' ? req.body.services : req.body;
+  systemServices = updateSystemServices(systemServices, patch);
+  writeJson(SYSTEM_SERVICES_FILE, systemServices);
+  res.set('Cache-Control', 'no-store');
+  res.json({ ok: true, services: systemServices });
 });
 
 let restartInProgress = false;
@@ -4058,6 +4098,7 @@ app.get('/api/shorts/:id/video', (req, res) => {
 });
 
 app.get('/api/faces', (req, res) => {
+  if (!systemServices.avatar) return res.status(503).json({ error: 'El servicio de avatares está temporalmente desactivado. Vuelve pronto.' });
   const session = accountFromRequest(req);
   const record = session ? normalizeAccount(accountRecord(session)) : null;
   const currentFace = effectiveFaceForAccount(record);
@@ -4310,7 +4351,10 @@ app.get('/api/failover/:gameId', async (req, res) => {
   res.json({ gameId, servers: available, note: 'Los servidores alternos deben tener sincronizados el mismo GameID, las cuentas y los sectores del mundo.' });
 });
 
-app.get('/api/games', (_req, res) => res.json({ games: allGames() }));
+app.get('/api/games', (_req, res) => {
+  if (!systemServices.games) return res.status(503).json({ error: 'El servicio de juegos está temporalmente desactivado. Vuelve pronto.' });
+  res.json({ games: allGames() });
+});
 
 const mobileGameLaunchLimiter = createFixedWindowLimiter({ limit: 20, windowMs: 60_000, maxKeys: 20_000 });
 app.post('/api/mobile/game-ticket', (req, res) => {
@@ -4752,6 +4796,7 @@ app.delete('/api/games/:id', (req, res) => {
 });
 
 app.get('/api/games/:id', (req, res) => {
+  if (!systemServices.games) return res.status(503).json({ error: 'El servicio de juegos está temporalmente desactivado. Vuelve pronto.' });
   const game = getGame(req.params.id);
   if (!game) return res.status(404).json({ error: 'Experiencia no encontrada.' });
   const world = getWorld(game);
