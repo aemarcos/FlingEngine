@@ -22,6 +22,10 @@
 #include <vector>
 #include <atomic>
 #include <cerrno>
+#include <cctype>
+#include <fstream>
+#include <iterator>
+#include <sstream>
 
 using namespace fling;
 using namespace fling::server;
@@ -81,6 +85,30 @@ void broadcastAll(const proto::Message& msg) {
     }
 }
 
+bool validGameId(const std::string& id) {
+    if (id.empty() || id.size() > 100) return false;
+    for (unsigned char c : id) {
+        if (!std::isalnum(c) && c != '.' && c != '_' && c != '-') return false;
+    }
+    return true;
+}
+
+std::string loadNativeGameWorld(const std::string& gameId) {
+    if (!validGameId(gameId)) return {};
+    const auto games = publishedGames();
+    const bool known = std::any_of(games.begin(), games.end(), [&](const GameEntry& game) {
+        return game.id == gameId;
+    });
+    if (!known) return {};
+    std::ifstream input("native-worlds/" + gameId + ".world", std::ios::binary);
+    if (!input) return {};
+    std::ostringstream contents;
+    contents << input.rdbuf();
+    std::string data = contents.str();
+    constexpr size_t maxPayloadBytes = 8u * 1024u * 1024u;
+    if (data.size() > maxPayloadBytes) return {};
+    return data;
+}
 
 std::string directoryOf(const std::string& path) {
     const size_t slash = path.find_last_of('/');
@@ -174,7 +202,24 @@ void handleClient(int fd) {
                 break;
             }
             case proto::MsgType::GameListRequest: {
+                std::string playerName;
+                {
+                    std::lock_guard<std::mutex> lock(g_clientsMutex);
+                    playerName = g_clients[fd].playerName;
+                }
+                if (playerName.empty()) break;
                 sendMessage(fd, {proto::MsgType::GameListResponse, encodeGameList(publishedGames())});
+                break;
+            }
+            case proto::MsgType::GameWorldRequest: {
+                std::string playerName;
+                {
+                    std::lock_guard<std::mutex> lock(g_clientsMutex);
+                    playerName = g_clients[fd].playerName;
+                }
+                if (playerName.empty()) break;
+                const std::string world = loadNativeGameWorld(payload);
+                sendMessage(fd, {proto::MsgType::GameWorldResponse, world});
                 break;
             }
             case proto::MsgType::PositionUpdate: {
