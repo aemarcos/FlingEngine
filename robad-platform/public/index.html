@@ -11,28 +11,29 @@
   <link rel="manifest" href="/manifest.webmanifest">
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/robad-192.png">
   <link rel="apple-touch-icon" href="/icons/robad-192.png">
-  <title>Robad 2014</title>
+  <title>Robad</title>
   <link rel="stylesheet" href="/style.css">
   <script type="importmap">
     {"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.164.1/build/three.module.js"}}
   </script>
   <script src="/socket.io/socket.io.js"></script>
   <script src="/pwa.js" defer></script>
-  <script type="module" src="/client-v1.9.110.js?v=1.9.110-multipart-body-pressure-whole-avatar"></script>
+  <script type="module" src="/client-v1.9.110.js?v=1.9.111-native-deeplink-offline-admin"></script>
 </head>
 <body>
   <div id="game-root">
     <canvas id="worldCanvas" aria-label="Mundo 3D de Robad"></canvas>
 
     <header class="topbar">
-      <div class="brand"><button class="brand-mark" id="gameMenuButton" type="button" title="Menú Robad"><img src="/icons/robad-192.png" alt=""></button><span>Robad</span><small>2014</small></div>
+      <div class="brand"><button class="brand-mark" id="gameMenuButton" type="button" title="Menú Robad"><img src="/icons/robad-192.png" alt=""></button><span>Robad</span></div>
       <div class="top-center"><span class="online-dot"></span><span id="roomTitle">Robad Baseplate</span><span class="top-divider">|</span><span id="onlineCount">1 en línea</span></div>
       <div class="account-area">
         <button class="small-button" id="installAppButton" type="button" hidden>Instalar</button>
         <button class="top-icon-button social-chat-trigger" id="chatComposeButton" type="button" title="Mensajes con amigos" aria-label="Abrir mensajes"><img src="/icons/chat-social.png" alt=""></button>
-        <canvas id="profileMiniCanvas" class="profile-mini-avatar" width="52" height="52" aria-label="Avatar 3D"></canvas>
-        <span id="userLabel">Invitado</span>
+        <canvas id="profileMiniCanvas" data-system-service="avatar profile" class="profile-mini-avatar" width="52" height="52" aria-label="Avatar 3D"></canvas>
+        <span id="userLabel" data-system-service="profile">Invitado</span>
         <span id="coinBalance" class="coin-balance" hidden>0 ACoins</span>
+        <button class="small-button" id="systemServicesAdminButton" type="button" hidden>Servicios</button>
         <button class="small-button admin-moderation" id="moderationAdminButton" hidden>IA Moderación</button>
         <button class="small-button admin-restart" id="restartServerButton" hidden>↻ Reiniciar servidor</button>
         <button class="small-button quick-add-friends" id="quickAddFriendButton" type="button" hidden>＋ AGREGAR AMIGOS</button>
@@ -41,8 +42,8 @@
     </header>
 
     <nav class="left-rail" aria-label="Menú principal">
-      <button class="rail-button active" data-view="games"><span class="rail-icon">▦</span><span>Juegos</span></button>
-      <button class="rail-button" data-view="avatar"><span class="rail-icon">☺</span><span>Avatar</span></button>
+      <button class="rail-button active" data-system-service="games" data-view="games"><span class="rail-icon">▦</span><span>Juegos</span></button>
+      <button class="rail-button" data-system-service="avatar" data-view="avatar"><span class="rail-icon">☺</span><span>Avatar</span></button>
       <button class="rail-button" data-view="create"><span class="rail-icon">▧</span><span>Studio</span></button>
       <button class="rail-button" data-view="catalog"><span class="rail-icon">▤</span><span>Catálogo</span></button>
       <button class="rail-button" data-view="friends"><span class="rail-icon">♧</span><span>Amigos</span></button>
@@ -58,7 +59,7 @@
         <div><div class="eyebrow">ROBAD WORLD</div><h1 id="panelTitle">Juegos</h1></div>
         <button class="panel-close" id="panelClose" aria-label="Cerrar panel">×</button>
       </div>
-      <section id="gamesView" class="panel-view">
+      <section id="gamesView" data-system-service="games" class="panel-view">
         <p class="panel-copy">Experiencias clásicas creadas para explorar y construir.</p>
         <div id="gameList" class="game-list"><div class="loading-card">Cargando mundos...</div></div>
         <div class="game-id-join"><label for="joinGameIdInput">Entrar con GamesID</label><div><input id="joinGameIdInput" maxlength="100" placeholder="game-..." autocomplete="off"><button class="classic-action" id="joinGameIdButton" type="button">ENTRAR</button></div></div>
@@ -77,7 +78,7 @@
         <h3 class="friends-heading">CLASIFICACIÓN DE JUGADORES</h3>
         <div id="progressLeaderboard" class="progress-leaderboard"><div class="loading-card">Cargando clasificación...</div></div>
       </section>
-      <section id="avatarView" class="panel-view hidden">
+      <section id="avatarView" data-system-service="avatar" class="panel-view hidden">
         <p class="panel-copy">Tu avatar 3D de Robad. Arrastra la vista para girarlo y revisar su aspecto.</p>
         <div class="avatar-preview"><canvas id="avatarPreviewCanvas" width="420" height="260" aria-label="Vista 3D del avatar"></canvas><span class="avatar-preview-hint">ARRASTRA PARA GIRAR</span></div>
         <div class="avatar-equipped" id="avatarEquippedPreview">Sin objeto equipado</div>
@@ -502,6 +503,19 @@ end</textarea>
     <div id="flashLiteOverlay" class="flashlite-overlay" aria-hidden="true"></div>
     <div class="network-badge" id="networkBadge"><span class="online-dot"></span> Conectando...</div>
 
+
+    <div id="systemServicesAdminOverlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="systemServicesAdminTitle">
+      <section class="social-modal system-services-modal">
+        <div class="overlay-heading"><b id="systemServicesAdminTitle">ADMINISTRACIÓN DE SERVICIOS</b><button type="button" id="closeSystemServicesAdminButton" aria-label="Cerrar administración">×</button></div>
+        <p class="small-note">Solo la cuenta oficial verificada AEmarcos puede cambiar estos controles. Los cambios se guardan en el servidor.</p>
+        <label class="system-service-toggle"><input type="checkbox" id="serviceMaintenanceToggle"><span><b>Mantenimiento de Robad</b><small>Muestra “Estamos haciendo algo. Vuelve pronto” a los visitantes. AEmarcos conserva acceso para administrar.</small></span></label>
+        <label class="system-service-toggle"><input type="checkbox" id="serviceGamesToggle"><span><b>Servicio de juegos</b><small>Oculta la lista de juegos y bloquea la consulta/entrada a experiencias.</small></span></label>
+        <label class="system-service-toggle"><input type="checkbox" id="serviceAvatarToggle"><span><b>Servicio de avatares</b><small>Oculta el área de avatar y desactiva el catálogo de caras.</small></span></label>
+        <label class="system-service-toggle"><input type="checkbox" id="serviceProfileToggle"><span><b>Servicio de perfil</b><small>Oculta el avatar mini y la etiqueta del perfil en la cabecera.</small></span></label>
+        <button type="button" id="saveSystemServicesButton" class="classic-action wide">GUARDAR SERVICIOS</button>
+        <p id="systemServicesAdminStatus" class="form-message" role="status" aria-live="polite"></p>
+      </section>
+    </div>
     <div id="moderationAdminOverlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="moderationAdminTitle">
       <section class="moderation-admin-modal">
         <div class="overlay-heading"><b id="moderationAdminTitle">IA DE MODERACIÓN</b><button type="button" id="closeModerationAdminButton" aria-label="Cerrar moderación">×</button></div>
@@ -529,11 +543,11 @@ end</textarea>
         <div class="modal-brand"><span class="brand-mark"><img src="/icons/robad-192.png" alt=""></span><div><b>Robad</b><small>Cuenta clásica</small></div></div>
         <h2 id="authTitle">Entrar a Robad</h2>
         <p id="authDescription">Guarda tus experiencias y juega con otras personas.</p>
-        <form id="authForm" class="classic-form">
+        <form id="authForm" class="classic-form" autocomplete="on">
           <label class="field-label" for="authUsername">Nombre de usuario</label>
-          <input id="authUsername" autocomplete="username" maxlength="16" required placeholder="Usuario">
+          <input id="authUsername" name="username" autocomplete="username" maxlength="16" required placeholder="Usuario">
           <label class="field-label" for="authPassword">Contraseña</label>
-          <input id="authPassword" type="password" autocomplete="current-password" minlength="6" required placeholder="10 caracteres al crear cuenta">
+          <input id="authPassword" name="password" type="password" autocomplete="current-password" minlength="6" required placeholder="10 caracteres al crear cuenta">
           <div id="ownerKeyField" class="hidden">
             <label class="field-label" for="authOwnerKey">Clave de registro de la cuenta oficial</label>
             <input id="authOwnerKey" type="password" autocomplete="off" placeholder="Clave configurada en el servidor">
