@@ -50,7 +50,7 @@ const { normalizeAllowedOrigins, isOriginAllowed, sessionTokenDigest, validSessi
 const { createSessionRecord, publicSession } = require('./scripts/device-sessions');
 const { buildLocalResponse, buildProviderResponse } = require('./scripts/robad-ai');
 const { DEFAULT_SYSTEM_SERVICES, normalizeSystemServices, updateSystemServices } = require('./scripts/system-services');
-const { serializeNativeCatalog, serializeNativeWorld } = require('./scripts/native-game-sync');
+const { NATIVE_WORLD_MAX_BLOCKS, serializeNativeCatalog, serializeNativeWorld } = require('./scripts/native-game-sync');
 
 const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
@@ -418,8 +418,10 @@ function nativeBlocksForGame(game) {
     const keys = listChunkKeys(worldChunkRoot(game.id), game.id);
     const blocks = [];
     for (const key of keys) {
+      if (blocks.length >= NATIVE_WORLD_MAX_BLOCKS) break;
       const chunk = readChunk(worldChunkRoot(game.id), game.id, key);
-      for (const block of chunk) blocks.push(block);
+      const remaining = NATIVE_WORLD_MAX_BLOCKS - blocks.length;
+      blocks.push(...chunk.slice(0, remaining));
     }
     return blocks;
   }
