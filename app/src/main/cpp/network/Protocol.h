@@ -21,6 +21,8 @@ enum class MsgType : uint8_t {
     FlingEvent = 9,        // client -> server (and relayed): player triggered a Fling
     ChatMessage = 10,      // authenticated client -> server: UTF-8 message
     ChatBroadcast = 11,    // server -> all authenticated clients: "playerName|message"
+    GameWorldRequest = 12,  // authenticated client -> server: game id
+    GameWorldResponse = 13, // server -> client: serialized native world
     Error = 99,
 };
 
