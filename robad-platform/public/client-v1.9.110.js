@@ -10,7 +10,7 @@ import { AEmarcosCppRenderer } from './native-renderer/renderer.js';
 import { OldSpringRigSolver } from './native-physics/old-spring.js';
 
 // Unique client bundle version: the HTML never reuses an old /client.js cache entry.
-const AEMARCOS_CLIENT_BUILD = '1.9.110-r0b70x-multipart-whole-body-pressure';
+const AEMARCOS_CLIENT_BUILD = '1.9.111-robad-native-deeplink-offline-services';
 const oldSpringRigSolver = new OldSpringRigSolver();
 oldSpringRigSolver.readyPromise.catch((error) => console.error('[AEmarcos] No se pudo iniciar el solver Spring C++:', error));
 document.documentElement.dataset.aemarcosClientBuild = AEMARCOS_CLIENT_BUILD;
@@ -71,6 +71,7 @@ let currentGameTitle = 'Robad Baseplate';
 let localAvatar = null;
 let localRagdollHead = null;
 let localUser = null;
+let systemServices = { maintenance: false, games: true, avatar: true, profile: true };
 let authToken = localStorage.getItem('aemarcos_token') || '';
 let friendData = [];
 let activeDmUsername = '';
@@ -385,6 +386,82 @@ async function api(path, options = {}) {
     const error = new Error(data.error || `Error ${response.status}`); error.data = data; error.status = response.status; throw error;
   }
   return data;
+}
+
+function isOfficialRobadAdmin() {
+  return String(localUser?.username || '').toLowerCase() === 'aemarcos' && localUser?.verified === true;
+}
+
+function applySystemServices() {
+  document.querySelectorAll('[data-system-service]').forEach((element) => {
+    const keys = String(element.dataset.systemService || '').split(/\s+/).filter(Boolean);
+    const visible = keys.every((key) => systemServices[key] !== false);
+    element.classList.toggle('system-service-hidden', !visible);
+  });
+  const button = $('systemServicesAdminButton');
+  if (button) button.hidden = !isOfficialRobadAdmin();
+}
+
+async function refreshSystemServices() {
+  try {
+    const data = await api('/api/system-services');
+    systemServices = {
+      maintenance: data.maintenance === true,
+      games: data.games !== false,
+      avatar: data.avatar !== false,
+      profile: data.profile !== false
+    };
+  } catch (error) {
+    console.warn('[Robad] No se pudo consultar el estado de los servicios.', error);
+  }
+  applySystemServices();
+}
+
+function setAdminSystemServiceControls(services) {
+  $('serviceMaintenanceToggle').checked = services.maintenance === true;
+  $('serviceGamesToggle').checked = services.games !== false;
+  $('serviceAvatarToggle').checked = services.avatar !== false;
+  $('serviceProfileToggle').checked = services.profile !== false;
+}
+
+async function openSystemServicesAdmin() {
+  if (!isOfficialRobadAdmin()) return;
+  const status = $('systemServicesAdminStatus');
+  status.textContent = 'Cargando configuración...';
+  $('systemServicesAdminOverlay').classList.remove('hidden');
+  try {
+    setAdminSystemServiceControls(await api('/api/admin/system-services'));
+    status.textContent = 'Configuración cargada.';
+  } catch (error) {
+    status.textContent = error.message;
+  }
+}
+
+async function saveSystemServicesAdmin() {
+  if (!isOfficialRobadAdmin()) return;
+  const button = $('saveSystemServicesButton');
+  const status = $('systemServicesAdminStatus');
+  button.disabled = true;
+  status.textContent = 'Guardando en el servidor...';
+  const services = {
+    maintenance: $('serviceMaintenanceToggle').checked,
+    games: $('serviceGamesToggle').checked,
+    avatar: $('serviceAvatarToggle').checked,
+    profile: $('serviceProfileToggle').checked
+  };
+  try {
+    const result = await api('/api/admin/system-services', {
+      method: 'PUT',
+      body: JSON.stringify({ services })
+    });
+    systemServices = result.services;
+    applySystemServices();
+    status.textContent = 'Servicios actualizados y guardados.';
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function clearLocalAuthAfterModeration() {
@@ -6923,6 +7000,8 @@ function updateCoinDisplay() {
   const isOfficial = String(localUser?.username || '').toLowerCase() === 'aemarcos' && localUser?.verified === true;
   $('restartServerButton').hidden = !isOfficial;
   $('moderationAdminButton').hidden = !isOfficial;
+  $('systemServicesAdminButton').hidden = !isOfficial;
+  applySystemServices();
 }
 
 function syncOwnedCatalogInventory() {
@@ -6934,6 +7013,11 @@ function syncOwnedCatalogInventory() {
 }
 
 async function refreshFaces() {
+  if (!systemServices.avatar) {
+    const list = $('faceCatalogList');
+    if (list) list.innerHTML = '<div class="loading-card">El servicio de avatares está temporalmente desactivado.</div>';
+    return;
+  }
   try {
     const data = await api('/api/faces');
     faceCatalogAll = Array.isArray(data.faces) ? data.faces : [];
@@ -8417,6 +8501,10 @@ async function performServerRestart() {
 }
 
 function setView(view) {
+  if ((view === 'games' && !systemServices.games) || (view === 'avatar' && !systemServices.avatar)) {
+    showToast('Este servicio está temporalmente desactivado.');
+    return;
+  }
   currentView = view;
   sidePanel.classList.remove('closed');
   const titles = { games: 'Juegos', achievements: 'Logros', avatar: 'Avatar', create: 'Robad Studio', catalog: 'Catálogo', friends: 'Amigos', groups: 'Grupos', devices: 'Dispositivos', help: 'Ayuda' };
@@ -8956,8 +9044,22 @@ function sendChatMessage(event) {
   socket.emit('chat:send', { text }); $('chatInput').value = '';
 }
 
+function launchNativeGameFromWeb(gameId) {
+  if (!/Android/i.test(navigator.userAgent)) return false;
+  const safeId = String(gameId || '');
+  if (!/^[A-Za-z0-9._-]{1,100}$/.test(safeId)) {
+    showToast('El identificador del juego no es válido.');
+    return true;
+  }
+  const fallback = new URL(`/game/${encodeURIComponent(safeId)}?web=1`, window.location.origin).href;
+  const query = new URLSearchParams({ host: window.location.hostname, port: '7777' }).toString();
+  window.location.href = `intent://game/${encodeURIComponent(safeId)}?${query}#Intent;scheme=robad;package=com.flingengine.game;S.browser_fallback_url=${encodeURIComponent(fallback)};end`;
+  return true;
+}
+
 async function refreshGames() {
   const list = $('gameList');
+  if (!systemServices.games) { list.innerHTML = '<div class="loading-card">El servicio de juegos está temporalmente desactivado. Vuelve pronto.</div>'; return; }
   list.innerHTML = '<div class="loading-card">Cargando mundos...</div>';
   try {
     const data = await api('/api/games');
@@ -8984,7 +9086,7 @@ async function refreshGames() {
       const owner = document.createElement('span'); owner.textContent = `Por ${game.owner} · ${game.players || 0} jugando · ${game.favoriteCount || 0} favoritos`;
       const actions = document.createElement('div'); actions.className = 'game-card-actions';
       const play = document.createElement('button'); play.className = 'play-button'; play.type = 'button'; play.textContent = 'JUGAR';
-      play.addEventListener('click', () => { currentGameTitle = game.title; requestGameFullscreen(); setView('games'); connectToGame(game.id); sidePanel.classList.add('closed'); });
+      play.addEventListener('click', () => { currentGameTitle = game.title; if (launchNativeGameFromWeb(game.id)) return; requestGameFullscreen(); setView('games'); connectToGame(game.id); sidePanel.classList.add('closed'); });
       const favorite = document.createElement('button'); favorite.className = 'game-share-button game-favorite-button'; favorite.type = 'button';
       const updateFavoriteLabel = () => { const active = favorites.has(game.id); favorite.textContent = `${active ? '★ GUARDADO' : '☆ FAVORITO'} · ${game.favoriteCount || 0}`; favorite.classList.toggle('selected', active); };
       updateFavoriteLabel();
@@ -9152,6 +9254,7 @@ async function handleAuthSubmit(event) {
     try { localStorage.setItem('aemarcos_token', authToken); }
     catch (storageError) { console.warn('[AEmarcos] No se pudo guardar el token local; se usará la cookie de sesión.', storageError); }
     localUser = data.user;
+    applySystemServices();
     shirtColor = localUser.shirtColor || shirtColor;
     avatarScale = Number(localUser.avatarScale) || avatarScale;
     $('scaleSlider').value = String(Math.round(avatarScale * 100));
@@ -9220,6 +9323,7 @@ function logout() {
   disconnectSocialSocket();
   authToken = '';
   localUser = null;
+  applySystemServices();
   catalogOwnedIds.clear();
   updateCoinDisplay();
   localStorage.removeItem('aemarcos_token');
@@ -9899,6 +10003,10 @@ function bindUI() {
   // Bind account controls first. A failure in an unrelated optional panel must
   // never leave the authentication form with its browser-default page reload.
   $('authForm')?.addEventListener('submit', handleAuthSubmit);
+  $('systemServicesAdminButton')?.addEventListener('click', openSystemServicesAdmin);
+  $('closeSystemServicesAdminButton')?.addEventListener('click', () => $('systemServicesAdminOverlay').classList.add('hidden'));
+  $('systemServicesAdminOverlay')?.addEventListener('click', (event) => { if (event.target === $('systemServicesAdminOverlay')) $('systemServicesAdminOverlay').classList.add('hidden'); });
+  $('saveSystemServicesButton')?.addEventListener('click', saveSystemServicesAdmin);
   $('authModeButton')?.addEventListener('click', (event) => {
     event.preventDefault();
     event.stopPropagation();
@@ -10970,6 +11078,7 @@ async function boot() {
   currentGameId = requestedGameId || localStorage.getItem('aemarcos_last_game') || 'classic-baseplate';
   if (requestedGameId) $('joinGameIdInput').value = requestedGameId;
   bindUI();
+  await refreshSystemServices();
   bindSocket(socket);
   updateAuthMode();
   const studioLanding = /^\/studio(?:\/|$)/i.test(window.location.pathname);
