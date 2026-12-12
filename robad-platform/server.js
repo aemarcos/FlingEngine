@@ -50,6 +50,7 @@ const { normalizeAllowedOrigins, isOriginAllowed, sessionTokenDigest, validSessi
 const { createSessionRecord, publicSession } = require('./scripts/device-sessions');
 const { buildLocalResponse, buildProviderResponse } = require('./scripts/robad-ai');
 const { DEFAULT_SYSTEM_SERVICES, normalizeSystemServices, updateSystemServices } = require('./scripts/system-services');
+const { serializeNativeCatalog, serializeNativeWorld } = require('./scripts/native-game-sync');
 
 const ROOT = __dirname;
 const DATA_DIR = path.join(ROOT, 'data');
@@ -62,6 +63,8 @@ const GROUPS_FILE = path.join(DATA_DIR, 'groups.json');
 const SOCIAL_MESSAGES_FILE = path.join(DATA_DIR, 'social-messages.json');
 const SUPPORT_TICKETS_FILE = path.join(DATA_DIR, 'support-tickets.json');
 const SYSTEM_SERVICES_FILE = path.join(DATA_DIR, 'system-services.json');
+const NATIVE_SERVER_DIR = path.resolve(ROOT, '..', 'server');
+const NATIVE_WORLD_DIR = path.join(NATIVE_SERVER_DIR, 'native-worlds');
 const GROUP_THUMB_DIR = path.join(DATA_DIR, 'group-thumbnails');
 const FACES_FILE = path.join(DATA_DIR, 'faces.json');
 const FACE_DIR = path.join(DATA_DIR, 'faces');
@@ -110,6 +113,10 @@ function writeJson(file, value) {
   fs.writeFileSync(temp, JSON.stringify(value, null, 2), { mode: 0o600 });
   fs.renameSync(temp, file);
   try { fs.chmodSync(file, 0o600); } catch {}
+  if (file === GAMES_FILE) {
+    try { syncNativeGameFiles(Array.isArray(value) ? value : []); }
+    catch (error) { console.error('[NativeSync] No se pudo actualizar el catálogo nativo:', error.message); }
+  }
 }
 
 let systemServices = normalizeSystemServices(readJson(SYSTEM_SERVICES_FILE, DEFAULT_SYSTEM_SERVICES));
@@ -397,6 +404,62 @@ function getWorld(game) {
 function worldChunkRoot(_gameId) {
   return path.join(DATA_DIR, 'world-chunks');
 }
+
+function writeNativeBridgeFile(file, contents) {
+  fs.mkdirSync(path.dirname(file), { recursive: true, mode: 0o700 });
+  const temp = file + '.' + process.pid + '.tmp';
+  fs.writeFileSync(temp, contents, { mode: 0o600 });
+  fs.renameSync(temp, file);
+}
+
+function nativeBlocksForGame(game) {
+  if (!game?.world) return [];
+  if (game.world.chunked) {
+    const keys = listChunkKeys(worldChunkRoot(game.id), game.id);
+    const blocks = [];
+    for (const key of keys) {
+      const chunk = readChunk(worldChunkRoot(game.id), game.id, key);
+      for (const block of chunk) blocks.push(block);
+    }
+    return blocks;
+  }
+  return Array.isArray(game.world.blocks) ? game.world.blocks : [];
+}
+
+function syncNativeGameFiles(customGames = publishedGames) {
+  fs.mkdirSync(NATIVE_SERVER_DIR, { recursive: true, mode: 0o700 });
+  fs.mkdirSync(NATIVE_WORLD_DIR, { recursive: true, mode: 0o700 });
+  const available = [...BUILTIN_GAMES, ...(Array.isArray(customGames) ? customGames : [])]
+    .filter((game) => game && game.moderationStatus !== 'suspended');
+  writeNativeBridgeFile(
+    path.join(NATIVE_SERVER_DIR, 'published-games.txt'),
+    serializeNativeCatalog(available)
+  );
+
+  const activeWorldFiles = new Set();
+  for (const game of available) {
+    const id = String(game.id || '');
+    if (!/^[A-Za-z0-9._-]{1,100}$/.test(id)) continue;
+    const fileName = id + '.world';
+    activeWorldFiles.add(fileName);
+    const world = game.world || makeWorld();
+    const blocks = nativeBlocksForGame(game);
+    writeNativeBridgeFile(
+      path.join(NATIVE_WORLD_DIR, fileName),
+      serializeNativeWorld(world, blocks)
+    );
+  }
+
+  for (const fileName of fs.readdirSync(NATIVE_WORLD_DIR)) {
+    if (fileName.endsWith('.world') && !activeWorldFiles.has(fileName)) {
+      try { fs.unlinkSync(path.join(NATIVE_WORLD_DIR, fileName)); } catch (error) {
+        console.error('[NativeSync] No se pudo retirar un mundo nativo obsoleto:', error.message);
+      }
+    }
+  }
+}
+
+syncNativeGameFiles();
 
 function persistAllWorldBlocks(gameId, blocks) {
   const result = replaceAllChunks(worldChunkRoot(gameId), gameId, blocks);
