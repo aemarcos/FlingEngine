@@ -18,6 +18,11 @@ int main() {
     assert(std::fabs(supportTop) < 0.001f);
     assert(!world.findSupportHeight(4.f, 0.f, 0.34f, supportTop));
 
+    Vec3 edgeNormal{};
+    assert(world.findSupportEdge(1.24f, 0.f, 0.34f, supportTop, edgeNormal));
+    assert(edgeNormal.x > 0.9f);
+    assert(!world.findSupportEdge(0.f, 0.f, 0.34f, supportTop, edgeNormal));
+
     Character grounded;
     grounded.resetToSpawn({0.f, 0.90f, 0.f});
     FlingSystem groundedFling;
@@ -41,14 +46,78 @@ int main() {
     assert(maxBlend > 0.20f);
     assert(std::fabs(firstSwing - lastSwing) > 0.04f);
 
-    // Leave the actual platform edge. The previous infinite ground plane
-    // incorrectly kept this character at Y=0.90 forever.
     for (int i = 0; i < 180; ++i) walking.update(walkingFling, world, 1.f / 60.f);
     assert(walking.body.position.x > 1.34f);
     assert(walking.body.position.y < -1.0f);
     assert(!world.findSupportHeight(walking.body.position.x, walking.body.position.z,
                                    walking.body.radius, supportTop));
 
-    std::cout << "Native character gait and void collision tests passed.\n";
+    // A fast fall onto the rounded support margin at a block corner launches
+    // upward and outward with a strong multi-axis spin.
+    PhysicsWorld cornerWorld;
+    Block cornerBlock;
+    cornerBlock.id = "corner-platform";
+    cornerBlock.center = {0.f, -0.25f, 0.f};
+    cornerBlock.halfExtents = {0.5f, 0.25f, 0.5f};
+    cornerWorld.addBlock(cornerBlock);
+
+    Character cornerDrop;
+    cornerDrop.resetToSpawn({0.76f, 2.0f, 0.f});
+    cornerDrop.body.velocity = {0.f, -15.f, 0.f};
+    FlingSystem cornerFling;
+    for (int i = 0; i < 12 && cornerDrop.anim.state() == AnimState::Normal; ++i) {
+        cornerDrop.update(cornerFling, cornerWorld, 0.05f);
+    }
+    assert(cornerDrop.anim.state() == AnimState::Flinging);
+    assert(cornerDrop.body.speed() > 20.f);
+    assert(cornerDrop.body.angularVelocity.length() > 5.f);
+
+    // Repeated floor contacts consume bounce energy until the body settles.
+    PhysicsWorld bounceWorld;
+    Block bounceFloor;
+    bounceFloor.id = "bounce-floor";
+    bounceFloor.center = {0.f, -0.25f, 0.f};
+    bounceFloor.halfExtents = {10.f, 0.25f, 10.f};
+    bounceWorld.addBlock(bounceFloor);
+
+    RigidBody bouncingBody;
+    bouncingBody.height = 1.8f;
+    bouncingBody.radius = 0.34f;
+    bouncingBody.position = {0.f, 3.f, 0.f};
+    bouncingBody.velocity = {0.f, -12.f, 0.f};
+    bouncingBody.angularVelocity = {4.f, 5.f, 3.f};
+    AnimationController bounceAnim;
+    bounceAnim.triggerFling();
+    FlingSystem bounceFling;
+    float previousVy = bouncingBody.velocity.y;
+    float firstBounceSpeed = 0.f;
+    float secondBounceSpeed = 0.f;
+    bool settled = false;
+    for (int i = 0; i < 175; ++i) {
+        const Vec3 before = bouncingBody.position;
+        bounceFling.update(bouncingBody, bounceAnim, bounceWorld, 1.f / 60.f, before);
+        if (previousVy < -0.1f && bouncingBody.velocity.y > 0.1f) {
+            if (firstBounceSpeed == 0.f) firstBounceSpeed = bouncingBody.velocity.y;
+            else if (secondBounceSpeed == 0.f) secondBounceSpeed = bouncingBody.velocity.y;
+        }
+        previousVy = bouncingBody.velocity.y;
+
+        float floorTop = 0.f;
+        const bool hasFloor = bounceWorld.findSupportHeight(
+            bouncingBody.position.x, bouncingBody.position.z, bouncingBody.radius, floorTop);
+        const bool onFloor = hasFloor &&
+            std::fabs((bouncingBody.position.y - bouncingBody.height * 0.5f) - floorTop) < 0.08f;
+        if (onFloor && bouncingBody.speed() < 0.58f &&
+            bouncingBody.angularVelocity.length() < 0.72f) {
+            settled = true;
+            break;
+        }
+    }
+    assert(firstBounceSpeed > 0.f);
+    assert(secondBounceSpeed > 0.f);
+    assert(secondBounceSpeed < firstBounceSpeed);
+    assert(settled);
+
+    std::cout << "Native gait, corner Fling, bounce-energy and void tests passed.\n";
     return 0;
 }

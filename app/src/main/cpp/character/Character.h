@@ -65,6 +65,7 @@ public:
         const bool flingingAtStart = anim.isPhysicsDriven();
         const Vec3 previousPosition = body.position;
         const float previousFeetY = previousPosition.y - body.height * 0.5f;
+        bool snappedToSupport = false;
 
         if (!flingingAtStart) {
             float supportBefore = 0.f;
@@ -122,12 +123,16 @@ public:
                 previousFeetY >= supportAfter - 0.10f &&
                 nextFeetY <= supportAfter + 0.025f) {
                 body.position.y = supportAfter + body.height * 0.5f;
-                body.velocity.y = 0.f;
+                // Keep impact velocity until FlingSystem measures the landing.
+                snappedToSupport = true;
             }
         }
 
         // FlingSystem owns the rigid-body path and the three-second stiff state.
         flingSystem.update(body, anim, world, dt, previousPosition);
+        if (snappedToSupport && anim.state() == AnimState::Normal) {
+            body.velocity.y = 0.f;
+        }
 
         // Resolve ordinary solid blocks along the full movement path to prevent
         // tunnelling through thin platforms and walls.

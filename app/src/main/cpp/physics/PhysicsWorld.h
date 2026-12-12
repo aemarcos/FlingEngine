@@ -55,6 +55,40 @@ public:
         return true;
     }
 
+
+    // Detect when the capsule is supported by the rounded margin just outside
+    // a block's top footprint. Used for high-speed corner-drop impacts.
+    bool findSupportEdge(float x, float z, float radius,
+                         float& outTopY, Vec3& outHorizontalNormal) const {
+        float bestTop = -std::numeric_limits<float>::infinity();
+        Vec3 bestNormal{};
+        const float safeRadius = std::max(0.f, radius);
+        for (const auto& block : blocks_) {
+            if (!block.collidable) continue;
+            const float signedGapX = std::fabs(x - block.center.x) - block.halfExtents.x;
+            const float signedGapZ = std::fabs(z - block.center.z) - block.halfExtents.z;
+            const float gapX = std::max(0.f, signedGapX);
+            const float gapZ = std::max(0.f, signedGapZ);
+            const float distanceSquared = gapX * gapX + gapZ * gapZ;
+            if (distanceSquared < 0.0025f ||
+                distanceSquared > safeRadius * safeRadius) continue;
+
+            const float top = block.center.y + block.halfExtents.y;
+            if (top <= bestTop) continue;
+            Vec3 normal{
+                signedGapX > 0.f ? (x >= block.center.x ? gapX : -gapX) : 0.f,
+                0.f,
+                signedGapZ > 0.f ? (z >= block.center.z ? gapZ : -gapZ) : 0.f
+            };
+            bestTop = top;
+            bestNormal = normal.normalized();
+        }
+        if (!std::isfinite(bestTop)) return false;
+        outTopY = bestTop;
+        outHorizontalNormal = bestNormal;
+        return true;
+    }
+
     // Vertical capsule against an axis-aligned block. The segment is the
     // character's center line; the radius expands it into a capsule.
     CollisionHit testCharacterCollision(const Vec3& charPos, float charRadius,

@@ -1,0 +1,16 @@
+Robad 0.5.7 - stronger classic Fling physics
+
+- Raises the high-impact launch impulse and speed ceiling so extreme collisions
+  produce a visibly stronger rocket-like launch.
+- Adds multi-axis angular impulse so the R6 character spins during launch.
+- Detects high-speed drops onto the rounded support margin at block edges and
+  corners, including landings where the normal controller snaps onto a platform.
+- Preserves incoming fall velocity until the Fling system checks the impact.
+- Makes rigid-body damping time-based instead of frame-count-based.
+- Applies tangential friction and decreasing restitution on successive contacts
+  so each rebound loses energy.
+- Settles and sleeps the Fling body on an actual collidable platform.
+- Adds native tests for high-speed wall impacts, corner-drop launch, repeated
+  energy-losing rebounds, and void/platform behavior.
+- Preserves the three-second stiff Fling state, native world collision, R6 avatar,
+  Studio-to-app world synchronization and join screen.
