@@ -9,23 +9,30 @@
         android:usesCleartextTraffic="true"
         android:hardwareAccelerated="true"
         android:label="@string/app_name"
-        android:icon="@drawable/classic_noob_head"
+        android:icon="@drawable/robad_logo"
         android:theme="@android:style/Theme.NoTitleBar.Fullscreen">
 
         <!-- Login + published-games list screen (standard Android Views, Java TCP bridge) -->
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="robad" android:host="game" />
             </intent-filter>
         </activity>
 
         <!-- The actual 3D gameplay surface: native engine, physics, Fling, rendering -->
         <activity
             android:name=".GameNativeActivity"
-            android:label="FlingEngine Game"
+            android:label="Robad"
             android:configChanges="orientation|keyboardHidden|screenSize"
             android:exported="false">
             <meta-data android:name="android.app.lib_name" android:value="flingengine" />
