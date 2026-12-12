@@ -484,8 +484,10 @@ void Renderer::drawAvatar(const Character& character, bool localPlayer) {
              std::min(1.f, character.torsoColor.y + 0.20f),
              std::min(1.f, character.torsoColor.z + 0.12f)});
 
-    float armSwingLeft = -swing + limbWobble;
-    float armSwingRight = swing - limbWobble * 0.72f;
+    // Arms counter-swing at a shorter range while the legs drive the stride.
+    const float armSwing = swing * 0.68f;
+    float armSwingLeft = -armSwing + limbWobble;
+    float armSwingRight = armSwing - limbWobble * 0.72f;
     float legSwingLeft = swing - limbWobble * 0.48f;
     float legSwingRight = -swing + limbWobble * 0.84f;
     if (character.anim.state() == AnimState::GettingUp) {
