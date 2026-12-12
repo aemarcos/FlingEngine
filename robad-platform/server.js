@@ -3025,7 +3025,7 @@ app.get('/healthz', (_req, res) => {
 });
 app.get('/api/status', (_req, res) => {
   const memory = process.memoryUsage();
-  res.json({ name: 'Robad', version: '1.9.110', bootId: BOOT_ID, port: PORT, supervised: SERVER_SUPERVISED, activeShortUploads: activeShortUploadRequests, online: [...rooms.values()].reduce((sum, room) => sum + room.size, 0), moderation: { automated: true, videosExcluded: true }, memory: { rssMb: Math.round(memory.rss / 1048576), heapUsedMb: Math.round(memory.heapUsed / 1048576) }, shuttingDown: serverDraining });
+  res.json({ name: 'Robad', version: '1.9.111', bootId: BOOT_ID, port: PORT, supervised: SERVER_SUPERVISED, activeShortUploads: activeShortUploadRequests, online: [...rooms.values()].reduce((sum, room) => sum + room.size, 0), moderation: { automated: true, videosExcluded: true }, memory: { rssMb: Math.round(memory.rss / 1048576), heapUsedMb: Math.round(memory.heapUsed / 1048576) }, shuttingDown: serverDraining });
 });
 
 app.get('/api/system-services', (_req, res) => {
