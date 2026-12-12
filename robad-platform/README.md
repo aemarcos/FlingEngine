@@ -1,4 +1,4 @@
-# Robad 2014 v1.9.110 — multipart whole-body pressure physics
+# Robad 2014 v1.9.111 — native Studio world sync and real platform collisions
 
 # Robad 2014 v1.9.109 — whole-avatar body-pressure physics
 
