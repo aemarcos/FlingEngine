@@ -188,7 +188,7 @@ public class MainActivity extends Activity {
         accountCard.addView(userField, new LinearLayout.LayoutParams(-1, dp(50)));
         passField = editField("Contraseña", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            passField.setAutofillHints(View.AUTOFILL_HINT_NEW_PASSWORD, View.AUTOFILL_HINT_PASSWORD);
+            passField.setAutofillHints("newPassword", View.AUTOFILL_HINT_PASSWORD);
             passField.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_YES);
         }
         LinearLayout.LayoutParams passParams = new LinearLayout.LayoutParams(-1, dp(50));
