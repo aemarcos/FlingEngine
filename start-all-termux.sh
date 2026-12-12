@@ -38,10 +38,10 @@ node -e 'const major = Number(process.versions.node.split(".")[0]); if (major < 
 command -v clang++ >/dev/null 2>&1 || fail "Falta clang++. Ejecuta: pkg install clang -y"
 command -v curl >/dev/null 2>&1 || fail "Falta curl. Ejecuta: pkg install curl -y"
 
-if curl -fsS "http://127.0.0.1:$WEB_PORT/api/status" 2>/dev/null | grep -q '"version":"1.9.110"'; then
-  echo "Robad 1.9.110 ya responde en http://127.0.0.1:$WEB_PORT; no iniciaré otro proceso."
+if curl -fsS "http://127.0.0.1:$WEB_PORT/api/status" 2>/dev/null | grep -q '"version":"1.9.111"'; then
+  echo "Robad 1.9.111 ya responde en http://127.0.0.1:$WEB_PORT; no iniciaré otro proceso."
 elif curl -fsS "http://127.0.0.1:$WEB_PORT/" >/dev/null 2>&1; then
-  fail "El puerto $WEB_PORT ya lo ocupa otro servidor o una versión distinta de Robad. Detén ese servicio antes de iniciar Robad 1.9.110."
+  fail "El puerto $WEB_PORT ya lo ocupa otro servidor o una versión distinta de Robad. Detén ese servicio antes de iniciar Robad 1.9.111."
 else
   echo "=== Preparando dependencias de Robad ==="
   cd "$ROBAD"
@@ -55,12 +55,12 @@ else
   ENGINE_REPLY="$(printf 'PING\nQUIT\n' | "$ENGINE_BIN" 2>&1 | head -n 1)"
   [[ "$ENGINE_REPLY" == "PONG,SPRING_PHYSICS_CPP,1" ]] || fail "El ejecutable Spring Physics no respondió al PING. Respuesta: ${ENGINE_REPLY:-vacía}. No iniciaré Robad sin el motor C++ funcional."
   echo "Spring Physics C++ validado: PING/PONG correcto."
-  echo "=== Iniciando Robad 2014 v1.9.110 en puerto $WEB_PORT ==="
+  echo "=== Iniciando Robad 2014 v1.9.111 en puerto $WEB_PORT ==="
   (cd "$ROBAD" && nohup env PORT="$WEB_PORT" node server.js >> "$LOG_FILE" 2>&1 & echo $! > "$PID_FILE")
   OWN_WEB=1
   ready=0
   for _ in $(seq 1 30); do
-    if curl -fsS "http://127.0.0.1:$WEB_PORT/api/status" 2>/dev/null | grep -q '"version":"1.9.110"'; then ready=1; break; fi
+    if curl -fsS "http://127.0.0.1:$WEB_PORT/api/status" 2>/dev/null | grep -q '"version":"1.9.111"'; then ready=1; break; fi
     sleep 1
   done
   if [[ "$ready" != 1 ]]; then
