@@ -76,7 +76,7 @@ terminate_unresponsive_server() {
 }
 
 while [ "$STOPPING" -eq 0 ]; do
-  echo "Iniciando Robad 2014 v1.9.105 en el puerto $PORT..."
+  echo "Iniciando Robad 2014 v1.9.111 en el puerto $PORT..."
   PORT="$PORT" node server.js &
   SERVER_PID=$!
   LAST_HEALTHY="$(date +%s)"
