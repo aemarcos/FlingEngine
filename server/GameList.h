@@ -1,5 +1,7 @@
 #pragma once
+#include <algorithm>
 #include <fstream>
+#include <utility>
 #include <sstream>
 #include <string>
 #include <unordered_set>
