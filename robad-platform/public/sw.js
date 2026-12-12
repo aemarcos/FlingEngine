@@ -1,4 +1,4 @@
-const CACHE_NAME = 'robad-shell-v120-1-9-110-multipart-body-pressure-whole-avatar';
+const CACHE_NAME = 'robad-shell-v121-1-9-111-native-deeplink-offline-admin';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -31,6 +31,9 @@ const APP_SHELL = [
   '/icons/robad-192.png',
   '/icons/robad-512.png',
   '/assets/robad-logo.png',
+  '/assets/maintenance-surprised.png',
+  '/offline.html',
+  '/maintenance.html',
   '/icons/chat-social.png',
   '/loading-spinner.gif',
   '/gifs/wave.gif',
@@ -55,7 +58,7 @@ self.addEventListener('fetch', (event) => {
   if (request.method !== 'GET' || url.origin !== self.location.origin || url.pathname.startsWith('/api/') || url.pathname.startsWith('/socket.io/')) return;
 
   if (request.mode === 'navigate') {
-    event.respondWith(fetch(request).catch(async () => (await caches.match('/index.html')) || Response.error()));
+    event.respondWith(fetch(request).catch(async () => (await caches.match('/offline.html')) || Response.error()));
     return;
   }
 
