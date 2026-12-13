@@ -637,7 +637,7 @@ void android_main(struct android_app* app) {
     } else {
         LOGW("could not connect to server: %s", netErr.c_str());
         failNativeGameWorld(gs, app,
-                "No se pudo conectar al servidor nativo del juego. Comprueba que Termux esté ejecutando el servidor actualizado en el puerto configurado.");
+                "No se pudo conectar al servidor nativo del juego: " + netErr);
     }
 
     using Clock = std::chrono::steady_clock;
@@ -703,7 +703,8 @@ void android_main(struct android_app* app) {
                 failNativeGameWorld(gs, app,
                         "Se perdió la conexión con el servidor antes de recibir el mundo. Revisa que el servidor nativo de Termux siga activo en el puerto 7777.");
             } else if (!gs.worldTransferStarted) {
-                gs.serverResponseElapsedSeconds += dt;
+                gs.serverResponseElapsedSeconds = std::chrono::duration<float>(
+                        Clock::now() - serverConnectStartedAt).count();
                 if (gs.serverResponseElapsedSeconds >= SERVER_RESPONSE_TIMEOUT_SECONDS) {
                     failNativeGameWorld(gs, app,
                             "Termux no respondió en 50 segundos. Comprueba que el servidor Robad esté iniciado y que use el puerto configurado.");
