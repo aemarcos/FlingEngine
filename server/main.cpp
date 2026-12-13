@@ -241,6 +241,11 @@ void handleClient(int fd) {
                 if (playerName.empty()) break;
                 printf("[WorldSync] request from %s for game '%s'\\n", playerName.c_str(), payload.c_str());
                 fflush(stdout);
+                // Confirm the request before reading/serializing the world. A current
+                // client can distinguish an older server that ignores message type 12
+                // from a slow world transfer. Once acknowledged, large worlds have no
+                // arbitrary loading timeout in the Android client.
+                sendMessage(fd, {proto::MsgType::GameWorldLoading, payload});
                 const std::string world = loadNativeGameWorld(payload);
                 printf("[WorldSync] response for '%s': %zu bytes\\n", payload.c_str(), world.size());
                 fflush(stdout);
