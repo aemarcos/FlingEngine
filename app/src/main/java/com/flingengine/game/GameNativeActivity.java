@@ -401,9 +401,9 @@ public class GameNativeActivity extends NativeActivity {
             cubePaint.setStrokeWidth(Math.max(1f, size * 0.012f));
             cubePaint.setStrokeJoin(Paint.Join.ROUND);
             cubePaint.setColor(0xFF111111);
-            canvas.drawPath(top, cubePaint);
-            canvas.drawPath(left, cubePaint);
-            canvas.drawPath(right, cubePaint);
+            canvas.drawPath(cubeTop, cubePaint);
+            canvas.drawPath(cubeLeft, cubePaint);
+            canvas.drawPath(cubeRight, cubePaint);
         }
 
         @Override protected void onDraw(Canvas canvas) {
