@@ -2985,6 +2985,11 @@ app.use((req, res, next) => {
   res.set('Cache-Control', 'no-store');
   return res.status(503).sendFile(path.join(ROOT, 'public', 'maintenance.html'));
 });
+// Serve the exact pinned Three.js package locally. Studio must not wait for
+// jsDelivr to resolve or download its rendering modules on every cold launch.
+app.use('/vendor/three', express.static(path.join(ROOT, 'node_modules', 'three'), {
+  dotfiles: 'deny', etag: true, maxAge: '30d', immutable: true
+}));
 app.use(express.static(path.join(ROOT, 'public'), { dotfiles: 'deny', etag: true, maxAge: '1h' }));
 
 // MeshPart uploads are stored separately from world JSON; Parts keep only a UUID.
