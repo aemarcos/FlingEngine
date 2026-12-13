@@ -54,6 +54,7 @@ assert.match(nativeServer, /MsgType::GameWorldLoading/, 'The server must acknowl
 assert.match(engine, /case proto::MsgType::GameWorldLoading:/, 'The Android client must handle the world-loading acknowledgement');
 assert.match(engine, /SERVER_RESPONSE_TIMEOUT_SECONDS = 50\.0f/, 'The server response deadline must be 50 seconds');
 assert.match(engine, /serverResponseElapsedSeconds >= SERVER_RESPONSE_TIMEOUT_SECONDS/, 'The server acknowledgement wait must stop at 50 seconds');
+assert.match(engine, /Clock::now\(\) - serverConnectStartedAt/, 'The 50-second server deadline must be measured from the beginning of the connection attempt');
 assert.match(engine, /else if \(!gs\.worldTransferStarted\)/, 'The 50-second deadline must stop once the server acknowledges loading');
 assert.match(engine, /callActivityVoid\(app, "onGameServerResponded"\)/, 'The server acknowledgement must hide the waiting message');
 assert.match(netClient, /std::chrono::seconds\(50\)/, 'The TCP connection must also allow up to 50 seconds for Termux to become reachable');
