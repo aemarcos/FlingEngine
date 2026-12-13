@@ -276,6 +276,15 @@ public class GameNativeActivity extends NativeActivity {
         ui.postDelayed(joiningStatusCycle, 1250L);
     }
 
+    /** Updates the join card with a real connection or world-loading stage. */
+    public void onGameLoadingStatus(String status) {
+        ui.post(() -> {
+            if (joiningOverlay == null || joiningStatusText == null) return;
+            ui.removeCallbacks(joiningStatusCycle);
+            if (status != null && !status.trim().isEmpty()) joiningStatusText.setText(status);
+        });
+    }
+
     /** Called by native C++ after EGL, world setup and the initial join period are ready. */
     public void onGameReady() {
         ui.post(() -> {
@@ -426,6 +435,12 @@ public class GameNativeActivity extends NativeActivity {
         ui.post(() -> {
             if (rendererErrorShown || isFinishing()) return;
             rendererErrorShown = true;
+            ui.removeCallbacks(joiningStatusCycle);
+            if (joiningCornerLogo != null) joiningCornerLogo.stopAnimation();
+            if (joiningDialog != null && joiningDialog.isShowing()) joiningDialog.dismiss();
+            joiningDialog = null;
+            joiningOverlay = null;
+            joiningStatusText = null;
             String message = (detail == null || detail.trim().isEmpty())
                     ? "El motor gráfico no pudo iniciar en este dispositivo."
                     : detail;
