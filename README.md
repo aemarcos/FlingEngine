@@ -115,8 +115,8 @@ Usa la carpeta privada HOME de Termux. No ejecutes los binarios desde
 pkg update -y
 pkg install -y git clang nodejs-lts curl
 
-git clone --depth 1 https://github.com/aemarcos/FlingEngine.git "$HOME/FlingEngine_v0.5.14" || exit 1
-cd "$HOME/FlingEngine_v0.5.14" || exit 1
+git clone --depth 1 https://github.com/aemarcos/FlingEngine.git "$HOME/FlingEngine_v0.5.15" || exit 1
+cd "$HOME/FlingEngine_v0.5.15" || exit 1
 bash start-all-termux.sh 7777
 ```
 
@@ -139,7 +139,7 @@ otra versión antigua usando el puerto 8081 o 7777, detén esa sesión previa co
 Para detener solo Robad cuando lo hayas iniciado desde otra sesión:
 
 ```bash
-cd "$HOME/FlingEngine_v0.5.14"
+cd "$HOME/FlingEngine_v0.5.15"
 bash stop-robad-termux.sh
 ```
 
