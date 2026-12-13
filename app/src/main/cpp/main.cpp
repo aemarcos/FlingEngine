@@ -41,10 +41,6 @@ struct GameState {
 
     bool rendererReady = false;
     bool worldLoaded = false;
-    bool worldLoadFailed = false;
-    bool loginPending = false;
-    bool worldRequestPending = false;
-    float worldWaitSeconds = 0.f;
     bool jumpQueued = false;
     bool resetQueued = false;
     bool chatQueued = false;
@@ -322,9 +318,6 @@ void failNativeGameWorld(GameState& gs, android_app* app, const std::string& rea
     gs.remotePlayers.clear();
     gs.remoteIndices.clear();
     gs.worldLoaded = false;
-    gs.worldLoadFailed = true;
-    gs.loginPending = false;
-    gs.worldRequestPending = false;
     LOGW("game world '%s' failed to load: %s", gs.gameId.c_str(), reason.c_str());
     callActivityString(app, "onGameWorldError", reason);
 }
@@ -389,9 +382,6 @@ void applyNativeGameWorld(GameState& gs, const std::string& payload, android_app
     gs.remotePlayers.clear();
     gs.remoteIndices.clear();
     gs.worldLoaded = true;
-    gs.worldLoadFailed = false;
-    gs.loginPending = false;
-    gs.worldRequestPending = false;
     LOGI("loaded Studio world '%s': %zu blocks, spawn %.2f %.2f %.2f",
          gs.gameId.c_str(), blocks.size(), gs.spawnPosition.x, gs.spawnPosition.y, gs.spawnPosition.z);
 }
@@ -401,11 +391,8 @@ void handleNetMessages(GameState& gs, android_app* app) {
         switch (msg.type) {
             case proto::MsgType::LoginOk:
                 LOGI("game socket authenticated as %s", msg.payload.c_str());
-                gs.loginPending = false;
-                gs.worldWaitSeconds = 0.f;
-                gs.net.send({proto::MsgType::GameListRequest, ""});
+                            gs.net.send({proto::MsgType::GameListRequest, ""});
                 if (!gs.gameId.empty()) {
-                    gs.worldRequestPending = true;
                     gs.net.send({proto::MsgType::GameWorldRequest, gs.gameId});
                     LOGI("requested native world for game '%s'", gs.gameId.c_str());
                 } else {
@@ -585,8 +572,6 @@ void android_main(struct android_app* app) {
         if (!extras.playerName.empty() && !extras.playerPassword.empty()) {
             // NativeActivity opens its own socket, so it must authenticate this
             // socket before requesting the selected game's independent world.
-            gs.loginPending = true;
-            gs.worldWaitSeconds = 0.f;
             gs.net.send({proto::MsgType::Login, extras.playerName + "|" + extras.playerPassword});
         } else {
             failNativeGameWorld(gs, app,
@@ -653,14 +638,9 @@ void android_main(struct android_app* app) {
         joinElapsedSeconds += dt;
 
         handleNetMessages(gs, app);
-        if ((gs.loginPending || gs.worldRequestPending) &&
-            !gs.worldLoaded && !gs.worldLoadFailed) {
-            gs.worldWaitSeconds += dt;
-            if (gs.worldWaitSeconds >= 12.f) {
-                failNativeGameWorld(gs, app,
-                        "El servidor tardó demasiado en entregar el mundo seleccionado. Revisa el servidor TCP y los archivos native-worlds en Termux.");
-            }
-        }
+        // La espera de autenticación y de GameWorldResponse no tiene límite de tiempo.
+        // La pantalla Java de unión permanece visible hasta recibir un mundo válido
+        // o hasta que el servidor envíe un error explícito.
         if (gs.chatQueued) {
             gs.chatQueued = false;
             callActivityVoid(app, "requestChatInput");
