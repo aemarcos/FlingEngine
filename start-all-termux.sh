@@ -53,19 +53,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const catalogPath = process.argv[2];
 const worldsDir = process.argv[3];
-if (!fs.existsSync(catalogPath) || !fs.statSync(catalogPath).isFile()) {
-  console.error('No existe server/published-games.txt.');
-  process.exit(1);
-}
-if (!fs.existsSync(worldsDir) || !fs.statSync(worldsDir).isDirectory()) {
-  console.error('No existe server/native-worlds/.');
-  process.exit(1);
-}
-const rows = fs.readFileSync(catalogPath, 'utf8').split(/\r?\n/).filter(Boolean);
-if (!rows.length) {
-  console.error('El catálogo de juegos nativos está vacío.');
-  process.exit(1);
-}
+const builtins = new Set(['classic-baseplate', 'classic-obby', 'classic-stairs']);
+const rows = fs.existsSync(catalogPath)
+  ? fs.readFileSync(catalogPath, 'utf8').split(/\r?\n/).filter(Boolean)
+  : [];
+if (!rows.length) console.log('No hay catálogo sincronizado; se habilitarán los tres juegos integrados.');
 for (const row of rows) {
   const id = row.split('\t', 1)[0];
   if (!/^[A-Za-z0-9._-]{1,100}$/.test(id)) {
@@ -73,8 +65,13 @@ for (const row of rows) {
     process.exit(1);
   }
   const file = path.join(worldsDir, id + '.world');
-  if (!fs.existsSync(file) || !fs.statSync(file).isFile() || fs.statSync(file).size === 0) {
-    console.error('Falta el mundo nativo: ' + id);
+  const exists = fs.existsSync(file) && fs.statSync(file).isFile() && fs.statSync(file).size > 0;
+  if (!exists) {
+    if (builtins.has(id)) {
+      console.log('El juego integrado ' + id + ' usará su mapa de respaldo C++.');
+      continue;
+    }
+    console.error('Falta el mundo personalizado: ' + id);
     process.exit(1);
   }
   const firstLine = fs.readFileSync(file, 'utf8').split(/\r?\n/, 1)[0];
@@ -83,7 +80,7 @@ for (const row of rows) {
     process.exit(1);
   }
 }
-console.log('Catálogo y mundos nativos verificados: ' + rows.length + ' juegos.');
+console.log('Catálogo nativo verificado; los tres juegos oficiales tienen respaldo C++.');
 NODE
 }
 
