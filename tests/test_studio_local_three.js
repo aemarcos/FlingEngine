@@ -32,7 +32,7 @@ assert.match(server, /app\.use\('\/vendor\/three', express\.static\(path\.join\(
   'Robad must expose its installed Three.js package locally');
 assert.match(startup, /! -d node_modules\/three/,
   'Termux startup must install Three.js if it is missing');
-assert.match(studioActivity, /FlingEngine_v0\.5\.12/,
+assert.match(studioActivity, /FlingEngine_v0\.5\.13/,
   'The Studio recovery screen must show the current Termux folder');
 
 console.log('Robad Studio local Three.js checks passed.');
