@@ -41,6 +41,10 @@ struct GameState {
 
     bool rendererReady = false;
     bool worldLoaded = false;
+    bool loginReceived = false;
+    bool worldRequestPending = false;
+    bool worldLoadFailed = false;
+    float worldRequestRetryTimer = 0.f;
     bool jumpQueued = false;
     bool resetQueued = false;
     bool chatQueued = false;
@@ -318,6 +322,8 @@ void failNativeGameWorld(GameState& gs, android_app* app, const std::string& rea
     gs.remotePlayers.clear();
     gs.remoteIndices.clear();
     gs.worldLoaded = false;
+    gs.worldRequestPending = false;
+    gs.worldLoadFailed = true;
     LOGW("game world '%s' failed to load: %s", gs.gameId.c_str(), reason.c_str());
     callActivityString(app, "onGameWorldError", reason);
 }
@@ -382,6 +388,8 @@ void applyNativeGameWorld(GameState& gs, const std::string& payload, android_app
     gs.remotePlayers.clear();
     gs.remoteIndices.clear();
     gs.worldLoaded = true;
+    gs.worldRequestPending = false;
+    gs.worldLoadFailed = false;
     LOGI("loaded Studio world '%s': %zu blocks, spawn %.2f %.2f %.2f",
          gs.gameId.c_str(), blocks.size(), gs.spawnPosition.x, gs.spawnPosition.y, gs.spawnPosition.z);
 }
@@ -390,10 +398,13 @@ void handleNetMessages(GameState& gs, android_app* app) {
     gs.net.pollReceived([&gs, app](const proto::Message& msg) {
         switch (msg.type) {
             case proto::MsgType::LoginOk:
+                gs.loginReceived = true;
                 LOGI("game socket authenticated as %s", msg.payload.c_str());
                 gs.net.send({proto::MsgType::GameListRequest, ""});
                 if (!gs.gameId.empty()) {
                     gs.net.send({proto::MsgType::GameWorldRequest, gs.gameId});
+                    gs.worldRequestPending = true;
+                    gs.worldRequestRetryTimer = 0.f;
                     LOGI("requested native world for game '%s'", gs.gameId.c_str());
                 } else {
                     failNativeGameWorld(gs, app, "La partida no tiene un identificador de juego válido.");
@@ -407,7 +418,14 @@ void handleNetMessages(GameState& gs, android_app* app) {
                 LOGI("game list from server: %s", msg.payload.c_str());
                 break;
             case proto::MsgType::GameWorldResponse:
+                LOGI("received native world response for '%s': %zu bytes", gs.gameId.c_str(), msg.payload.size());
+                gs.worldRequestPending = false;
                 applyNativeGameWorld(gs, msg.payload, app);
+                break;
+            case proto::MsgType::Error:
+                failNativeGameWorld(gs, app, msg.payload.empty()
+                        ? "El servidor rechazó la petición del mundo."
+                        : "Error del servidor: " + msg.payload);
                 break;
             case proto::MsgType::PositionBroadcast:
                 updateRemotePlayer(gs, msg.payload);
@@ -638,6 +656,21 @@ void android_main(struct android_app* app) {
         joinElapsedSeconds += dt;
 
         handleNetMessages(gs, app);
+        // No imposemos un timeout al tamaño del mundo. Si el socket sigue conectado
+        // pero la respuesta no llegó, repetimos la petición sin cerrar la pantalla.
+        if (!gs.worldLoaded && !gs.worldLoadFailed && gs.loginReceived) {
+            if (!gs.net.isConnected()) {
+                failNativeGameWorld(gs, app,
+                        "Se perdió la conexión con el servidor antes de recibir el mundo. Revisa que el servidor nativo de Termux siga activo en el puerto 7777.");
+            } else if (gs.worldRequestPending) {
+                gs.worldRequestRetryTimer += dt;
+                if (gs.worldRequestRetryTimer >= 5.f) {
+                    gs.net.send({proto::MsgType::GameWorldRequest, gs.gameId});
+                    gs.worldRequestRetryTimer = 0.f;
+                    LOGW("world '%s' still pending; retrying request", gs.gameId.c_str());
+                }
+            }
+        }
         // La espera de autenticación y de GameWorldResponse no tiene límite de tiempo.
         // La pantalla Java de unión permanece visible hasta recibir un mundo válido
         // o hasta que el servidor envíe un error explícito.
