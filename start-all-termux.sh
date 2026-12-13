@@ -84,8 +84,8 @@ console.log('Catálogo nativo verificado; los tres juegos oficiales tienen respa
 NODE
 }
 
-if curl -fsS "http://127.0.0.1:$WEB_PORT/api/status" 2>/dev/null | grep -q '"version":"1.9.111"'; then
-  echo "Robad 1.9.111 ya está activo en el puerto $WEB_PORT."
+if curl -fsS "http://127.0.0.1:$WEB_PORT/api/status" 2>/dev/null | grep -q '"version":"1.9.112"'; then
+  echo "Robad 1.9.112 ya está activo en el puerto $WEB_PORT."
 elif curl -fsS "http://127.0.0.1:$WEB_PORT/" >/dev/null 2>&1; then
   fail "El puerto $WEB_PORT ya lo ocupa otra versión. Detén la sesión anterior de Robad y vuelve a iniciar."
 else
@@ -102,7 +102,7 @@ else
   ENGINE_REPLY="$(printf 'PING\nQUIT\n' | "$ENGINE_BIN" 2>&1 | head -n 1)"
   [[ "$ENGINE_REPLY" == "PONG,SPRING_PHYSICS_CPP,1" ]] || fail "Spring Physics no respondió correctamente: ${ENGINE_REPLY:-sin respuesta}"
 
-  echo "=== Iniciando Robad 1.9.111 en el puerto $WEB_PORT ==="
+  echo "=== Iniciando Robad 1.9.112 en el puerto $WEB_PORT ==="
   (
     cd "$ROBAD"
     nohup env PORT="$WEB_PORT" node server.js >> "$LOG_FILE" 2>&1 &
@@ -112,7 +112,7 @@ else
 
   READY=0
   for _ in $(seq 1 30); do
-    if curl -fsS "http://127.0.0.1:$WEB_PORT/api/status" 2>/dev/null | grep -q '"version":"1.9.111"'; then
+    if curl -fsS "http://127.0.0.1:$WEB_PORT/api/status" 2>/dev/null | grep -q '"version":"1.9.112"'; then
       READY=1
       break
     fi
@@ -121,7 +121,7 @@ else
   if [[ "$READY" != 1 ]]; then
     echo "Robad no arrancó. Últimas líneas del registro:"
     tail -n 60 "$LOG_FILE" || true
-    fail "No se pudo iniciar Robad 1.9.111."
+    fail "No se pudo iniciar Robad 1.9.112."
   fi
 fi
 
