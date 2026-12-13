@@ -57,13 +57,13 @@ if (!fs.existsSync(worldsDir) || !fs.statSync(worldsDir).isDirectory()) {
   console.error('No existe server/native-worlds/.');
   process.exit(1);
 }
-const rows = fs.readFileSync(catalogPath, 'utf8').split(/\\r?\\n/).filter(Boolean);
+const rows = fs.readFileSync(catalogPath, 'utf8').split(/\r?\n/).filter(Boolean);
 if (!rows.length) {
   console.error('El catálogo de juegos nativos está vacío.');
   process.exit(1);
 }
 for (const row of rows) {
-  const id = row.split('\\t', 1)[0];
+  const id = row.split('\t', 1)[0];
   if (!/^[A-Za-z0-9._-]{1,100}$/.test(id)) {
     console.error('ID inválido en el catálogo: ' + id);
     process.exit(1);
@@ -73,8 +73,8 @@ for (const row of rows) {
     console.error('Falta el mundo nativo: ' + id);
     process.exit(1);
   }
-  const firstLine = fs.readFileSync(file, 'utf8').split(/\\r?\\n/, 1)[0];
-  if (!/^SPAWN\\|[-+0-9.eE]+\\|[-+0-9.eE]+\\|[-+0-9.eE]+$/.test(firstLine)) {
+  const firstLine = fs.readFileSync(file, 'utf8').split(/\r?\n/, 1)[0];
+  if (!/^SPAWN\|[-+0-9.eE]+\\|[-+0-9.eE]+\\|[-+0-9.eE]+$/.test(firstLine)) {
     console.error('El mundo no tiene un punto SPAWN válido: ' + id);
     process.exit(1);
   }
@@ -98,7 +98,7 @@ else
   bash native-physics/build-termux.sh
   ENGINE_BIN="$ROBAD/native-physics/build/aemarcos-spring-physics"
   [[ -x "$ENGINE_BIN" ]] || fail "No se creó el ejecutable Spring Physics: $ENGINE_BIN"
-  ENGINE_REPLY="$(printf 'PING\\nQUIT\\n' | "$ENGINE_BIN" 2>&1 | head -n 1)"
+  ENGINE_REPLY="$(printf 'PING\nQUIT\n' | "$ENGINE_BIN" 2>&1 | head -n 1)"
   [[ "$ENGINE_REPLY" == "PONG,SPRING_PHYSICS_CPP,1" ]] || fail "Spring Physics no respondió correctamente: ${ENGINE_REPLY:-sin respuesta}"
 
   echo "=== Iniciando Robad 1.9.111 en el puerto $WEB_PORT ==="
