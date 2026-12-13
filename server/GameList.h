@@ -38,14 +38,17 @@ inline std::vector<GameEntry> publishedGames() {
         seen.insert(game.id);
         games.push_back(std::move(game));
     }
-    if (!games.empty()) return games;
-
-    // Safe fallback while the Robad web server has not yet generated the bridge file.
-    return {
+    // The three official experiences must always remain available, even when
+    // an older Robad web process wrote a partial/stale published-games.txt.
+    const std::vector<GameEntry> builtins = {
         {"classic-baseplate", "Robad Baseplate", "El mundo clásico para explorar y construir.", 0},
         {"classic-obby", "Obby clásico", "Una ruta de plataformas cuadradas y saltos.", 0},
         {"classic-stairs", "Escaleras 2008", "Una escalera de bloques con movimiento clásico.", 0}
     };
+    for (const auto& builtin : builtins) {
+        if (seen.insert(builtin.id).second) games.push_back(builtin);
+    }
+    return games;
 }
 
 // Encodes the list as "id,title,description,players;..." for MainActivity.
