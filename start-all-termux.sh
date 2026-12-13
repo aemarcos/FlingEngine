@@ -30,18 +30,22 @@ node -e 'if (Number(process.versions.node.split(".")[0]) < 18) process.exit(1)' 
 command -v clang++ >/dev/null 2>&1 || fail "Falta clang++. Ejecuta: pkg install clang -y"
 command -v curl >/dev/null 2>&1 || fail "Falta curl. Ejecuta: pkg install curl -y"
 
-# Preserve native account data if the user moved from an older FlingEngine folder.
-if [[ ! -s "$GAME/accounts.txt" ]]; then
-  for old_accounts in \
-    "$HOME/FlingEngine_v0.5.2/server/accounts.txt" \
-    "$HOME/FlingEngine_v0.5.1/server/accounts.txt"; do
-    if [[ -s "$old_accounts" ]]; then
-      cp -p "$old_accounts" "$GAME/accounts.txt"
-      echo "Se conservaron las cuentas nativas desde: $old_accounts"
-      break
-    fi
-  done
-fi
+# Preserve both native TCP accounts and Robad platform data when updating folders.
+for old_version in 0.5.11 0.5.10 0.5.9 0.5.8 0.5.7 0.5.6 0.5.5 0.5.4 0.5.3 0.5.2 0.5.1; do
+  old_root="$HOME/FlingEngine_v$old_version"
+  if [[ ! -s "$GAME/accounts.txt" && -s "$old_root/server/accounts.txt" ]]; then
+    cp -p "$old_root/server/accounts.txt" "$GAME/accounts.txt"
+    echo "Se conservaron las cuentas del servidor desde: $old_root/server/accounts.txt"
+  fi
+  if [[ ! -s "$ROBAD/data/accounts.json" && -d "$old_root/robad-platform/data" ]]; then
+    mkdir -p "$ROBAD/data"
+    cp -a "$old_root/robad-platform/data/." "$ROBAD/data/"
+    echo "Se conservaron los datos de Robad desde: $old_root/robad-platform/data"
+  fi
+  if [[ -s "$GAME/accounts.txt" && -s "$ROBAD/data/accounts.json" ]]; then
+    break
+  fi
+done
 
 validate_native_world_files() {
   node - "$GAME/published-games.txt" "$GAME/native-worlds" <<'NODE'
