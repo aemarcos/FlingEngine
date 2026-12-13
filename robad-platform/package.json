@@ -109,6 +109,7 @@
   "dependencies": {
     "express": "4.21.2",
     "fengari": "0.1.5",
-    "socket.io": "4.8.1"
+    "socket.io": "4.8.1",
+    "three": "0.164.1"
   }
 }
