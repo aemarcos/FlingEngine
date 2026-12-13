@@ -9,66 +9,115 @@
 #include <charconv>
 #include <fcntl.h>
 #include <poll.h>
+#include <chrono>
 
 namespace fling {
 
 bool NetClient::connectToServer(const std::string& host, int port, std::string& errorOut) {
     disconnect();
-    sockFd_ = socket(AF_INET, SOCK_STREAM, 0);
-    if (sockFd_ < 0) { errorOut = "socket() failed"; return false; }
+    if (host.empty() || port < 1 || port > 65535) {
+        errorOut = "host or port is invalid";
+        return false;
+    }
 
     struct addrinfo hints{}, *res = nullptr;
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_STREAM;
-    std::string portStr = std::to_string(port);
+    const std::string portStr = std::to_string(port);
 
     const int resolveResult = getaddrinfo(host.c_str(), portStr.c_str(), &hints, &res);
     if (resolveResult != 0 || !res) {
         errorOut = "could not resolve host: " + host;
-        close(sockFd_);
-        sockFd_ = -1;
         if (res) freeaddrinfo(res);
         return false;
     }
 
-    const int originalFlags = fcntl(sockFd_, F_GETFL, 0);
-    if (originalFlags < 0 || fcntl(sockFd_, F_SETFL, originalFlags | O_NONBLOCK) < 0) {
-        errorOut = "could not configure non-blocking socket";
-        freeaddrinfo(res);
-        close(sockFd_);
-        sockFd_ = -1;
-        return false;
-    }
+    // Keep retrying while Termux is starting up. The same 50-second budget
+    // also includes the login/world acknowledgement tracked by main.cpp.
+    constexpr auto responseTimeout = std::chrono::seconds(50);
+    constexpr int retryPauseMs = 350;
+    const auto deadline = std::chrono::steady_clock::now() + responseTimeout;
+    int lastError = ECONNREFUSED;
+    int connectedFlags = 0;
+    bool socketConnected = false;
 
-    int rc = ::connect(sockFd_, res->ai_addr, res->ai_addrlen);
-    freeaddrinfo(res);
-    if (rc != 0 && errno != EINPROGRESS) {
-        errorOut = "connect() failed (is the Termux server running on port " + portStr + "?)";
-        close(sockFd_);
-        sockFd_ = -1;
-        return false;
-    }
-    if (rc != 0) {
-        pollfd descriptor{};
-        descriptor.fd = sockFd_;
-        descriptor.events = POLLOUT;
-        int pollResult;
-        do { pollResult = ::poll(&descriptor, 1, 3500); }
-        while (pollResult < 0 && errno == EINTR);
-        int socketError = 0;
-        socklen_t errorLength = sizeof(socketError);
-        if (pollResult <= 0 ||
-            getsockopt(sockFd_, SOL_SOCKET, SO_ERROR, &socketError, &errorLength) != 0 ||
-            socketError != 0) {
-            errorOut = pollResult == 0 ? "connection timed out after 3.5 seconds" :
-                    "connect() failed (is the Termux server running on port " + portStr + "?)";
+    while (!socketConnected && std::chrono::steady_clock::now() < deadline) {
+        sockFd_ = socket(AF_INET, SOCK_STREAM, 0);
+        if (sockFd_ < 0) {
+            lastError = errno;
+            break;
+        }
+
+        const int originalFlags = fcntl(sockFd_, F_GETFL, 0);
+        if (originalFlags < 0 || fcntl(sockFd_, F_SETFL, originalFlags | O_NONBLOCK) < 0) {
+            lastError = errno;
             close(sockFd_);
             sockFd_ = -1;
-            return false;
+            break;
+        }
+
+        const int rc = ::connect(sockFd_, res->ai_addr, res->ai_addrlen);
+        if (rc == 0) {
+            socketConnected = true;
+            connectedFlags = originalFlags;
+        } else if (errno == EINPROGRESS) {
+            pollfd descriptor{};
+            descriptor.fd = sockFd_;
+            descriptor.events = POLLOUT;
+
+            while (std::chrono::steady_clock::now() < deadline) {
+                const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
+                        deadline - std::chrono::steady_clock::now()).count();
+                const int waitMs = static_cast<int>(std::max<std::int64_t>(1,
+                        std::min<std::int64_t>(remaining, 1000)));
+                int pollResult = ::poll(&descriptor, 1, waitMs);
+                if (pollResult == 0) continue;
+                if (pollResult < 0 && errno == EINTR) continue;
+                if (pollResult < 0) {
+                    lastError = errno;
+                    break;
+                }
+
+                int socketError = 0;
+                socklen_t errorLength = sizeof(socketError);
+                if (getsockopt(sockFd_, SOL_SOCKET, SO_ERROR,
+                               &socketError, &errorLength) != 0) {
+                    lastError = errno;
+                    break;
+                }
+                if (socketError == 0) {
+                    socketConnected = true;
+                    connectedFlags = originalFlags;
+                } else {
+                    lastError = socketError;
+                }
+                break;
+            }
+        } else {
+            lastError = errno;
+        }
+
+        if (!socketConnected) {
+            close(sockFd_);
+            sockFd_ = -1;
+            if (std::chrono::steady_clock::now() < deadline) {
+                ::poll(nullptr, 0, retryPauseMs);
+            }
         }
     }
 
-    if (fcntl(sockFd_, F_SETFL, originalFlags) < 0) {
+    freeaddrinfo(res);
+    if (!socketConnected) {
+        errorOut = "Termux server did not accept a connection within 50 seconds ("
+                + std::string(std::strerror(lastError)) + ")";
+        if (sockFd_ >= 0) {
+            close(sockFd_);
+            sockFd_ = -1;
+        }
+        return false;
+    }
+
+    if (fcntl(sockFd_, F_SETFL, connectedFlags) < 0) {
         errorOut = "could not restore socket mode";
         close(sockFd_);
         sockFd_ = -1;
@@ -79,7 +128,6 @@ bool NetClient::connectToServer(const std::string& host, int port, std::string& 
     readThread_ = std::thread(&NetClient::readLoop, this);
     return true;
 }
-
 void NetClient::disconnect() {
     // readLoop() can set connected_ to false before the owner destroys this
     // object. Always join a started thread, even when the peer disconnected.
