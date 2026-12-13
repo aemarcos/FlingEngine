@@ -11,6 +11,9 @@ const html = read('robad-platform/public/index.html');
 const css = read('robad-platform/public/style.css');
 const client = read('robad-platform/public/client.js');
 const native = read('app/src/main/java/com/flingengine/game/GameNativeActivity.java');
+const engine = read('app/src/main/cpp/main.cpp');
+const protocol = read('app/src/main/cpp/network/Protocol.h');
+const nativeServer = read('server/main.cpp');
 
 assert.match(html, /id="joinOverlay"/, 'Web join overlay must remain in the page');
 assert.match(html, /class="join-loader-square"/, 'Web loader must use the rotating square');
@@ -40,4 +43,10 @@ assert.match(native, /joiningStages/, 'Native loader must show loading stages');
 assert.match(native, /getIntExtra\("game_thumbnail_res"/, 'Native loader must retain the game thumbnail');
 assert.match(native, /getStringExtra\("game_title"/, 'Native loader must retain the game title');
 
-console.log('Join animation checks passed (web + Android native).');
+assert.match(protocol, /GameWorldLoading = 14/, 'The native protocol must acknowledge world loading');
+assert.match(nativeServer, /MsgType::GameWorldLoading/, 'The server must acknowledge a world request before sending it');
+assert.match(engine, /case proto::MsgType::GameWorldLoading:/, 'The Android client must handle the world-loading acknowledgement');
+assert.match(engine, /worldRequestRetryCount >= 4/, 'An incompatible old server must not keep the join screen spinning forever');
+assert.match(engine, /world transfer has NO[\\s\\S]{0,80}timeout/, 'A slow world transfer must remain unlimited after server acknowledgement');
+
+console.log('Join animation and native world handshake checks passed.');
