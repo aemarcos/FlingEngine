@@ -212,8 +212,12 @@ void handleClient(int fd) {
                 if (fields.size() == 2 && g_accounts->checkLogin(fields[0], fields[1])) {
                     std::lock_guard<std::mutex> lock(g_clientsMutex);
                     g_clients[fd].playerName = fields[0];
+                    printf("[Auth] login accepted for %s (fd=%d)\\n", fields[0].c_str(), fd);
+                    fflush(stdout);
                     sendMessage(fd, {proto::MsgType::LoginOk, fields[0]});
                 } else {
+                    printf("[Auth] login rejected (fd=%d)\\n", fd);
+                    fflush(stdout);
                     sendMessage(fd, {proto::MsgType::LoginFail, "invalid credentials"});
                 }
                 break;
@@ -235,7 +239,11 @@ void handleClient(int fd) {
                     playerName = g_clients[fd].playerName;
                 }
                 if (playerName.empty()) break;
+                printf("[WorldSync] request from %s for game '%s'\\n", playerName.c_str(), payload.c_str());
+                fflush(stdout);
                 const std::string world = loadNativeGameWorld(payload);
+                printf("[WorldSync] response for '%s': %zu bytes\\n", payload.c_str(), world.size());
+                fflush(stdout);
                 sendMessage(fd, {proto::MsgType::GameWorldResponse, world});
                 break;
             }
