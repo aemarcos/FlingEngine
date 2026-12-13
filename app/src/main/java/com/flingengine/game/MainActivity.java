@@ -599,10 +599,12 @@ public class MainActivity extends Activity {
                     : "Sesión iniciada como " + loggedInUser + ", pero no se pudo guardar el acceso en este dispositivo.",
                     !sessionSaved);
             updateAuthControls();
+            // Fetch native game list immediately. Robad REST login/wallet can
+            // be slower on mobile data and must never hold up the play menu.
+            io.execute(net::nativeRequestGameList);
             final String webUser = loggedInUser;
             final String webPassword = activePassword;
             if (webUser != null && webPassword != null) syncRobadApiSession(webUser, webPassword);
-            io.execute(net::nativeRequestGameList);
         } else if (type == 4 || type == 99) {
             // A rejected auto-login or a generic server error must not erase the
             // encrypted device session. Temporary server/account-file problems
