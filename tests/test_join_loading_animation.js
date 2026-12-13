@@ -47,6 +47,6 @@ assert.match(protocol, /GameWorldLoading = 14/, 'The native protocol must acknow
 assert.match(nativeServer, /MsgType::GameWorldLoading/, 'The server must acknowledge a world request before sending it');
 assert.match(engine, /case proto::MsgType::GameWorldLoading:/, 'The Android client must handle the world-loading acknowledgement');
 assert.match(engine, /worldRequestRetryCount >= 4/, 'An incompatible old server must not keep the join screen spinning forever');
-assert.match(engine, /world transfer has NO[\\s\\S]{0,80}timeout/, 'A slow world transfer must remain unlimited after server acknowledgement');
+assert.match(engine, /waiting without a load timeout/, 'A slow world transfer must remain unlimited after server acknowledgement');
 
 console.log('Join animation and native world handshake checks passed.');
