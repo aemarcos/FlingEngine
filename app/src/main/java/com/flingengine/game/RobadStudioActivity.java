@@ -116,7 +116,7 @@ public final class RobadStudioActivity extends Activity {
         if (isFinishing() || root.indexOfChild(webView) < 0) return;
         root.removeView(webView);
         TextView message = new TextView(this);
-        message.setText("No se pudo conectar con Robad Studio.\n\nAbre Termux y ejecuta:\n\ncd ~/FlingEngine_v0.5.12\nbash start-all-termux.sh 7777\n\nMantén Termux ejecutándose y vuelve a abrir Robad Studio.");
+        message.setText("No se pudo conectar con Robad Studio.\n\nAbre Termux y ejecuta:\n\ncd ~/FlingEngine_v0.5.13\nbash start-all-termux.sh 7777\n\nMantén Termux ejecutándose y vuelve a abrir Robad Studio.");
         message.setTextColor(Color.WHITE);
         message.setTextSize(15);
         message.setGravity(Gravity.CENTER);
