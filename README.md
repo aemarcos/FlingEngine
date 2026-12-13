@@ -1,4 +1,4 @@
-# FlingEngine 0.5.4
+# FlingEngine / Robad 0.5.13
 
 FlingEngine es un cliente de juego 3D Android nativo: movimiento, colisiones,
 Fling, simulación del personaje y red de partida corren en C++ dentro del
@@ -108,34 +108,40 @@ tests/                  Pruebas C++ portables
 
 ## Instalación y ejecución en Termux
 
-Extrae el ZIP en el directorio privado HOME de Termux, no en
-`~/storage/downloads`. Android monta el almacenamiento compartido con una
-restricción `noexec`, que causa `Permission denied` al lanzar el binario C++.
+Usa la carpeta privada HOME de Termux. No ejecutes los binarios desde
+`~/storage/downloads`, porque Android puede bloquearlos con `noexec`.
 
 ```bash
 pkg update -y
-pkg install -y unzip clang nodejs-lts curl
-mkdir -p "$HOME/FlingEngine_v0.5.3"
-unzip -oq "$HOME/storage/downloads/FlingEngine_v0.5.3_SESSION_GAME_STABILITY.zip" -d "$HOME"
-cd "$HOME/FlingEngine_v0.5.3"
+pkg install -y git clang nodejs-lts curl
+
+git clone --depth 1 https://github.com/aemarcos/FlingEngine.git "$HOME/FlingEngine_v0.5.13" || exit 1
+cd "$HOME/FlingEngine_v0.5.13" || exit 1
 bash start-all-termux.sh 7777
 ```
 
-La primera ejecución instala dependencias de Node.js en `robad-platform/`.
-Necesitas conexión a Internet para esa instalación y para la librería Three.js
-que Robad carga desde su CDN. Luego abre FlingEngine y pulsa **Abrir Robad
-Studio**. Mantén Termux abierto mientras usas los servidores.
+Al actualizar desde una carpeta anterior, el supervisor intenta conservar
+`server/accounts.txt` y `robad-platform/data/` sin sobrescribir datos nuevos.
+La primera ejecución instala las dependencias de Robad, incluido Three.js
+0.164.1. Studio sirve Three.js desde el propio servidor local y no depende
+del CDN para cargar su motor 3D.
 
-Para detener solo el servidor web Robad si se arrancó desde otro terminal:
+Espera a que Termux muestre que Robad Studio está disponible. Abre
+`http://127.0.0.1:8081/studio` desde este teléfono. El servidor TCP del juego
+escucha en el puerto `7777`; en FlingEngine local usa host `127.0.0.1` y
+puerto `7777`. Para otro teléfono de la misma Wi-Fi, usa la IP LAN del teléfono
+servidor y el puerto `7777`.
+
+El servidor requiere la versión web Robad 1.9.112. Si el supervisor detecta
+otra versión antigua usando el puerto 8081 o 7777, detén esa sesión previa con
+`CTRL+C` antes de arrancar la nueva.
+
+Para detener solo Robad cuando lo hayas iniciado desde otra sesión:
 
 ```bash
-cd "$HOME/FlingEngine_v0.5.3"
+cd "$HOME/FlingEngine_v0.5.13"
 bash stop-robad-termux.sh
 ```
-
-Para jugar localmente, deja host `127.0.0.1` y puerto `7777`. Otro teléfono
-en la misma Wi-Fi debe usar la IP LAN del teléfono servidor y puerto `7777`.
-Studio local permanece en `127.0.0.1:8081`.
 
 ## Cuentas y privacidad
 
