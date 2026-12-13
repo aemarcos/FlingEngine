@@ -40,6 +40,11 @@ struct GameState {
     std::unordered_map<std::string, size_t> remoteIndices;
 
     bool rendererReady = false;
+    bool worldLoaded = false;
+    bool worldLoadFailed = false;
+    bool loginPending = false;
+    bool worldRequestPending = false;
+    float worldWaitSeconds = 0.f;
     bool jumpQueued = false;
     bool resetQueued = false;
     bool chatQueued = false;
@@ -308,9 +313,26 @@ bool parseNativeFloat(const std::string& text, float& value) {
     }
 }
 
-void applyNativeGameWorld(GameState& gs, const std::string& payload) {
+void failNativeGameWorld(GameState& gs, android_app* app, const std::string& reason) {
+    // Never leave the previous game's geometry visible when the next world fails to load.
+    gs.world.clearBlocks();
+    gs.spawnPosition = {0.f, 0.90f, 0.f};
+    gs.player.resetToSpawn(gs.spawnPosition);
+    gs.flingSystem.reset();
+    gs.remotePlayers.clear();
+    gs.remoteIndices.clear();
+    gs.worldLoaded = false;
+    gs.worldLoadFailed = true;
+    gs.loginPending = false;
+    gs.worldRequestPending = false;
+    LOGW("game world '%s' failed to load: %s", gs.gameId.c_str(), reason.c_str());
+    callActivityString(app, "onGameWorldError", reason);
+}
+
+void applyNativeGameWorld(GameState& gs, const std::string& payload, android_app* app) {
     if (payload.empty()) {
-        LOGW("native game world file is empty; keeping fallback playground");
+        failNativeGameWorld(gs, app,
+                "El servidor no encontró el archivo de este juego. Comprueba la sincronización de mundos en Termux.");
         return;
     }
 
@@ -353,9 +375,12 @@ void applyNativeGameWorld(GameState& gs, const std::string& payload) {
     }
 
     if (!spawnFound) {
-        LOGW("native world response did not include a valid spawn point");
+        failNativeGameWorld(gs, app,
+                "El archivo del juego llegó incompleto: falta un punto SPAWN válido. No se conservará el mapa anterior.");
         return;
     }
+
+    // Build the new scene off to the side, then replace the previous world atomically.
     gs.world.clearBlocks();
     for (const Block& block : blocks) gs.world.addBlock(block);
     gs.spawnPosition = {spawn.x, spawn.y + gs.player.body.height * 0.5f, spawn.z};
@@ -363,6 +388,10 @@ void applyNativeGameWorld(GameState& gs, const std::string& payload) {
     gs.flingSystem.reset();
     gs.remotePlayers.clear();
     gs.remoteIndices.clear();
+    gs.worldLoaded = true;
+    gs.worldLoadFailed = false;
+    gs.loginPending = false;
+    gs.worldRequestPending = false;
     LOGI("loaded Studio world '%s': %zu blocks, spawn %.2f %.2f %.2f",
          gs.gameId.c_str(), blocks.size(), gs.spawnPosition.x, gs.spawnPosition.y, gs.spawnPosition.z);
 }
@@ -372,19 +401,26 @@ void handleNetMessages(GameState& gs, android_app* app) {
         switch (msg.type) {
             case proto::MsgType::LoginOk:
                 LOGI("game socket authenticated as %s", msg.payload.c_str());
+                gs.loginPending = false;
+                gs.worldWaitSeconds = 0.f;
                 gs.net.send({proto::MsgType::GameListRequest, ""});
                 if (!gs.gameId.empty()) {
+                    gs.worldRequestPending = true;
                     gs.net.send({proto::MsgType::GameWorldRequest, gs.gameId});
+                    LOGI("requested native world for game '%s'", gs.gameId.c_str());
+                } else {
+                    failNativeGameWorld(gs, app, "La partida no tiene un identificador de juego válido.");
                 }
                 break;
             case proto::MsgType::LoginFail:
                 LOGW("game socket login failed: %s", msg.payload.c_str());
+                failNativeGameWorld(gs, app, "No se pudo autenticar la sesión del juego. Vuelve al menú e inicia sesión otra vez.");
                 break;
             case proto::MsgType::GameListResponse:
                 LOGI("game list from server: %s", msg.payload.c_str());
                 break;
             case proto::MsgType::GameWorldResponse:
-                applyNativeGameWorld(gs, msg.payload);
+                applyNativeGameWorld(gs, msg.payload, app);
                 break;
             case proto::MsgType::PositionBroadcast:
                 updateRemotePlayer(gs, msg.payload);
@@ -536,8 +572,6 @@ void android_main(struct android_app* app) {
     app->onAppCmd = onAppCmd;
     app->onInputEvent = onInput;
 
-    setupWorld(gs.world);
-
     IntentExtras extras = readIntentExtras(app);
     gs.gameId = extras.gameId;
     gs.player.playerName = extras.playerName;
@@ -549,14 +583,19 @@ void android_main(struct android_app* app) {
     if (gs.net.connectToServer(extras.serverHost, extras.serverPort, netErr)) {
         setActiveGameChatClient(&gs.net);
         if (!extras.playerName.empty() && !extras.playerPassword.empty()) {
-            // NativeActivity opens its own socket, so it must authenticate that
-            // socket again before the server will relay player positions.
+            // NativeActivity opens its own socket, so it must authenticate this
+            // socket before requesting the selected game's independent world.
+            gs.loginPending = true;
+            gs.worldWaitSeconds = 0.f;
             gs.net.send({proto::MsgType::Login, extras.playerName + "|" + extras.playerPassword});
         } else {
-            LOGW("connected without login credentials; multiplayer relay is disabled");
+            failNativeGameWorld(gs, app,
+                    "No hay una sesión iniciada. Vuelve al menú de Robad e inicia sesión antes de entrar a un juego.");
         }
     } else {
-        LOGW("could not connect to server: %s", netErr.c_str());
+        LOGW("could not connect to server: %s; loading the local fallback playground", netErr.c_str());
+        setupWorld(gs.world);
+        gs.worldLoaded = true;
     }
 
     using Clock = std::chrono::steady_clock;
@@ -614,6 +653,14 @@ void android_main(struct android_app* app) {
         joinElapsedSeconds += dt;
 
         handleNetMessages(gs, app);
+        if ((gs.loginPending || gs.worldRequestPending) &&
+            !gs.worldLoaded && !gs.worldLoadFailed) {
+            gs.worldWaitSeconds += dt;
+            if (gs.worldWaitSeconds >= 12.f) {
+                failNativeGameWorld(gs, app,
+                        "El servidor tardó demasiado en entregar el mundo seleccionado. Revisa el servidor TCP y los archivos native-worlds en Termux.");
+            }
+        }
         if (gs.chatQueued) {
             gs.chatQueued = false;
             callActivityVoid(app, "requestChatInput");
@@ -668,7 +715,7 @@ void android_main(struct android_app* app) {
                                 gs.camera, gs.moveX, gs.moveZ);
         // Let the first real 3D frame reach the screen before hiding the
         // full-screen Java join card. Java enforces its minimum display time.
-        if (!joinReadyNotified && joinElapsedSeconds >= 1.85f) {
+        if (!joinReadyNotified && gs.worldLoaded && joinElapsedSeconds >= 1.85f) {
             callActivityVoid(app, "onGameReady");
             joinReadyNotified = true;
         }
