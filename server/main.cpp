@@ -37,6 +37,7 @@ namespace {
 struct ClientConn {
     int fd = -1;
     std::string playerName; // empty until logged in
+    unsigned int failedAuthAttempts = 0;
 };
 
 std::mutex g_clientsMutex;
@@ -157,6 +158,14 @@ std::string resolveAccountsPath(const char* argv0) {
     return localPath;
 }
 
+bool recordFailedAuthAttempt(int fd) {
+    std::lock_guard<std::mutex> lock(g_clientsMutex);
+    auto found = g_clients.find(fd);
+    if (found == g_clients.end()) return true;
+    ++found->second.failedAuthAttempts;
+    return found->second.failedAuthAttempts >= 5;
+}
+
 std::string cleanChatText(const std::string& input) {
     std::string clean;
     clean.reserve(std::min<size_t>(input.size(), 240));
@@ -200,10 +209,12 @@ void handleClient(int fd) {
                     {
                         std::lock_guard<std::mutex> lock(g_clientsMutex);
                         g_clients[fd].playerName = fields[0];
+                        g_clients[fd].failedAuthAttempts = 0;
                     }
                     sendMessage(fd, {proto::MsgType::LoginOk, fields[0]});
                 } else {
                     sendMessage(fd, {proto::MsgType::LoginFail, err.empty() ? "bad request" : err});
+                    if (recordFailedAuthAttempt(fd)) shutdown(fd, SHUT_RDWR);
                 }
                 break;
             }
@@ -212,9 +223,11 @@ void handleClient(int fd) {
                 if (fields.size() == 2 && g_accounts->checkLogin(fields[0], fields[1])) {
                     std::lock_guard<std::mutex> lock(g_clientsMutex);
                     g_clients[fd].playerName = fields[0];
+                    g_clients[fd].failedAuthAttempts = 0;
                     sendMessage(fd, {proto::MsgType::LoginOk, fields[0]});
                 } else {
                     sendMessage(fd, {proto::MsgType::LoginFail, "invalid credentials"});
+                    if (recordFailedAuthAttempt(fd)) shutdown(fd, SHUT_RDWR);
                 }
                 break;
             }
@@ -289,7 +302,12 @@ void handleClient(int fd) {
 
 int main(int argc, char** argv) {
     int port = (argc >= 2) ? std::atoi(argv[1]) : 7777;
+    const std::string bindHost = (argc >= 3) ? argv[2] : "0.0.0.0";
     std::string accountsPath = resolveAccountsPath(argc > 0 ? argv[0] : nullptr);
+    if (port < 1 || port > 65535) {
+        fprintf(stderr, "Invalid server port: %d\n", port);
+        return 1;
+    }
 
     Accounts accounts(accountsPath);
     g_accounts = &accounts;
@@ -302,7 +320,11 @@ int main(int argc, char** argv) {
 
     sockaddr_in addr{};
     addr.sin_family = AF_INET;
-    addr.sin_addr.s_addr = INADDR_ANY;
+    if (::inet_pton(AF_INET, bindHost.c_str(), &addr.sin_addr) != 1) {
+        fprintf(stderr, "Invalid IPv4 bind address: %s\n", bindHost.c_str());
+        close(listenFd);
+        return 1;
+    }
     addr.sin_port = htons(static_cast<uint16_t>(port));
 
     if (bind(listenFd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) != 0) {
@@ -311,7 +333,7 @@ int main(int argc, char** argv) {
     }
     if (listen(listenFd, 16) != 0) { perror("listen"); return 1; }
 
-    printf("FlingEngine server listening on port %d\n", port);
+    printf("FlingEngine server listening on %s:%d\n", bindHost.c_str(), port);
     printf("Accounts file: %s\n", accountsPath.c_str());
 
     while (true) {

@@ -16,7 +16,9 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.content.Intent;
 import android.util.Log;
+import java.io.IOException;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -56,14 +58,25 @@ public class GameNativeActivity extends NativeActivity {
         }
     };
     private boolean rendererErrorShown;
+    private TlsTcpBridge publicTlsBridge;
+    private String publicTlsBridgeError;
 
     private static native void nativeSendChat(String message);
     private static native void nativeSetFaceBitmap(Bitmap bitmap);
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        preparePublicGameTransport();
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (publicTlsBridgeError != null) {
+            ui.post(() -> new AlertDialog.Builder(this)
+                    .setTitle("No se pudo preparar la conexión segura")
+                    .setMessage(publicTlsBridgeError)
+                    .setPositiveButton("Volver", (dialog, which) -> finish())
+                    .setCancelable(false)
+                    .show());
+        }
         hideSystemBars();
         joiningStartedAt = SystemClock.uptimeMillis();
         buildOverlay();
@@ -82,6 +95,31 @@ public class GameNativeActivity extends NativeActivity {
             } finally {
                 if (!face.isRecycled()) face.recycle();
             }
+        }
+    }
+
+    /**
+     * C++ continues using the current framed TCP protocol; this loopback relay
+     * wraps public game traffic in certificate-verified TLS.
+     */
+    private void preparePublicGameTransport() {
+        Intent launch = getIntent();
+        if (launch == null) return;
+        String host = launch.getStringExtra("server_host");
+        int port = launch.getIntExtra("server_port", 7777);
+        if (!NetBridge.requiresTls(host)) return;
+        try {
+            publicTlsBridge = new TlsTcpBridge(host, port);
+            int localPort = publicTlsBridge.start();
+            launch.putExtra("server_host", "127.0.0.1");
+            launch.putExtra("server_port", localPort);
+            setIntent(launch);
+        } catch (IOException | IllegalArgumentException error) {
+            publicTlsBridgeError = "No se pudo iniciar el puente TLS local: " + error.getMessage()
+                    + "\n\nComprueba el dominio, el certificado TLS del servidor y vuelve a intentarlo.";
+            launch.putExtra("server_host", "127.0.0.1");
+            launch.putExtra("server_port", 1);
+            setIntent(launch);
         }
     }
 
@@ -419,6 +457,10 @@ public class GameNativeActivity extends NativeActivity {
 
     @Override
     protected void onDestroy() {
+        if (publicTlsBridge != null) {
+            publicTlsBridge.close();
+            publicTlsBridge = null;
+        }
         ui.removeCallbacks(joiningStatusCycle);
         if (joiningDialog != null && joiningDialog.isShowing()) joiningDialog.dismiss();
         joiningDialog = null;

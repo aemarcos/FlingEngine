@@ -23,7 +23,7 @@ import android.graphics.Typeface;
 /** Runs the complete Robad 1.9.110 Studio/web platform locally inside FlingEngine. */
 public final class RobadStudioActivity extends Activity {
     private static final int FILE_PICKER_REQUEST = 7104;
-    private static final String STUDIO_URL = "http://127.0.0.1:8081/studio";
+    private String studioUrl = "http://127.0.0.1:8081/studio";
 
     private WebView webView;
     private ValueCallback<Uri[]> fileChooserCallback;
@@ -34,8 +34,13 @@ public final class RobadStudioActivity extends Activity {
         super.onCreate(savedInstanceState);
         getWindow().setStatusBarColor(Color.rgb(13, 24, 39));
         getWindow().setNavigationBarColor(Color.rgb(13, 24, 39));
+        String requestedUrl = getIntent() == null ? null : getIntent().getStringExtra("studio_url");
+        if (requestedUrl != null && (requestedUrl.startsWith("https://") || requestedUrl.startsWith("http://")) &&
+                !requestedUrl.contains("@") && !requestedUrl.contains("\\")) {
+            studioUrl = requestedUrl;
+        }
         buildWebView();
-        webView.loadUrl(STUDIO_URL);
+        webView.loadUrl(studioUrl);
     }
 
     private void buildWebView() {
@@ -116,7 +121,8 @@ public final class RobadStudioActivity extends Activity {
         if (isFinishing() || root.indexOfChild(webView) < 0) return;
         root.removeView(webView);
         TextView message = new TextView(this);
-        message.setText("No se pudo conectar con Robad Studio.\n\nAbre Termux y ejecuta:\n\ncd ~/FlingEngine_v0.5.3\nbash start-all-termux.sh\n\nMantén Termux ejecutándose y vuelve a abrir Robad Studio.");
+        message.setText("No se pudo conectar con Robad Studio en:\n" + studioUrl +
+                "\n\nComprueba que el servidor Robad esté encendido y que el dominio/DNS apunte a tu teléfono.");
         message.setTextColor(Color.WHITE);
         message.setTextSize(15);
         message.setGravity(Gravity.CENTER);
@@ -128,7 +134,7 @@ public final class RobadStudioActivity extends Activity {
             root.removeView(message);
             root.removeView(retry);
             root.addView(webView, new LinearLayout.LayoutParams(-1, 0, 1f));
-            webView.loadUrl(STUDIO_URL);
+            webView.loadUrl(studioUrl);
         });
         root.addView(retry, new LinearLayout.LayoutParams(-1, dp(52)));
     }

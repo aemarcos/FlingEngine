@@ -1,4 +1,4 @@
-# FlingEngine 0.5.4
+# FlingEngine 0.5.10
 
 FlingEngine es un cliente de juego 3D Android nativo: movimiento, colisiones,
 Fling, simulación del personaje y red de partida corren en C++ dentro del
@@ -114,7 +114,7 @@ restricción `noexec`, que causa `Permission denied` al lanzar el binario C++.
 
 ```bash
 pkg update -y
-pkg install -y unzip clang nodejs-lts curl
+pkg install -y unzip clang nodejs-lts curl openssl
 mkdir -p "$HOME/FlingEngine_v0.5.3"
 unzip -oq "$HOME/storage/downloads/FlingEngine_v0.5.3_SESSION_GAME_STABILITY.zip" -d "$HOME"
 cd "$HOME/FlingEngine_v0.5.3"
@@ -159,7 +159,7 @@ g++ -std=c++17 -Wall -Wextra -Wpedantic tests/test_character.cpp -o /tmp/test_ch
 /tmp/test_character
 g++ -std=c++17 -Wall -Wextra -Wpedantic tests/test_fling_thresholds.cpp -o /tmp/test_fling_thresholds
 /tmp/test_fling_thresholds
-g++ -std=c++17 -Wall -Wextra -Wpedantic tests/test_accounts.cpp -o /tmp/test_accounts
+g++ -std=c++17 -Wall -Wextra -Wpedantic tests/test_accounts.cpp -o /tmp/test_accounts -lcrypto
 /tmp/test_accounts
 clang++ -std=c++17 -Wall -Wextra -Wpedantic -pthread server/main.cpp -o /tmp/fling_server_test
 ```
@@ -182,3 +182,8 @@ y descarga `FlingEngine-v0.5.4-debug-apk`, `FlingEngine-v0.5.4-release-apk` o
 `FlingEngine-v0.5.4-release-aab`. La AAB es el formato para Play Console; la
 APK debug es para probar localmente. Para capturar el cierre del juego en el teléfono,
 ejecuta `bash capture-game-crash-termux.sh` antes de probar una partida.
+
+
+## Hosting público directo (sin túneles)
+
+La configuración de dominio público, DNS, TLS y reenvío de puertos está documentada en [PUBLIC_HOSTING_TERMUX.md](PUBLIC_HOSTING_TERMUX.md). En modo público, la aplicación usa TLS para conexiones a dominios públicos; el servidor TCP de juego queda ligado a loopback detrás de un proxy TLS. No reenvíes los puertos internos 8081 ni 7778 al Internet.
