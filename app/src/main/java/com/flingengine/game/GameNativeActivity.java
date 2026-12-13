@@ -224,7 +224,7 @@ public class GameNativeActivity extends NativeActivity {
         // A compact card keeps the game thumbnail and title centered, while the
         // Robad cube sits in the card's lower-right corner like the classic join UI.
         FrameLayout loadingCard = new FrameLayout(this);
-        loadingCard.setBackground(rounded(0xFFF0F0F0, 0xFFE0E0E0));
+        loadingCard.setBackground(rounded(Color.WHITE, 0xFFE0E0E0));
         content.setPadding(dp(20), dp(16), dp(20), dp(64));
         FrameLayout.LayoutParams columnParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
