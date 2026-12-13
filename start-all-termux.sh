@@ -74,7 +74,7 @@ for (const row of rows) {
     process.exit(1);
   }
   const firstLine = fs.readFileSync(file, 'utf8').split(/\r?\n/, 1)[0];
-  if (!/^SPAWN\|[-+0-9.eE]+\\|[-+0-9.eE]+\\|[-+0-9.eE]+$/.test(firstLine)) {
+  if (!/^SPAWN\|[-+0-9.eE]+\|[-+0-9.eE]+\|[-+0-9.eE]+$/.test(firstLine)) {
     console.error('El mundo no tiene un punto SPAWN válido: ' + id);
     process.exit(1);
   }
