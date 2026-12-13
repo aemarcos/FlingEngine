@@ -420,8 +420,8 @@ public class GameNativeActivity extends NativeActivity {
 
             // The head is the small rounded square near the upper-middle of the
             // supplied Robad mark. Keep the mark still and animate this cube only.
-            float cubeCenterX = left + size * 0.393f;
-            float cubeCenterY = top + size * 0.305f;
+            float cubeCenterX = left + size * 0.45f;
+            float cubeCenterY = top + size * 0.34f;
             canvas.save();
             canvas.rotate(rotationForElapsed(SystemClock.uptimeMillis() - startTime),
                     cubeCenterX, cubeCenterY);
