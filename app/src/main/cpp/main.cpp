@@ -41,10 +41,14 @@ struct GameState {
 
     bool rendererReady = false;
     bool worldLoaded = false;
+    bool nativeSocketConnected = false;
     bool loginReceived = false;
+    bool loginRequestPending = false;
     bool worldRequestPending = false;
     bool worldLoadFailed = false;
+    float loginRetryTimer = 0.f;
     float worldRequestRetryTimer = 0.f;
+    std::string loginPayload;
     bool jumpQueued = false;
     bool resetQueued = false;
     bool chatQueued = false;
@@ -399,6 +403,7 @@ void handleNetMessages(GameState& gs, android_app* app) {
         switch (msg.type) {
             case proto::MsgType::LoginOk:
                 gs.loginReceived = true;
+                gs.loginRequestPending = false;
                 LOGI("game socket authenticated as %s", msg.payload.c_str());
                 gs.net.send({proto::MsgType::GameListRequest, ""});
                 if (!gs.gameId.empty()) {
@@ -586,11 +591,15 @@ void android_main(struct android_app* app) {
 
     std::string netErr;
     if (gs.net.connectToServer(extras.serverHost, extras.serverPort, netErr)) {
+        gs.nativeSocketConnected = true;
         setActiveGameChatClient(&gs.net);
         if (!extras.playerName.empty() && !extras.playerPassword.empty()) {
             // NativeActivity opens its own socket, so it must authenticate this
             // socket before requesting the selected game's independent world.
-            gs.net.send({proto::MsgType::Login, extras.playerName + "|" + extras.playerPassword});
+            gs.loginPayload = extras.playerName + "|" + extras.playerPassword;
+            gs.net.send({proto::MsgType::Login, gs.loginPayload});
+            gs.loginRequestPending = true;
+            gs.loginRetryTimer = 0.f;
         } else {
             failNativeGameWorld(gs, app,
                     "No hay una sesión iniciada. Vuelve al menú de Robad e inicia sesión antes de entrar a un juego.");
@@ -658,11 +667,18 @@ void android_main(struct android_app* app) {
         handleNetMessages(gs, app);
         // No imposemos un timeout al tamaño del mundo. Si el socket sigue conectado
         // pero la respuesta no llegó, repetimos la petición sin cerrar la pantalla.
-        if (!gs.worldLoaded && !gs.worldLoadFailed && gs.loginReceived) {
+        if (!gs.worldLoaded && !gs.worldLoadFailed && gs.nativeSocketConnected) {
             if (!gs.net.isConnected()) {
                 failNativeGameWorld(gs, app,
                         "Se perdió la conexión con el servidor antes de recibir el mundo. Revisa que el servidor nativo de Termux siga activo en el puerto 7777.");
-            } else if (gs.worldRequestPending) {
+            } else if (!gs.loginReceived && gs.loginRequestPending) {
+                gs.loginRetryTimer += dt;
+                if (gs.loginRetryTimer >= 5.f) {
+                    gs.net.send({proto::MsgType::Login, gs.loginPayload});
+                    gs.loginRetryTimer = 0.f;
+                    LOGW("login response still pending; retrying authentication");
+                }
+            } else if (gs.loginReceived && gs.worldRequestPending) {
                 gs.worldRequestRetryTimer += dt;
                 if (gs.worldRequestRetryTimer >= 5.f) {
                     gs.net.send({proto::MsgType::GameWorldRequest, gs.gameId});
