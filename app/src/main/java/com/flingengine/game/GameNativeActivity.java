@@ -328,6 +328,7 @@ public class GameNativeActivity extends NativeActivity {
                     joiningDialog = null;
                     joiningOverlay = null;
                     joiningStatusText = null;
+                    waitingServerText = null;
                 }
             }, delay);
         });
@@ -343,6 +344,7 @@ public class GameNativeActivity extends NativeActivity {
             joiningDialog = null;
             joiningOverlay = null;
             joiningStatusText = null;
+            waitingServerText = null;
             String message = (detail == null || detail.trim().isEmpty())
                     ? "No se pudo cargar el mundo seleccionado."
                     : detail;
@@ -470,6 +472,7 @@ public class GameNativeActivity extends NativeActivity {
             joiningDialog = null;
             joiningOverlay = null;
             joiningStatusText = null;
+            waitingServerText = null;
             String message = (detail == null || detail.trim().isEmpty())
                     ? "El motor gráfico no pudo iniciar en este dispositivo."
                     : detail;
@@ -517,6 +520,8 @@ public class GameNativeActivity extends NativeActivity {
         if (joiningDialog != null && joiningDialog.isShowing()) joiningDialog.dismiss();
         joiningDialog = null;
         joiningOverlay = null;
+        joiningStatusText = null;
+        waitingServerText = null;
         super.onDestroy();
     }
 
