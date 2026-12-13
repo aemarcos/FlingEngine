@@ -145,7 +145,20 @@ async function main() {
     assert.equal(response.type, 13, 'Server must respond with the native world');
     assert.equal(response.payload, world, 'Server must send the correct world file from its server directory');
 
-    console.log('Native server world handshake passed (LoginOk -> GameWorldLoading -> GameWorldResponse).');
+    // The three official games must remain playable even when a stale/older
+    // Robad web process did not generate their .world files. This fixture
+    // intentionally contains no classic-obby.world file.
+    socket.write(frame(12, 'classic-obby'));
+    const builtinLoading = await nextMessage();
+    assert.equal(builtinLoading.type, 14, 'Default game request must be acknowledged');
+    assert.equal(builtinLoading.payload, 'classic-obby');
+    const builtinResponse = await nextMessage();
+    assert.equal(builtinResponse.type, 13, 'Default game must receive a native world response');
+    assert.match(builtinResponse.payload, /^SPAWN\\|0\\|0\\|-5\\n/);
+    assert.ok((builtinResponse.payload.match(/^BLOCK\\|/gm) || []).length >= 10,
+      'Default Obby fallback must contain its platforms, not just an empty spawn');
+
+    console.log('Native server world checks passed (custom file + built-in Obby fallback).');
   } finally {
     if (socket) socket.destroy();
     child.kill('SIGTERM');
