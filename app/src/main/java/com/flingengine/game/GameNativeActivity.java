@@ -8,6 +8,7 @@ import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
@@ -40,6 +41,7 @@ public class GameNativeActivity extends NativeActivity {
     private Dialog joiningDialog;
     private long joiningStartedAt;
     private TextView joiningStatusText;
+    private JoinCornerLogoView joiningCornerLogo;
     private int joiningStatusIndex;
     private final String[] joiningStages = new String[]{
             "Conectando con el servidor",
@@ -167,12 +169,6 @@ public class GameNativeActivity extends NativeActivity {
         content.addView(brand, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        JoinSpinnerView spinner = new JoinSpinnerView(this);
-        LinearLayout.LayoutParams spinnerParams = new LinearLayout.LayoutParams(dp(58), dp(58));
-        spinnerParams.topMargin = dp(13);
-        spinnerParams.bottomMargin = dp(8);
-        content.addView(spinner, spinnerParams);
-
         TextView loadingLabel = new TextView(this);
         loadingLabel.setText("LOADING");
         loadingLabel.setTextColor(0xFF111111);
@@ -192,7 +188,8 @@ public class GameNativeActivity extends NativeActivity {
         thumbnail.setScaleType(ImageView.ScaleType.CENTER_CROP);
         thumbnail.setBackground(rounded(0xFFFFFFFF, 0xFFB8B8B8));
         thumbnail.setClipToOutline(true);
-        int availableWidth = Math.max(dp(190), getResources().getDisplayMetrics().widthPixels - dp(48));
+        int availableWidth = Math.max(dp(190), Math.min(dp(360),
+                getResources().getDisplayMetrics().widthPixels - dp(72)));
         int imageWidth = Math.min(dp(360), availableWidth);
         int imageHeight = Math.round(imageWidth * 9f / 16f);
         LinearLayout.LayoutParams imageParams = new LinearLayout.LayoutParams(imageWidth, imageHeight);
@@ -225,10 +222,28 @@ public class GameNativeActivity extends NativeActivity {
         LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(dp(240), dp(5));
         content.addView(progress, progressParams);
 
-        FrameLayout.LayoutParams contentParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.CENTER);
-        joiningOverlay.addView(content, contentParams);
+        // A compact card keeps the game thumbnail and title centered, while the
+        // Robad cube sits in the card's lower-right corner like the classic join UI.
+        FrameLayout loadingCard = new FrameLayout(this);
+        loadingCard.setBackground(rounded(0xFFF0F0F0, 0xFFE0E0E0));
+        content.setPadding(dp(20), dp(16), dp(20), dp(64));
+        FrameLayout.LayoutParams columnParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        loadingCard.addView(content, columnParams);
+
+        joiningCornerLogo = new JoinCornerLogoView(this);
+        joiningCornerLogo.setContentDescription("Cubo animado de Robad");
+        FrameLayout.LayoutParams cornerLogoParams = new FrameLayout.LayoutParams(
+                dp(54), dp(54), Gravity.BOTTOM | Gravity.RIGHT);
+        cornerLogoParams.rightMargin = dp(12);
+        cornerLogoParams.bottomMargin = dp(7);
+        loadingCard.addView(joiningCornerLogo, cornerLogoParams);
+
+        int cardWidth = Math.min(dp(420),
+                Math.max(dp(220), getResources().getDisplayMetrics().widthPixels - dp(32)));
+        FrameLayout.LayoutParams cardParams = new FrameLayout.LayoutParams(
+                cardWidth, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+        joiningOverlay.addView(loadingCard, cardParams);
 
         // NativeActivity's EGL/ANativeWindow surface can cover ordinary content
         // views added with addContentView(). A dedicated Dialog owns a separate
@@ -272,6 +287,7 @@ public class GameNativeActivity extends NativeActivity {
             ui.postDelayed(() -> {
                 if (joiningOverlay != null) {
                     ui.removeCallbacks(joiningStatusCycle);
+                    if (joiningCornerLogo != null) joiningCornerLogo.stopAnimation();
                     if (joiningDialog != null && joiningDialog.isShowing()) {
                         joiningDialog.dismiss();
                     }
@@ -288,6 +304,7 @@ public class GameNativeActivity extends NativeActivity {
         ui.post(() -> {
             if (isFinishing()) return;
             ui.removeCallbacks(joiningStatusCycle);
+            if (joiningCornerLogo != null) joiningCornerLogo.stopAnimation();
             if (joiningDialog != null && joiningDialog.isShowing()) joiningDialog.dismiss();
             joiningDialog = null;
             joiningOverlay = null;
@@ -304,36 +321,122 @@ public class GameNativeActivity extends NativeActivity {
         });
     }
 
-    private final class JoinSpinnerView extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final float squareSize = dp(20);
-        private final float corner = dp(3);
-        private final RectF square = new RectF();
+    /**
+     * Small Robad mark in the lower-right corner. Only the cube/head inside the
+     * logo rotates: one turn, a pause, a second turn, then a longer pause.
+     * The cycle repeats until native C++ confirms that the selected world is ready.
+     */
+    private final class JoinCornerLogoView extends View {
+        private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+        private final Paint cubePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final RectF logoBounds = new RectF();
         private final long startTime = SystemClock.uptimeMillis();
+        private final Bitmap logoBitmap;
+        private boolean running = true;
 
-        JoinSpinnerView(android.content.Context context) {
+        JoinCornerLogoView(android.content.Context context) {
             super(context);
             setLayerType(View.LAYER_TYPE_HARDWARE, null);
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inPreferredConfig = Bitmap.Config.ARGB_8888;
+            options.inSampleSize = 8;
+            logoBitmap = BitmapFactory.decodeResource(getResources(), R.drawable.robad_logo, options);
+        }
+
+        private float easeInOut(float progress) {
+            float p = Math.max(0f, Math.min(1f, progress));
+            return p * p * (3f - 2f * p);
+        }
+
+        private float rotationForElapsed(long elapsed) {
+            long phase = elapsed % 2400L;
+            if (phase < 650L) {
+                return 360f * easeInOut(phase / 650f);
+            }
+            if (phase < 1080L) {
+                return 360f;
+            }
+            if (phase < 1730L) {
+                return 360f + 360f * easeInOut((phase - 1080L) / 650f);
+            }
+            return 720f;
+        }
+
+        private void drawCube(Canvas canvas, float cx, float cy, float size) {
+            float halfW = size * 0.075f;
+            float halfH = size * 0.060f;
+            Path top = new Path();
+            top.moveTo(cx, cy - halfH);
+            top.lineTo(cx + halfW, cy - halfH * 0.45f);
+            top.lineTo(cx, cy);
+            top.lineTo(cx - halfW, cy - halfH * 0.45f);
+            top.close();
+
+            Path left = new Path();
+            left.moveTo(cx - halfW, cy - halfH * 0.45f);
+            left.lineTo(cx, cy);
+            left.lineTo(cx, cy + halfH);
+            left.lineTo(cx - halfW, cy + halfH * 0.45f);
+            left.close();
+
+            Path right = new Path();
+            right.moveTo(cx, cy);
+            right.lineTo(cx + halfW, cy - halfH * 0.45f);
+            right.lineTo(cx + halfW, cy + halfH * 0.45f);
+            right.lineTo(cx, cy + halfH);
+            right.close();
+
+            cubePaint.setStyle(Paint.Style.FILL);
+            cubePaint.setColor(0xFFE8E8E8);
+            canvas.drawPath(top, cubePaint);
+            cubePaint.setColor(0xFF777777);
+            canvas.drawPath(left, cubePaint);
+            cubePaint.setColor(0xFF282828);
+            canvas.drawPath(right, cubePaint);
+
+            cubePaint.setStyle(Paint.Style.STROKE);
+            cubePaint.setStrokeWidth(Math.max(1f, size * 0.012f));
+            cubePaint.setStrokeJoin(Paint.Join.ROUND);
+            cubePaint.setColor(0xFF111111);
+            canvas.drawPath(top, cubePaint);
+            canvas.drawPath(left, cubePaint);
+            canvas.drawPath(right, cubePaint);
         }
 
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
-            long elapsed = (SystemClock.uptimeMillis() - startTime) % 900L;
-            // Keep the classic outlined square rotating continuously while the world loads.
-            float angle = (elapsed / 900f) * 360f;
-            float cx = getWidth() * 0.5f;
-            float cy = getHeight() * 0.5f;
+            float size = Math.min(getWidth(), getHeight()) - dp(4);
+            if (size <= 0f) return;
+            float left = (getWidth() - size) * 0.5f;
+            float top = (getHeight() - size) * 0.5f;
+            logoBounds.set(left, top, left + size, top + size);
+
+            if (logoBitmap != null && !logoBitmap.isRecycled()) {
+                canvas.drawBitmap(logoBitmap, null, logoBounds, bitmapPaint);
+            }
+
+            // The head is the small rounded square near the upper-middle of the
+            // supplied Robad mark. Keep the mark still and animate this cube only.
+            float cubeCenterX = left + size * 0.393f;
+            float cubeCenterY = top + size * 0.305f;
             canvas.save();
-            canvas.rotate(angle, cx, cy);
-            square.set(cx - squareSize, cy - squareSize, cx + squareSize, cy + squareSize);
-            paint.setColor(0xFF111111);
-            paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(4));
-            canvas.drawRoundRect(square, corner, corner, paint);
-            paint.setStyle(Paint.Style.FILL);
-            canvas.drawCircle(cx, cy, dp(3), paint);
+            canvas.rotate(rotationForElapsed(SystemClock.uptimeMillis() - startTime),
+                    cubeCenterX, cubeCenterY);
+            drawCube(canvas, cubeCenterX, cubeCenterY, size);
             canvas.restore();
-            postInvalidateDelayed(16L);
+
+            if (running) postInvalidateDelayed(16L);
+        }
+
+        void stopAnimation() {
+            running = false;
+            invalidate();
+        }
+
+        @Override protected void onDetachedFromWindow() {
+            running = false;
+            if (logoBitmap != null && !logoBitmap.isRecycled()) logoBitmap.recycle();
+            super.onDetachedFromWindow();
         }
     }
 
@@ -420,6 +523,7 @@ public class GameNativeActivity extends NativeActivity {
     @Override
     protected void onDestroy() {
         ui.removeCallbacks(joiningStatusCycle);
+        if (joiningCornerLogo != null) joiningCornerLogo.stopAnimation();
         if (joiningDialog != null && joiningDialog.isShowing()) joiningDialog.dismiss();
         joiningDialog = null;
         joiningOverlay = null;
