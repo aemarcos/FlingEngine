@@ -154,8 +154,8 @@ async function main() {
     assert.equal(builtinLoading.payload, 'classic-obby');
     const builtinResponse = await nextMessage();
     assert.equal(builtinResponse.type, 13, 'Default game must receive a native world response');
-    assert.match(builtinResponse.payload, /^SPAWN\\|0\\|0\\|-5\\n/);
-    assert.ok((builtinResponse.payload.match(/^BLOCK\\|/gm) || []).length >= 10,
+    assert.match(builtinResponse.payload, /^SPAWN\|0\|0\|-5\n/);
+    assert.ok((builtinResponse.payload.match(/^BLOCK\|/gm) || []).length >= 10,
       'Default Obby fallback must contain its platforms, not just an empty spawn');
 
     console.log('Native server world checks passed (custom file + built-in Obby fallback).');
