@@ -40,6 +40,7 @@ public class GameNativeActivity extends NativeActivity {
     private Dialog joiningDialog;
     private long joiningStartedAt;
     private TextView joiningStatusText;
+    private TextView waitingServerText;
     private JoinCornerLogoView joiningCornerLogo;
     private int joiningStatusIndex;
     private final String[] joiningStages = new String[]{
@@ -221,6 +222,17 @@ public class GameNativeActivity extends NativeActivity {
         LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(dp(240), dp(5));
         content.addView(progress, progressParams);
 
+        waitingServerText = new TextView(this);
+        waitingServerText.setText("Waiting for the server to respond");
+        waitingServerText.setTextColor(0xFF777777);
+        waitingServerText.setTextSize(13);
+        waitingServerText.setGravity(Gravity.CENTER);
+        waitingServerText.setPadding(0, dp(11), 0, 0);
+        waitingServerText.setAlpha(1f);
+        waitingServerText.setVisibility(View.VISIBLE);
+        content.addView(waitingServerText, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
         // A compact card keeps the game thumbnail and title centered, while the
         // Robad cube sits in the card's lower-right corner like the classic join UI.
         FrameLayout loadingCard = new FrameLayout(this);
@@ -282,6 +294,20 @@ public class GameNativeActivity extends NativeActivity {
             if (joiningOverlay == null || joiningStatusText == null) return;
             ui.removeCallbacks(joiningStatusCycle);
             if (status != null && !status.trim().isEmpty()) joiningStatusText.setText(status);
+        });
+    }
+
+    /** Fade the server-wait message away as soon as Termux acknowledges the world request. */
+    public void onGameServerResponded() {
+        ui.post(() -> {
+            TextView waiting = waitingServerText;
+            if (waiting == null || waiting.getVisibility() != View.VISIBLE) return;
+            waiting.animate().cancel();
+            waiting.animate()
+                    .alpha(0f)
+                    .setDuration(480L)
+                    .withEndAction(() -> waiting.setVisibility(View.GONE))
+                    .start();
         });
     }
 
@@ -351,15 +377,18 @@ public class GameNativeActivity extends NativeActivity {
         }
 
         private float easeInOut(float progress) {
+            // Quintic smootherstep gives zero velocity and acceleration at
+            // both ends, so each stop feels gradual rather than abrupt.
             float p = Math.max(0f, Math.min(1f, progress));
-            return p * p * (3f - 2f * p);
+            return p * p * p * (p * (p * 6f - 15f) + 10f);
         }
 
         private float rotationForElapsed(long elapsed) {
-            long phase = elapsed % 2400L;
-            if (phase < 650L) return 360f * easeInOut(phase / 650f);
-            if (phase < 1080L) return 360f;
-            if (phase < 1730L) return 360f + 360f * easeInOut((phase - 1080L) / 650f);
+            // Slow full turns with a deliberate pause between them.
+            long phase = elapsed % 5000L;
+            if (phase < 1600L) return 360f * easeInOut(phase / 1600f);
+            if (phase < 2450L) return 360f;
+            if (phase < 4050L) return 360f + 360f * easeInOut((phase - 2450L) / 1600f);
             return 720f;
         }
 
