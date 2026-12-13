@@ -28,7 +28,20 @@ const server = tls.createServer({
   cert: fs.readFileSync(certFile),
   minVersion: 'TLSv1.2',
   handshakeTimeout: 10000,
-  requestCert: false
+  requestCert: false,
+  // Reload the current certificate pair at each hostname handshake so Caddy
+  // renewals take effect without restarting the native game listener.
+  SNICallback: (_servername, callback) => {
+    try {
+      callback(null, tls.createSecureContext({
+        key: fs.readFileSync(keyFile),
+        cert: fs.readFileSync(certFile),
+        minVersion: 'TLSv1.2'
+      }));
+    } catch (error) {
+      callback(error);
+    }
+  }
 }, (secureSocket) => {
   if (active >= maxConnections) {
     secureSocket.end();
@@ -55,6 +68,7 @@ const server = tls.createServer({
   upstream.pipe(secureSocket);
 });
 server.maxConnections = maxConnections;
+
 server.on('tlsClientError', (error) => {
   console.warn('[Robad TLS] Handshake rechazado:', error.message);
 });
@@ -66,5 +80,8 @@ server.listen(bindPort, bindHost, () => {
   console.log('[Robad TLS] Juego nativo público listo en ' + bindHost + ':' + bindPort +
     ' -> ' + nativeHost + ':' + nativePort + ' (máx. ' + maxConnections + ' conexiones).');
 });
-process.on('SIGINT', () => server.close(() => process.exit(0)));
-process.on('SIGTERM', () => server.close(() => process.exit(0)));
+function shutdown() {
+  server.close(() => process.exit(0));
+}
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);
