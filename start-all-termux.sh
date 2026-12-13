@@ -25,18 +25,18 @@ if (!fs.existsSync(worldsDir) || !fs.statSync(worldsDir).isDirectory()) {
   console.error('No existe server/native-worlds/.');
   process.exit(1);
 }
-const rows = fs.readFileSync(catalogPath, 'utf8').split(/\\r?\\n/).filter(Boolean);
+const rows = fs.readFileSync(catalogPath, 'utf8').split(/\r?\n/).filter(Boolean);
 if (!rows.length) { console.error('El catálogo nativo está vacío.'); process.exit(1); }
 for (const row of rows) {
-  const id = row.split('\\t', 1)[0];
+  const id = row.split('\t', 1)[0];
   if (!/^[A-Za-z0-9._-]{1,100}$/.test(id)) continue;
   const file = path.join(worldsDir, id + '.world');
   if (!fs.existsSync(file) || !fs.statSync(file).isFile() || fs.statSync(file).size === 0) {
     console.error('Falta el mundo nativo del juego: ' + id);
     process.exit(1);
   }
-  const firstLine = fs.readFileSync(file, 'utf8').split(/\\r?\\n/, 1)[0];
-  if (!/^SPAWN\\|[-+0-9.eE]+\\|[-+0-9.eE]+\\|[-+0-9.eE]+$/.test(firstLine)) {
+  const firstLine = fs.readFileSync(file, 'utf8').split(/\r?\n/, 1)[0];
+  if (!/^SPAWN\|[-+0-9.eE]+\|[-+0-9.eE]+\|[-+0-9.eE]+$/.test(firstLine)) {
     console.error('El mundo nativo no tiene un SPAWN válido: ' + id);
     process.exit(1);
   }
