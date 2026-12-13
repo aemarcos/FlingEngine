@@ -7,6 +7,8 @@
 #include <cstring>
 #include <cerrno>
 #include <charconv>
+#include <algorithm>
+#include <cstdint>
 #include <fcntl.h>
 #include <poll.h>
 #include <chrono>
@@ -70,6 +72,7 @@ bool NetClient::connectToServer(const std::string& host, int port, std::string& 
                         deadline - std::chrono::steady_clock::now()).count();
                 const int waitMs = static_cast<int>(std::max<std::int64_t>(1,
                         std::min<std::int64_t>(remaining, 1000)));
+                descriptor.revents = 0;
                 int pollResult = ::poll(&descriptor, 1, waitMs);
                 if (pollResult == 0) continue;
                 if (pollResult < 0 && errno == EINTR) continue;
