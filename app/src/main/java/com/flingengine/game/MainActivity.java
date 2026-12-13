@@ -42,7 +42,7 @@ import org.json.JSONObject;
 
 /** FlingEngine login, server settings and published-games menu. */
 public class MainActivity extends Activity {
-    private static final int DEFAULT_PORT = 7777;
+    private static final int DEFAULT_PORT = BuildConfig.ROBAD_DEFAULT_PORT;
     private static final String PREFS = "fling_engine_settings";
 
     private final NetBridge net = new NetBridge();
@@ -59,7 +59,7 @@ public class MainActivity extends Activity {
 
     private volatile boolean connected = false;
     private volatile boolean connecting = false;
-    private String serverHost = "127.0.0.1";
+    private String serverHost = BuildConfig.ROBAD_DEFAULT_HOST;
     private int serverPort = DEFAULT_PORT;
     private String loggedInUser = null;
     private String pendingPassword = null;
@@ -89,7 +89,9 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-        serverHost = prefs.getString("host", "127.0.0.1");
+        String defaultHost = BuildConfig.ROBAD_DEFAULT_HOST == null || BuildConfig.ROBAD_DEFAULT_HOST.trim().isEmpty()
+                ? "127.0.0.1" : BuildConfig.ROBAD_DEFAULT_HOST.trim();
+        serverHost = prefs.getString("host", defaultHost);
         serverPort = prefs.getInt("port", DEFAULT_PORT);
         acceptGameDeepLink(getIntent());
         hasRememberedSession = SessionStore.hasStoredSession(this);
@@ -146,7 +148,7 @@ public class MainActivity extends Activity {
         serverCard.addView(sectionTitle("CONEXIÓN AL SERVIDOR"));
         LinearLayout hostRow = new LinearLayout(this);
         hostRow.setGravity(Gravity.CENTER_VERTICAL);
-        hostField = editField("IP o host del servidor", InputType.TYPE_CLASS_TEXT);
+        hostField = editField("Dominio público o IP (sin https://)", InputType.TYPE_CLASS_TEXT);
         hostField.setText(serverHost);
         hostRow.addView(hostField, new LinearLayout.LayoutParams(0, dp(50), 1));
         portField = editField("Puerto", InputType.TYPE_CLASS_NUMBER);
@@ -155,6 +157,9 @@ public class MainActivity extends Activity {
         portParams.leftMargin = dp(8);
         hostRow.addView(portField, portParams);
         serverCard.addView(hostRow);
+        TextView networkHint = label("Internet: escribe tu dominio público. Los dominios públicos usan TLS; las IP privadas conservan la conexión local.", 12, Color.rgb(150, 176, 201), false);
+        networkHint.setPadding(dp(2), dp(5), dp(2), dp(2));
+        serverCard.addView(networkHint);
 
         connectButton = actionButton("Conectar / Reintentar", Color.rgb(36, 117, 207));
         connectButton.setCompoundDrawablesWithIntrinsicBounds(R.drawable.server_network_icon, 0, 0, 0);
@@ -258,8 +263,15 @@ public class MainActivity extends Activity {
         studioDescription.setPadding(0, dp(2), 0, dp(10));
         studioCard.addView(studioDescription);
         Button studioButton = actionButton("Abrir Robad Studio", Color.rgb(153, 48, 62));
-        studioButton.setOnClickListener(v -> startActivity(
-                new Intent(MainActivity.this, RobadStudioActivity.class)));
+        studioButton.setOnClickListener(v -> {
+            try {
+                Intent studioIntent = new Intent(MainActivity.this, RobadStudioActivity.class);
+                studioIntent.putExtra("studio_url", RobadApiClient.studioUrlForHost(serverHost));
+                startActivity(studioIntent);
+            } catch (IllegalArgumentException invalidHost) {
+                Toast.makeText(MainActivity.this, invalidHost.getMessage(), Toast.LENGTH_LONG).show();
+            }
+        });
         studioCard.addView(studioButton, new LinearLayout.LayoutParams(-1, dp(52)));
         root.addView(studioCard);
 
@@ -421,7 +433,9 @@ public class MainActivity extends Activity {
         int port;
         try {
             port = Integer.parseInt(portValue);
-            if (host.isEmpty() || port < 1 || port > 65535) throw new NumberFormatException();
+            if (host.isEmpty() || host.contains("://") || host.contains("/") ||
+                    host.contains("\\") || host.contains("@") || host.matches(".*\\s+.*") ||
+                    port < 1 || port > 65535) throw new NumberFormatException();
         } catch (NumberFormatException ex) {
             setStatus("Escribe un host y un puerto válido (1-65535).", true);
             return;
@@ -770,8 +784,7 @@ public class MainActivity extends Activity {
     }
 
     private String apiBaseForCurrentHost() {
-        try { return RobadApiClient.baseUrlForHost(serverHost); }
-        catch (Exception error) { return "http://127.0.0.1:8081"; }
+        return RobadApiClient.baseUrlForHost(serverHost);
     }
 
     /** Creates/reuses the shared Robad web session after the native TCP server authenticates the player. */

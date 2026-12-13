@@ -10,8 +10,13 @@ def stableKeystorePassword = System.getenv("FLINGENGINE_KEYSTORE_PASSWORD")
 def stableKeyAlias = System.getenv("FLINGENGINE_KEY_ALIAS")
 def stableKeyPassword = System.getenv("FLINGENGINE_KEY_PASSWORD")
 def hasStableSigning = [stableKeystorePath, stableKeystorePassword, stableKeyAlias, stableKeyPassword].every { it != null && !it.isEmpty() }
+def defaultRobadHost = (project.findProperty("robadServerHost") ?: System.getenv("ROBAD_SERVER_HOST") ?: "127.0.0.1").toString()
+def escapedRobadHost = defaultRobadHost.replace("\\", "\\\\").replace("\"", "\\\"")
 
 android {
+    buildFeatures {
+        buildConfig true
+    }
     namespace 'com.flingengine.game'
     compileSdk 35
     ndkVersion "28.2.13676358"
@@ -20,8 +25,10 @@ android {
         applicationId "com.flingengine.game"
         minSdk 24
         targetSdk 35
-        versionCode 15
-        versionName "0.5.9"
+        versionCode 16
+        versionName "0.5.10"
+        buildConfigField "String", "ROBAD_DEFAULT_HOST", "\"${escapedRobadHost}\""
+        buildConfigField "int", "ROBAD_DEFAULT_PORT", "7777"
 
         externalNativeBuild {
             cmake {

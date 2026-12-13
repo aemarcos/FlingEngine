@@ -1,15 +1,38 @@
 #!/data/data/com.termux/files/usr/bin/bash
 set -Eeuo pipefail
+
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PUBLIC_CONFIG="$ROOT/public.env"
+if [[ -f "$PUBLIC_CONFIG" ]]; then
+  set -a
+  # Local operator config only. Never commit public.env or private certificate files.
+  # shellcheck disable=SC1090
+  . "$PUBLIC_CONFIG"
+  set +a
+fi
+
 ROBAD="$ROOT/robad-platform"
 GAME="$ROOT/server"
-WEB_PORT=8081
-GAME_PORT="${1:-7777}"
+WEB_PORT="${ROBAD_WEB_PORT:-8081}"
+GAME_PORT="${1:-${ROBAD_TLS_PORT:-7777}}"
+NATIVE_INTERNAL_PORT="${ROBAD_NATIVE_INTERNAL_PORT:-7778}"
 PID_FILE="$ROOT/.robad-sidecar.pid"
 LOG_FILE="$ROOT/robad-platform-termux.log"
+NATIVE_LOG_FILE="$ROOT/native-server-termux.log"
 OWN_WEB=0
+NATIVE_PID=""
 
 fail() { echo "ERROR: $1" >&2; exit 1; }
+
+case "$ROOT/" in
+  "$HOME/"*) ;;
+  *) fail "Extrae el proyecto dentro de HOME de Termux, no en ~/storage/downloads: Android bloquea ejecutar binarios desde almacenamiento compartido." ;;
+esac
+
+[[ "$GAME_PORT" =~ ^[0-9]+$ ]] && (( GAME_PORT >= 1 && GAME_PORT <= 65535 )) || fail "Puerto público TCP incorrecto: $GAME_PORT"
+[[ "$WEB_PORT" =~ ^[0-9]+$ ]] && (( WEB_PORT >= 1 && WEB_PORT <= 65535 )) || fail "Puerto web incorrecto: $WEB_PORT"
+[[ -d "$ROBAD" && -f "$ROBAD/server.js" ]] || fail "No encuentro robad-platform/server.js"
+[[ -f "$GAME/start-server-termux.sh" ]] || fail "No encuentro server/start-server-termux.sh"
 
 validate_native_world_files() {
   node - "$GAME/published-games.txt" "$GAME/native-worlds" <<'NODE'
@@ -26,7 +49,10 @@ if (!fs.existsSync(worldsDir) || !fs.statSync(worldsDir).isDirectory()) {
   process.exit(1);
 }
 const rows = fs.readFileSync(catalogPath, 'utf8').split(/\r?\n/).filter(Boolean);
-if (!rows.length) { console.error('El catálogo nativo está vacío.'); process.exit(1); }
+if (!rows.length) {
+  console.error('El catálogo nativo está vacío.');
+  process.exit(1);
+}
 for (const row of rows) {
   const id = row.split('\t', 1)[0];
   if (!/^[A-Za-z0-9._-]{1,100}$/.test(id)) continue;
@@ -45,8 +71,7 @@ console.log('Sincronización nativa verificada: ' + rows.length + ' mundos.');
 NODE
 }
 
-# Keep native FlingEngine accounts when moving from the previous 0.5.2 folder.
-# Never overwrite a destination account database that already exists.
+# Preserve existing native accounts when moving from earlier folders. Never overwrite.
 if [[ ! -s "$GAME/accounts.txt" ]]; then
   for old_accounts in \
     "$HOME/FlingEngine_v0.5.2/server/accounts.txt" \
@@ -61,14 +86,35 @@ fi
 
 command -v node >/dev/null 2>&1 || fail "Falta Node.js. Ejecuta: pkg install nodejs-lts -y"
 command -v npm >/dev/null 2>&1 || fail "Falta npm. Reinstala Node.js con: pkg install nodejs-lts -y"
-node -e 'const major = Number(process.versions.node.split(".")[0]); if (major < 18) process.exit(1);' || fail "Robad requiere Node.js 18 o superior. Actualiza con: pkg install nodejs-lts -y"
+node -e 'const major = Number(process.versions.node.split(".")[0]); if (major < 18) process.exit(1);' || fail "Robad requiere Node.js 18 o superior."
 command -v clang++ >/dev/null 2>&1 || fail "Falta clang++. Ejecuta: pkg install clang -y"
+command -v openssl >/dev/null 2>&1 || fail "Falta OpenSSL. Ejecuta: pkg install openssl -y"
 command -v curl >/dev/null 2>&1 || fail "Falta curl. Ejecuta: pkg install curl -y"
 
+cleanup() {
+  if [[ -n "$NATIVE_PID" ]] && kill -0 "$NATIVE_PID" 2>/dev/null; then
+    kill "$NATIVE_PID" 2>/dev/null || true
+    wait "$NATIVE_PID" 2>/dev/null || true
+  fi
+  if [[ "$OWN_WEB" == "1" && -f "$PID_FILE" ]]; then
+    local pid
+    pid="$(cat "$PID_FILE" 2>/dev/null || true)"
+    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+      kill "$pid" 2>/dev/null || true
+    fi
+    rm -f "$PID_FILE"
+  fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT TERM
+
 if curl -fsS "http://127.0.0.1:$WEB_PORT/api/status" 2>/dev/null | grep -q '"version":"1.9.111"'; then
-  echo "Robad 1.9.111 ya responde en http://127.0.0.1:$WEB_PORT; no iniciaré otro proceso."
+  if [[ "${ROBAD_PUBLIC_TLS_MODE:-0}" == "1" ]]; then
+    fail "Ya hay un Robad ejecutándose. Detén la instancia anterior y vuelve a iniciar con public.env para asegurar que solo escucha en loopback."
+  fi
+  echo "Robad 1.9.111 ya responde en el puerto web $WEB_PORT."
 elif curl -fsS "http://127.0.0.1:$WEB_PORT/" >/dev/null 2>&1; then
-  fail "El puerto $WEB_PORT ya lo ocupa otro servidor o una versión distinta de Robad. Detén ese servicio antes de iniciar Robad 1.9.111."
+  fail "El puerto $WEB_PORT ya lo ocupa otra versión o aplicación. Detén ese servicio antes de iniciar Robad."
 else
   echo "=== Preparando dependencias de Robad ==="
   cd "$ROBAD"
@@ -76,134 +122,75 @@ else
     npm install --omit=dev --no-audit --no-fund
   fi
   echo "=== Preparando Spring Physics C++ para Termux ==="
-  (cd "$ROBAD" && bash native-physics/build-termux.sh)
+  bash native-physics/build-termux.sh
   ENGINE_BIN="$ROBAD/native-physics/build/aemarcos-spring-physics"
-  [[ -x "$ENGINE_BIN" ]] || fail "Spring Physics se compiló pero el ejecutable no tiene permiso de ejecución: $ENGINE_BIN"
+  [[ -x "$ENGINE_BIN" ]] || fail "Spring Physics no produjo un ejecutable válido: $ENGINE_BIN"
   ENGINE_REPLY="$(printf 'PING\nQUIT\n' | "$ENGINE_BIN" 2>&1 | head -n 1)"
-  [[ "$ENGINE_REPLY" == "PONG,SPRING_PHYSICS_CPP,1" ]] || fail "El ejecutable Spring Physics no respondió al PING. Respuesta: ${ENGINE_REPLY:-vacía}. No iniciaré Robad sin el motor C++ funcional."
-  echo "Spring Physics C++ validado: PING/PONG correcto."
-  echo "=== Iniciando Robad 2014 v1.9.111 en puerto $WEB_PORT ==="
-  (cd "$ROBAD" && nohup env PORT="$WEB_PORT" node server.js >> "$LOG_FILE" 2>&1 & echo $! > "$PID_FILE")
+  [[ "$ENGINE_REPLY" == "PONG,SPRING_PHYSICS_CPP,1" ]] || fail "Spring Physics no respondió PING/PONG. No iniciaré Robad sin el motor C++ funcional."
+  echo "Spring Physics C++ validado."
+  echo "=== Iniciando Robad 2014 en puerto web $WEB_PORT ==="
+  (
+    cd "$ROBAD"
+    nohup env \
+      PORT="$WEB_PORT" \
+      AEMARCOS_BIND_HOST="${AEMARCOS_BIND_HOST:-0.0.0.0}" \
+      AEMARCOS_TRUST_PROXY="${AEMARCOS_TRUST_PROXY:-0}" \
+      AEMARCOS_PUBLIC_URL="${AEMARCOS_PUBLIC_URL:-}" \
+      node server.js >> "$LOG_FILE" 2>&1 &
+    echo $! > "$PID_FILE"
+  )
   OWN_WEB=1
   ready=0
   for _ in $(seq 1 30); do
-    if curl -fsS "http://127.0.0.1:$WEB_PORT/api/status" 2>/dev/null | grep -q '"version":"1.9.111"'; then ready=1; break; fi
-    sleep 1
-  done
-  if [[ "$ready" != 1 ]]; then
-    echo "No arrancó Robad. Últimas líneas del registro:"
-    tail -n 60 "$LOG_FILE" || true
-    if [[ -f "$PID_FILE" ]]; then kill "$(cat "$PID_FILE")" 2>/dev/null || true; rm -f "$PID_FILE"; fi
-    fail "No se pudo iniciar el servidor web de Robad."
-  fi
-fi
-
-if ! validate_native_world_files; then
-  echo "El servidor web respondió, pero los mundos nativos de ESTA carpeta no están sincronizados."
-  echo "Puede que el puerto 8081 esté usando Robad desde una carpeta antigua distinta."
-  fail "No iniciaré el motor con mapas genéricos repetidos. Detén el servidor Robad anterior y vuelve a ejecutar este script."
-fi
-
-echo "Robad Studio: http://127.0.0.1:$WEB_PORT/studio"
-echo "Juego nativo TCP: 0.0.0.0:$GAME_PORT"
-echo "Abre FlingEngine en Android y pulsa 'Abrir Robad Studio'."
-echo "Deja esta sesión de Termux abierta. CTRL+C detiene el servidor de juego."
-
-cleanup() {
-  if [[ "$OWN_WEB" == 1 && -f "$PID_FILE" ]]; then
-    local pid
-    pid="$(cat "$PID_FILE" 2>/dev/null || true)"
-    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then kill "$pid" 2>/dev/null || true; fi
-    rm -f "$PID_FILE"
-  fi
-}
-trap cleanup EXIT INT TERM
-cd "$ROOT"
-bash "$GAME/start-server-termux.sh" "$GAME_PORT"
-\\t' read -r game_id title description players; do
-    [[ -z "$game_id" ]] && continue
-    [[ "$game_id" =~ ^[A-Za-z0-9._-]{1,100}$ ]] || continue
-    if [[ ! -s "$worlds/$game_id.world" ]]; then
-      echo "Falta el mundo nativo del juego: $game_id"
-      return 1
-    fi
-  done < "$catalog"
-  return 0
-}
-case "$ROOT/" in
-  "$HOME/"*) ;;
-  *) fail "Extrae el proyecto dentro de HOME de Termux (~/FlingEngine_v0.5.3), no en ~/storage/downloads: Android bloquea ejecutar binarios desde almacenamiento compartido." ;;
-esac
-[[ "$GAME_PORT" =~ ^[0-9]+$ ]] && (( GAME_PORT >= 1 && GAME_PORT <= 65535 )) || fail "Puerto TCP incorrecto: $GAME_PORT"
-[[ -d "$ROBAD" && -f "$ROBAD/server.js" ]] || fail "No encuentro robad-platform/server.js"
-[[ -f "$GAME/start-server-termux.sh" ]] || fail "No encuentro server/start-server-termux.sh"
-
-# Keep native FlingEngine accounts when moving from the previous 0.5.2 folder.
-# Never overwrite a destination account database that already exists.
-if [[ ! -s "$GAME/accounts.txt" ]]; then
-  for old_accounts in \
-    "$HOME/FlingEngine_v0.5.2/server/accounts.txt" \
-    "$HOME/FlingEngine_v0.5.1/server/accounts.txt"; do
-    if [[ -s "$old_accounts" ]]; then
-      cp -p "$old_accounts" "$GAME/accounts.txt"
-      echo "Se conservaron las cuentas nativas desde: $old_accounts"
+    if curl -fsS "http://127.0.0.1:$WEB_PORT/api/status" 2>/dev/null | grep -q '"version":"1.9.111"'; then
+      ready=1
       break
     fi
-  done
-fi
-
-command -v node >/dev/null 2>&1 || fail "Falta Node.js. Ejecuta: pkg install nodejs-lts -y"
-command -v npm >/dev/null 2>&1 || fail "Falta npm. Reinstala Node.js con: pkg install nodejs-lts -y"
-node -e 'const major = Number(process.versions.node.split(".")[0]); if (major < 18) process.exit(1);' || fail "Robad requiere Node.js 18 o superior. Actualiza con: pkg install nodejs-lts -y"
-command -v clang++ >/dev/null 2>&1 || fail "Falta clang++. Ejecuta: pkg install clang -y"
-command -v curl >/dev/null 2>&1 || fail "Falta curl. Ejecuta: pkg install curl -y"
-
-if curl -fsS "http://127.0.0.1:$WEB_PORT/api/status" 2>/dev/null | grep -q '"version":"1.9.111"'; then
-  echo "Robad 1.9.111 ya responde en http://127.0.0.1:$WEB_PORT; no iniciaré otro proceso."
-elif curl -fsS "http://127.0.0.1:$WEB_PORT/" >/dev/null 2>&1; then
-  fail "El puerto $WEB_PORT ya lo ocupa otro servidor o una versión distinta de Robad. Detén ese servicio antes de iniciar Robad 1.9.111."
-else
-  echo "=== Preparando dependencias de Robad ==="
-  cd "$ROBAD"
-  if [[ ! -d node_modules/express || ! -d node_modules/socket.io || ! -d node_modules/fengari ]]; then
-    npm install --omit=dev --no-audit --no-fund
-  fi
-  echo "=== Preparando Spring Physics C++ para Termux ==="
-  (cd "$ROBAD" && bash native-physics/build-termux.sh)
-  ENGINE_BIN="$ROBAD/native-physics/build/aemarcos-spring-physics"
-  [[ -x "$ENGINE_BIN" ]] || fail "Spring Physics se compiló pero el ejecutable no tiene permiso de ejecución: $ENGINE_BIN"
-  ENGINE_REPLY="$(printf 'PING\nQUIT\n' | "$ENGINE_BIN" 2>&1 | head -n 1)"
-  [[ "$ENGINE_REPLY" == "PONG,SPRING_PHYSICS_CPP,1" ]] || fail "El ejecutable Spring Physics no respondió al PING. Respuesta: ${ENGINE_REPLY:-vacía}. No iniciaré Robad sin el motor C++ funcional."
-  echo "Spring Physics C++ validado: PING/PONG correcto."
-  echo "=== Iniciando Robad 2014 v1.9.111 en puerto $WEB_PORT ==="
-  (cd "$ROBAD" && nohup env PORT="$WEB_PORT" node server.js >> "$LOG_FILE" 2>&1 & echo $! > "$PID_FILE")
-  OWN_WEB=1
-  ready=0
-  for _ in $(seq 1 30); do
-    if curl -fsS "http://127.0.0.1:$WEB_PORT/api/status" 2>/dev/null | grep -q '"version":"1.9.111"'; then ready=1; break; fi
     sleep 1
   done
-  if [[ "$ready" != 1 ]]; then
-    echo "No arrancó Robad. Últimas líneas del registro:"
+  if [[ "$ready" != "1" ]]; then
+    echo "Robad no arrancó. Últimas líneas del registro:"
     tail -n 60 "$LOG_FILE" || true
-    if [[ -f "$PID_FILE" ]]; then kill "$(cat "$PID_FILE")" 2>/dev/null || true; rm -f "$PID_FILE"; fi
     fail "No se pudo iniciar el servidor web de Robad."
   fi
 fi
 
-echo "Robad Studio: http://127.0.0.1:$WEB_PORT/studio"
-echo "Juego nativo TCP: 0.0.0.0:$GAME_PORT"
-echo "Abre FlingEngine en Android y pulsa 'Abrir Robad Studio'."
-echo "Deja esta sesión de Termux abierta. CTRL+C detiene el servidor de juego."
+validate_native_world_files || fail "No iniciaré el motor con mundos nativos incompletos o desincronizados."
 
-cleanup() {
-  if [[ "$OWN_WEB" == 1 && -f "$PID_FILE" ]]; then
-    local pid
-    pid="$(cat "$PID_FILE" 2>/dev/null || true)"
-    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then kill "$pid" 2>/dev/null || true; fi
-    rm -f "$PID_FILE"
-  fi
-}
-trap cleanup EXIT INT TERM
-cd "$ROOT"
-bash "$GAME/start-server-termux.sh" "$GAME_PORT"
+if [[ "${ROBAD_PUBLIC_TLS_MODE:-0}" == "1" ]]; then
+  [[ "${AEMARCOS_BIND_HOST:-}" == "127.0.0.1" ]] || fail "En modo público seguro, AEMARCOS_BIND_HOST debe ser 127.0.0.1 (el sitio queda detrás de Caddy)."
+  [[ -s "${ROBAD_TLS_CERT_FILE:-}" && -s "${ROBAD_TLS_KEY_FILE:-}" ]] || fail "Falta el certificado TLS. Configura ROBAD_TLS_CERT_FILE y ROBAD_TLS_KEY_FILE en public.env."
+  [[ "$NATIVE_INTERNAL_PORT" != "$GAME_PORT" ]] || fail "El puerto TCP interno debe ser distinto del puerto TLS público."
+  [[ "$NATIVE_INTERNAL_PORT" =~ ^[0-9]+$ ]] && (( NATIVE_INTERNAL_PORT >= 1 && NATIVE_INTERNAL_PORT <= 65535 )) || fail "Puerto interno incorrecto."
+  echo "Robad Studio público: ${AEMARCOS_PUBLIC_URL:-'(configura AEMARCOS_PUBLIC_URL)'}/studio"
+  echo "Juego nativo TLS: ${ROBAD_PUBLIC_HOST:-'(configura ROBAD_PUBLIC_HOST)'}:$GAME_PORT"
+  echo "=== Iniciando motor TCP privado en 127.0.0.1:$NATIVE_INTERNAL_PORT ==="
+  (cd "$ROOT" && bash "$GAME/start-server-termux.sh" "$NATIVE_INTERNAL_PORT" 127.0.0.1 >> "$NATIVE_LOG_FILE" 2>&1) &
+  NATIVE_PID=$!
+  native_ready=0
+  for _ in $(seq 1 60); do
+    if ! kill -0 "$NATIVE_PID" 2>/dev/null; then
+      tail -n 60 "$NATIVE_LOG_FILE" || true
+      fail "El servidor TCP privado terminó antes de quedar listo."
+    fi
+    if node -e 'const net=require("node:net");const s=net.connect(Number(process.argv[1]),"127.0.0.1");s.setTimeout(700);s.on("connect",()=>{s.destroy();process.exit(0)});s.on("error",()=>process.exit(1));s.on("timeout",()=>{s.destroy();process.exit(1)})' "$NATIVE_INTERNAL_PORT"; then
+      native_ready=1
+      break
+    fi
+    sleep 1
+  done
+  [[ "$native_ready" == "1" ]] || fail "El servidor TCP privado no abrió el puerto $NATIVE_INTERNAL_PORT."
+  echo "=== Iniciando proxy TLS nativo en 0.0.0.0:$GAME_PORT ==="
+  ROBAD_TLS_BIND_HOST="${ROBAD_TLS_BIND_HOST:-0.0.0.0}" \
+  ROBAD_TLS_PORT="$GAME_PORT" \
+  ROBAD_NATIVE_HOST="127.0.0.1" \
+  ROBAD_NATIVE_PORT="$NATIVE_INTERNAL_PORT" \
+  node "$ROBAD/scripts/native-tls-proxy.js"
+else
+  echo "Robad Studio local: http://127.0.0.1:$WEB_PORT/studio"
+  echo "Juego nativo local/LAN: 0.0.0.0:$GAME_PORT"
+  echo "Abre FlingEngine y pulsa 'Abrir Robad Studio'."
+  echo "Deja Termux abierto. CTRL+C detiene los servidores."
+  cd "$ROOT"
+  bash "$GAME/start-server-termux.sh" "$GAME_PORT"
+fi

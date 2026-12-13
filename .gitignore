@@ -8,3 +8,8 @@ robad-platform/data/
 robad-platform/*.log
 .robad-sidecar.pid
 robad-platform/package-lock.json
+public.env
+native-server-termux.log
+Caddyfile.public
+*.crt
+*.key

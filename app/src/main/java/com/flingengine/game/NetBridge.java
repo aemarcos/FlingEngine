@@ -6,7 +6,11 @@ import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
 
 /**
  * Java TCP bridge for the FlingEngine home screen.
@@ -29,9 +33,8 @@ public final class NetBridge {
         nativeDisconnect();
         if (host == null || host.trim().isEmpty() || port < 1 || port > 65535) return false;
         inbox.clear();
-        Socket candidate = new Socket();
         try {
-            candidate.connect(new InetSocketAddress(host.trim(), port), CONNECT_TIMEOUT_MS);
+            final Socket candidate = openSocket(host.trim(), port);
             candidate.setTcpNoDelay(true);
             candidate.setKeepAlive(true);
             DataInputStream input = new DataInputStream(candidate.getInputStream());
@@ -45,11 +48,61 @@ public final class NetBridge {
             reader.start();
             return true;
         } catch (IOException ex) {
-            closeQuietly(candidate);
             socket = null;
             output = null;
             connected = false;
             return false;
+        }
+    }
+
+    /**
+     * Public DNS names and public IPs must use TLS. Loopback and RFC1918 LAN
+     * addresses remain plain TCP for the local Termux development workflow.
+     */
+    public static boolean requiresTls(String rawHost) {
+        if (rawHost == null) return false;
+        String host = rawHost.trim().toLowerCase(Locale.ROOT);
+        if (host.startsWith("[") && host.endsWith("]")) host = host.substring(1, host.length() - 1);
+        if (host.isEmpty() || "localhost".equals(host) || host.endsWith(".localhost") || host.endsWith(".local")) return false;
+        if ("::1".equals(host) || host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80:")) return false;
+        String[] octets = host.split("\\.");
+        if (octets.length == 4) {
+            try {
+                int a = Integer.parseInt(octets[0]);
+                int b = Integer.parseInt(octets[1]);
+                if (a == 127 || a == 10 || (a == 192 && b == 168) ||
+                        (a == 172 && b >= 16 && b <= 31) || (a == 169 && b == 254)) return false;
+            } catch (NumberFormatException ignored) { }
+        }
+        return true;
+    }
+
+    private static Socket openSocket(String host, int port) throws IOException {
+        if (!requiresTls(host)) {
+            Socket plain = new Socket();
+            try {
+                plain.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
+                return plain;
+            } catch (IOException error) {
+                closeQuietly(plain);
+                throw error;
+            }
+        }
+        Socket raw = new Socket();
+        try {
+            raw.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
+            SSLSocket secure = (SSLSocket) ((SSLSocketFactory) SSLSocketFactory.getDefault())
+                    .createSocket(raw, host, port, true);
+            SSLParameters parameters = secure.getSSLParameters();
+            parameters.setEndpointIdentificationAlgorithm("HTTPS");
+            secure.setSSLParameters(parameters);
+            secure.setSoTimeout(CONNECT_TIMEOUT_MS);
+            secure.startHandshake();
+            secure.setSoTimeout(0);
+            return secure;
+        } catch (IOException error) {
+            closeQuietly(raw);
+            throw error;
         }
     }
 

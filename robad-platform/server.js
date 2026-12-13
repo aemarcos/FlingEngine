@@ -76,6 +76,7 @@ const SHORTS_AI_FILE = path.join(DATA_DIR, 'shorts-ai.json');
 const MODERATION_AI_FILE = path.join(DATA_DIR, 'moderation-ai.json');
 const DELETED_USERS_FILE = path.join(DATA_DIR, 'deleted-usernames.json');
 const PORT = Number(process.env.PORT) || 8080;
+const BIND_HOST = String(process.env.AEMARCOS_BIND_HOST || '0.0.0.0').trim() || '0.0.0.0';
 const HEAD_CRUSH_PRESSURE_THRESHOLD = 5.8;
 const TRACTOR_GRABBER_ID = 'tractor-grabber';
 const BOAT_BUILD_TOOL_ID = 'boat-builder-block';
@@ -6801,8 +6802,9 @@ io.on('connection', (socket) => {
 
 nativePhysics.start().then(() => nativePhysics.healthCheck()).then(() => {
   console.log('[Motor físico] Núcleo Spring Physics nativo C++17 activo.');
-  server.listen(PORT, '0.0.0.0', () => {
-    console.log(`Robad 2014 Security v1.9.110 está listo en http://aema.localhost:${PORT}`);
+  server.listen(PORT, BIND_HOST, () => {
+    const publicUrl = String(process.env.AEMARCOS_PUBLIC_URL || '').trim();
+    console.log(`Robad 2014 Security v1.9.111 está listo en ${publicUrl || `http://${BIND_HOST}:${PORT}`}`);
     console.log(`[Supervisor] ${SERVER_SUPERVISED ? 'activo; reinicio web disponible' : 'no detectado; inicia con el script supervisor para reiniciar desde el navegador'}.`);
     console.log('[Moderación IA] Automática y activa; cuenta AEmarcos y juegos oficiales protegidos; Shorts excluido.');
     console.log(`[Memoria] Cierre preventivo: RSS ${MEMORY_LIMITS.maxRssMb} MB, heap ${MEMORY_LIMITS.maxHeapUsedMb} MB; ${MEMORY_LIMITS.consecutiveSamples} muestras de ${MEMORY_LIMITS.intervalMs} ms.`);

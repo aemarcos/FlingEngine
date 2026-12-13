@@ -23,16 +23,40 @@ final class RobadApiClient {
 
     private RobadApiClient() { }
 
+    static boolean isLocalHost(String rawHost) {
+        if (rawHost == null) return true;
+        String host = rawHost.trim().toLowerCase(java.util.Locale.ROOT);
+        if (host.startsWith("[") && host.endsWith("]")) host = host.substring(1, host.length() - 1);
+        if (host.isEmpty() || "localhost".equals(host) || host.endsWith(".localhost") || host.endsWith(".local")) return true;
+        if ("::1".equals(host) || host.startsWith("fc") || host.startsWith("fd") || host.startsWith("fe80:")) return true;
+        String[] octets = host.split("\\.");
+        if (octets.length == 4) {
+            try {
+                int a = Integer.parseInt(octets[0]);
+                int b = Integer.parseInt(octets[1]);
+                if (a == 127 || a == 10 || (a == 192 && b == 168) ||
+                        (a == 172 && b >= 16 && b <= 31) || (a == 169 && b == 254)) return true;
+            } catch (NumberFormatException ignored) { }
+        }
+        return false;
+    }
+
+    private static String authority(String host) {
+        return host.indexOf(':') >= 0 && !host.startsWith("[") ? "[" + host + "]" : host;
+    }
+
     static String baseUrlForHost(String host) {
         String value = host == null ? "127.0.0.1" : host.trim();
-        if (value.isEmpty()) value = "127.0.0.1";
-        if (value.startsWith("https://") || value.startsWith("http://")) {
-            value = value.replaceAll("/+$", "");
-            if (value.matches("^https?://[^/]+:[0-9]+$")) return value;
-            return value + ":8081";
+        if (value.isEmpty() || value.contains("://") || value.contains("/") ||
+                value.contains("\\") || value.contains("@") || value.matches(".*\\s+.*")) {
+            throw new IllegalArgumentException("Escribe solo el dominio o la IP, sin http:// ni https://.");
         }
-        if (value.contains("/") || value.contains("\\")) throw new IllegalArgumentException("El host del servidor no es válido.");
-        return "http://" + value + ":8081";
+        String address = authority(value);
+        return isLocalHost(value) ? "http://" + address + ":8081" : "https://" + address;
+    }
+
+    static String studioUrlForHost(String host) {
+        return baseUrlForHost(host) + "/studio";
     }
 
     static JSONObject request(String baseUrl, String path, String method, JSONObject body, String token) throws IOException {

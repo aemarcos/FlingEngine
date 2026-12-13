@@ -1,0 +1,10 @@
+{
+    # Router forwards public 80 -> 8080 and public 443 -> 8443 on the phone.
+    http_port 8080
+    https_port 8443
+}
+
+{$ROBAD_PUBLIC_HOST} {
+    encode zstd gzip
+    reverse_proxy 127.0.0.1:8081
+}
