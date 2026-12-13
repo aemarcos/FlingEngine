@@ -44,7 +44,7 @@ public final class RobadStudioActivity extends Activity {
         root.setBackgroundColor(Color.rgb(15, 25, 39));
 
         TextView heading = new TextView(this);
-        heading.setText("ROBAD STUDIO  •  ROBAD 1.9.111");
+        heading.setText("ROBAD STUDIO  •  ROBAD 1.9.112");
         heading.setTextColor(Color.WHITE);
         heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         heading.setTextSize(15);
