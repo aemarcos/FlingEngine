@@ -44,7 +44,7 @@ public final class RobadStudioActivity extends Activity {
         root.setBackgroundColor(Color.rgb(15, 25, 39));
 
         TextView heading = new TextView(this);
-        heading.setText("ROBAD STUDIO  •  ROBAD 1.9.110");
+        heading.setText("ROBAD STUDIO  •  ROBAD 1.9.111");
         heading.setTextColor(Color.WHITE);
         heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         heading.setTextSize(15);
@@ -116,7 +116,7 @@ public final class RobadStudioActivity extends Activity {
         if (isFinishing() || root.indexOfChild(webView) < 0) return;
         root.removeView(webView);
         TextView message = new TextView(this);
-        message.setText("No se pudo conectar con Robad Studio.\n\nAbre Termux y ejecuta:\n\ncd ~/FlingEngine_v0.5.3\nbash start-all-termux.sh\n\nMantén Termux ejecutándose y vuelve a abrir Robad Studio.");
+        message.setText("No se pudo conectar con Robad Studio.\n\nAbre Termux y ejecuta:\n\ncd ~/FlingEngine_v0.5.12\nbash start-all-termux.sh 7777\n\nMantén Termux ejecutándose y vuelve a abrir Robad Studio.");
         message.setTextColor(Color.WHITE);
         message.setTextSize(15);
         message.setGravity(Gravity.CENTER);
