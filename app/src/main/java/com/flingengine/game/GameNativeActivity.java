@@ -283,6 +283,27 @@ public class GameNativeActivity extends NativeActivity {
         });
     }
 
+    /** Reports a missing or invalid world without leaving the loading screen stuck. */
+    public void onGameWorldError(String detail) {
+        ui.post(() -> {
+            if (isFinishing()) return;
+            ui.removeCallbacks(joiningStatusCycle);
+            if (joiningDialog != null && joiningDialog.isShowing()) joiningDialog.dismiss();
+            joiningDialog = null;
+            joiningOverlay = null;
+            joiningStatusText = null;
+            String message = (detail == null || detail.trim().isEmpty())
+                    ? "No se pudo cargar el mundo seleccionado."
+                    : detail;
+            new AlertDialog.Builder(this)
+                    .setTitle("No se pudo cargar el juego")
+                    .setMessage(message + "\n\nVuelve al menú y revisa que Robad Studio haya sincronizado este mundo.")
+                    .setCancelable(false)
+                    .setPositiveButton("Volver al menú", (dialog, which) -> finish())
+                    .show();
+        });
+    }
+
     private final class JoinSpinnerView extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final float squareSize = dp(20);
