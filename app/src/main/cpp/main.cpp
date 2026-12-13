@@ -391,7 +391,7 @@ void handleNetMessages(GameState& gs, android_app* app) {
         switch (msg.type) {
             case proto::MsgType::LoginOk:
                 LOGI("game socket authenticated as %s", msg.payload.c_str());
-                            gs.net.send({proto::MsgType::GameListRequest, ""});
+                gs.net.send({proto::MsgType::GameListRequest, ""});
                 if (!gs.gameId.empty()) {
                     gs.net.send({proto::MsgType::GameWorldRequest, gs.gameId});
                     LOGI("requested native world for game '%s'", gs.gameId.c_str());
