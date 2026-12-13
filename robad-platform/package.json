@@ -1,6 +1,6 @@
 {
   "name": "robad-2014-classic-world",
-  "version": "1.9.111",
+  "version": "1.9.112",
   "private": true,
   "description": "Robad 2014 classic multiplayer runtime with native Android app, Robad AI Studio and device-session security.",
   "main": "server.js",
