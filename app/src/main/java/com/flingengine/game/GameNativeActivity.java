@@ -330,6 +330,9 @@ public class GameNativeActivity extends NativeActivity {
         private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final Paint cubePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF logoBounds = new RectF();
+        private final Path cubeTop = new Path();
+        private final Path cubeLeft = new Path();
+        private final Path cubeRight = new Path();
         private final long startTime = SystemClock.uptimeMillis();
         private final Bitmap logoBitmap;
         private boolean running = true;
@@ -365,34 +368,34 @@ public class GameNativeActivity extends NativeActivity {
         private void drawCube(Canvas canvas, float cx, float cy, float size) {
             float halfW = size * 0.075f;
             float halfH = size * 0.060f;
-            Path top = new Path();
-            top.moveTo(cx, cy - halfH);
-            top.lineTo(cx + halfW, cy - halfH * 0.45f);
-            top.lineTo(cx, cy);
-            top.lineTo(cx - halfW, cy - halfH * 0.45f);
-            top.close();
+            cubeTop.reset();
+            cubeTop.moveTo(cx, cy - halfH);
+            cubeTop.lineTo(cx + halfW, cy - halfH * 0.45f);
+            cubeTop.lineTo(cx, cy);
+            cubeTop.lineTo(cx - halfW, cy - halfH * 0.45f);
+            cubeTop.close();
 
-            Path left = new Path();
-            left.moveTo(cx - halfW, cy - halfH * 0.45f);
-            left.lineTo(cx, cy);
-            left.lineTo(cx, cy + halfH);
-            left.lineTo(cx - halfW, cy + halfH * 0.45f);
-            left.close();
+            cubeLeft.reset();
+            cubeLeft.moveTo(cx - halfW, cy - halfH * 0.45f);
+            cubeLeft.lineTo(cx, cy);
+            cubeLeft.lineTo(cx, cy + halfH);
+            cubeLeft.lineTo(cx - halfW, cy + halfH * 0.45f);
+            cubeLeft.close();
 
-            Path right = new Path();
-            right.moveTo(cx, cy);
-            right.lineTo(cx + halfW, cy - halfH * 0.45f);
-            right.lineTo(cx + halfW, cy + halfH * 0.45f);
-            right.lineTo(cx, cy + halfH);
-            right.close();
+            cubeRight.reset();
+            cubeRight.moveTo(cx, cy);
+            cubeRight.lineTo(cx + halfW, cy - halfH * 0.45f);
+            cubeRight.lineTo(cx + halfW, cy + halfH * 0.45f);
+            cubeRight.lineTo(cx, cy + halfH);
+            cubeRight.close();
 
             cubePaint.setStyle(Paint.Style.FILL);
             cubePaint.setColor(0xFFE8E8E8);
-            canvas.drawPath(top, cubePaint);
+            canvas.drawPath(cubeTop, cubePaint);
             cubePaint.setColor(0xFF777777);
-            canvas.drawPath(left, cubePaint);
+            canvas.drawPath(cubeLeft, cubePaint);
             cubePaint.setColor(0xFF282828);
-            canvas.drawPath(right, cubePaint);
+            canvas.drawPath(cubeRight, cubePaint);
 
             cubePaint.setStyle(Paint.Style.STROKE);
             cubePaint.setStrokeWidth(Math.max(1f, size * 0.012f));
@@ -425,7 +428,7 @@ public class GameNativeActivity extends NativeActivity {
             drawCube(canvas, cubeCenterX, cubeCenterY, size);
             canvas.restore();
 
-            if (running) postInvalidateDelayed(16L);
+            if (running) postInvalidateDelayed(24L);
         }
 
         void stopAnimation() {
