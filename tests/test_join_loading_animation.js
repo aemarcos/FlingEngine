@@ -12,6 +12,7 @@ const css = read('robad-platform/public/style.css');
 const client = read('robad-platform/public/client.js');
 const native = read('app/src/main/java/com/flingengine/game/GameNativeActivity.java');
 const engine = read('app/src/main/cpp/main.cpp');
+const mainActivity = read('app/src/main/java/com/flingengine/game/MainActivity.java');
 const protocol = read('app/src/main/cpp/network/Protocol.h');
 const nativeServer = read('server/main.cpp');
 
@@ -49,4 +50,9 @@ assert.match(engine, /case proto::MsgType::GameWorldLoading:/, 'The Android clie
 assert.match(engine, /worldRequestRetryCount >= 4/, 'An incompatible old server must not keep the join screen spinning forever');
 assert.match(engine, /waiting without a load timeout/, 'A slow world transfer must remain unlimited after server acknowledgement');
 
-console.log('Join animation and native world handshake checks passed.');
+const nativeGameListRequest = mainActivity.indexOf('io.execute(net::nativeRequestGameList)');
+const robadRestSync = mainActivity.indexOf('syncRobadApiSession(webUser, webPassword)');
+assert.ok(nativeGameListRequest >= 0 && robadRestSync >= 0 && nativeGameListRequest < robadRestSync,
+  'Native game list must be requested before Robad REST account/wallet synchronization');
+
+console.log('Join animation, native world handshake and fast game-list checks passed.');
