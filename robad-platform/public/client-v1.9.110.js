@@ -1,16 +1,16 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/loaders/GLTFLoader.js';
-import { clone as cloneSkeleton } from 'https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/utils/SkeletonUtils.js';
+import { GLTFLoader } from '/vendor/three/examples/jsm/loaders/GLTFLoader.js';
+import { clone as cloneSkeleton } from '/vendor/three/examples/jsm/utils/SkeletonUtils.js';
 import { calculateRobadAvatarFitScale } from './avatar-fit.mjs';
 import { classifyRobadHumanoidBoneName } from './avatar-motion.mjs';
 import { calculateHighSpeedGroundSlip } from './high-speed-slide.mjs';
 import { calculateHeadPressurePose } from './head-pressure-pose.mjs';
-import { RoundedBoxGeometry } from 'https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { RoundedBoxGeometry } from '/vendor/three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { AEmarcosCppRenderer } from './native-renderer/renderer.js';
 import { OldSpringRigSolver } from './native-physics/old-spring.js';
 
 // Unique client bundle version: the HTML never reuses an old /client.js cache entry.
-const AEMARCOS_CLIENT_BUILD = '1.9.111-robad-native-deeplink-offline-services';
+const AEMARCOS_CLIENT_BUILD = '1.9.112-local-three-studio';
 const oldSpringRigSolver = new OldSpringRigSolver();
 oldSpringRigSolver.readyPromise.catch((error) => console.error('[AEmarcos] No se pudo iniciar el solver Spring C++:', error));
 document.documentElement.dataset.aemarcosClientBuild = AEMARCOS_CLIENT_BUILD;
