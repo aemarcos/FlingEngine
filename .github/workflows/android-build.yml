@@ -40,6 +40,7 @@ jobs:
           g++ -std=c++17 -O2 tests/test_fling_thresholds.cpp -o /tmp/test_fling_thresholds
           /tmp/test_fling_thresholds
           g++ -std=c++17 -O2 -pthread server/main.cpp -o /tmp/robad_native_server_check
+          node tests/test_native_server_world.js /tmp/robad_native_server_check
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
