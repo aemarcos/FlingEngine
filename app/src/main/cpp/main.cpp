@@ -612,9 +612,12 @@ void android_main(struct android_app* app) {
     LOGI("starting game '%s' as '%s', server %s:%d",
          extras.gameId.c_str(), extras.playerName.c_str(), extras.serverHost.c_str(), extras.serverPort);
 
+    const auto serverConnectStartedAt = std::chrono::steady_clock::now();
     std::string netErr;
     callActivityString(app, "onGameLoadingStatus", "Conectando con el servidor...");
     if (gs.net.connectToServer(extras.serverHost, extras.serverPort, netErr)) {
+        gs.serverResponseElapsedSeconds = std::chrono::duration<float>(
+                std::chrono::steady_clock::now() - serverConnectStartedAt).count();
         gs.nativeSocketConnected = true;
         setActiveGameChatClient(&gs.net);
         if (!extras.playerName.empty() && !extras.playerPassword.empty()) {
