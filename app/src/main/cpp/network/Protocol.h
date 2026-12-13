@@ -23,6 +23,7 @@ enum class MsgType : uint8_t {
     ChatBroadcast = 11,    // server -> all authenticated clients: "playerName|message"
     GameWorldRequest = 12,  // authenticated client -> server: game id
     GameWorldResponse = 13, // server -> client: serialized native world
+    GameWorldLoading = 14,  // server -> client: acknowledged world request; transfer may take any time
     Error = 99,
 };
 
