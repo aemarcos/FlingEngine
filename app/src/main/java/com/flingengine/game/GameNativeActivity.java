@@ -8,7 +8,6 @@ import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
@@ -322,17 +321,13 @@ public class GameNativeActivity extends NativeActivity {
     }
 
     /**
-     * Small Robad mark in the lower-right corner. Only the cube/head inside the
-     * logo rotates: one turn, a pause, a second turn, then a longer pause.
-     * The cycle repeats until native C++ confirms that the selected world is ready.
+     * Rotates the complete Robad logo bitmap in the lower-right corner.
+     * It spins once, pauses, spins a second time, pauses, and repeats until
+     * the selected world is ready.
      */
     private final class JoinCornerLogoView extends View {
-        private final Paint bitmapPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
-        private final Paint cubePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint logoPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final RectF logoBounds = new RectF();
-        private final Path cubeTop = new Path();
-        private final Path cubeLeft = new Path();
-        private final Path cubeRight = new Path();
         private final long startTime = SystemClock.uptimeMillis();
         private final Bitmap logoBitmap;
         private boolean running = true;
@@ -353,79 +348,28 @@ public class GameNativeActivity extends NativeActivity {
 
         private float rotationForElapsed(long elapsed) {
             long phase = elapsed % 2400L;
-            if (phase < 650L) {
-                return 360f * easeInOut(phase / 650f);
-            }
-            if (phase < 1080L) {
-                return 360f;
-            }
-            if (phase < 1730L) {
-                return 360f + 360f * easeInOut((phase - 1080L) / 650f);
-            }
+            if (phase < 650L) return 360f * easeInOut(phase / 650f);
+            if (phase < 1080L) return 360f;
+            if (phase < 1730L) return 360f + 360f * easeInOut((phase - 1080L) / 650f);
             return 720f;
-        }
-
-        private void drawCube(Canvas canvas, float cx, float cy, float size) {
-            float halfW = size * 0.075f;
-            float halfH = size * 0.060f;
-            cubeTop.reset();
-            cubeTop.moveTo(cx, cy - halfH);
-            cubeTop.lineTo(cx + halfW, cy - halfH * 0.45f);
-            cubeTop.lineTo(cx, cy);
-            cubeTop.lineTo(cx - halfW, cy - halfH * 0.45f);
-            cubeTop.close();
-
-            cubeLeft.reset();
-            cubeLeft.moveTo(cx - halfW, cy - halfH * 0.45f);
-            cubeLeft.lineTo(cx, cy);
-            cubeLeft.lineTo(cx, cy + halfH);
-            cubeLeft.lineTo(cx - halfW, cy + halfH * 0.45f);
-            cubeLeft.close();
-
-            cubeRight.reset();
-            cubeRight.moveTo(cx, cy);
-            cubeRight.lineTo(cx + halfW, cy - halfH * 0.45f);
-            cubeRight.lineTo(cx + halfW, cy + halfH * 0.45f);
-            cubeRight.lineTo(cx, cy + halfH);
-            cubeRight.close();
-
-            cubePaint.setStyle(Paint.Style.FILL);
-            cubePaint.setColor(0xFFE8E8E8);
-            canvas.drawPath(cubeTop, cubePaint);
-            cubePaint.setColor(0xFF777777);
-            canvas.drawPath(cubeLeft, cubePaint);
-            cubePaint.setColor(0xFF282828);
-            canvas.drawPath(cubeRight, cubePaint);
-
-            cubePaint.setStyle(Paint.Style.STROKE);
-            cubePaint.setStrokeWidth(Math.max(1f, size * 0.012f));
-            cubePaint.setStrokeJoin(Paint.Join.ROUND);
-            cubePaint.setColor(0xFF111111);
-            canvas.drawPath(cubeTop, cubePaint);
-            canvas.drawPath(cubeLeft, cubePaint);
-            canvas.drawPath(cubeRight, cubePaint);
         }
 
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
+            if (logoBitmap == null || logoBitmap.isRecycled()) return;
             float size = Math.min(getWidth(), getHeight()) - dp(4);
             if (size <= 0f) return;
-            float left = (getWidth() - size) * 0.5f;
-            float top = (getHeight() - size) * 0.5f;
-            logoBounds.set(left, top, left + size, top + size);
 
-            if (logoBitmap != null && !logoBitmap.isRecycled()) {
-                canvas.drawBitmap(logoBitmap, null, logoBounds, bitmapPaint);
-            }
+            float cx = getWidth() * 0.5f;
+            float cy = getHeight() * 0.5f;
+            logoBounds.set(cx - size * 0.5f, cy - size * 0.5f,
+                    cx + size * 0.5f, cy + size * 0.5f);
 
-            // The head is the small rounded square near the upper-middle of the
-            // supplied Robad mark. Keep the mark still and animate this cube only.
-            float cubeCenterX = left + size * 0.45f;
-            float cubeCenterY = top + size * 0.34f;
+            // Rotate the supplied Robad logo as one complete image. No cube is
+            // drawn over it and no part of the mark is left stationary.
             canvas.save();
-            canvas.rotate(rotationForElapsed(SystemClock.uptimeMillis() - startTime),
-                    cubeCenterX, cubeCenterY);
-            drawCube(canvas, cubeCenterX, cubeCenterY, size);
+            canvas.rotate(rotationForElapsed(SystemClock.uptimeMillis() - startTime), cx, cy);
+            canvas.drawBitmap(logoBitmap, null, logoBounds, logoPaint);
             canvas.restore();
 
             if (running) postInvalidateDelayed(24L);
@@ -442,7 +386,6 @@ public class GameNativeActivity extends NativeActivity {
             super.onDetachedFromWindow();
         }
     }
-
 
     /** Slim animated loading bar matching the Robad join screen. */
     private final class JoinProgressView extends View {
