@@ -97,7 +97,7 @@ bool validGameId(const std::string& id) {
 
 std::string loadNativeGameWorld(const std::string& gameId) {
     if (!validGameId(gameId)) {
-        fprintf(stderr, "[WorldSync] rejected invalid game id: %s\\n", gameId.c_str());
+        fprintf(stderr, "[WorldSync] rejected invalid game id: %s\n", gameId.c_str());
         return {};
     }
     const auto games = publishedGames();
@@ -105,13 +105,13 @@ std::string loadNativeGameWorld(const std::string& gameId) {
         return game.id == gameId;
     });
     if (!known) {
-        fprintf(stderr, "[WorldSync] game id is not in published-games.txt: %s\\n", gameId.c_str());
+        fprintf(stderr, "[WorldSync] game id is not in published-games.txt: %s\n", gameId.c_str());
         return {};
     }
     const std::string worldPath = "native-worlds/" + gameId + ".world";
     std::ifstream input(worldPath, std::ios::binary);
     if (!input) {
-        fprintf(stderr, "[WorldSync] missing world file: %s\\n", worldPath.c_str());
+        fprintf(stderr, "[WorldSync] missing world file: %s\n", worldPath.c_str());
         return {};
     }
     std::ostringstream contents;
@@ -119,11 +119,11 @@ std::string loadNativeGameWorld(const std::string& gameId) {
     std::string data = contents.str();
     constexpr size_t maxPayloadBytes = 8u * 1024u * 1024u;
     if (data.size() > maxPayloadBytes) {
-        fprintf(stderr, "[WorldSync] world file exceeds size limit: %s\\n", worldPath.c_str());
+        fprintf(stderr, "[WorldSync] world file exceeds size limit: %s\n", worldPath.c_str());
         return {};
     }
-    if (data.empty()) fprintf(stderr, "[WorldSync] world file is empty: %s\\n", worldPath.c_str());
-    else printf("[WorldSync] serving %s (%zu bytes)\\n", gameId.c_str(), data.size());
+    if (data.empty()) fprintf(stderr, "[WorldSync] world file is empty: %s\n", worldPath.c_str());
+    else printf("[WorldSync] serving %s (%zu bytes)\n", gameId.c_str(), data.size());
     return data;
 }
 
