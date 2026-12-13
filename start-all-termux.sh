@@ -12,18 +12,38 @@ OWN_WEB=0
 fail() { echo "ERROR: $1" >&2; exit 1; }
 
 validate_native_world_files() {
-  local catalog="$GAME/published-games.txt"
-  local worlds="$GAME/native-worlds"
-  [[ -s "$catalog" && -d "$worlds" ]] || return 1
-
-  local game_id title description players
-  while IFS=case "$ROOT/" in
-  "$HOME/"*) ;;
-  *) fail "Extrae el proyecto dentro de HOME de Termux (~/FlingEngine_v0.5.3), no en ~/storage/downloads: Android bloquea ejecutar binarios desde almacenamiento compartido." ;;
-esac
-[[ "$GAME_PORT" =~ ^[0-9]+$ ]] && (( GAME_PORT >= 1 && GAME_PORT <= 65535 )) || fail "Puerto TCP incorrecto: $GAME_PORT"
-[[ -d "$ROBAD" && -f "$ROBAD/server.js" ]] || fail "No encuentro robad-platform/server.js"
-[[ -f "$GAME/start-server-termux.sh" ]] || fail "No encuentro server/start-server-termux.sh"
+  node - "$GAME/published-games.txt" "$GAME/native-worlds" <<'NODE'
+const fs = require('node:fs');
+const path = require('node:path');
+const catalogPath = process.argv[2];
+const worldsDir = process.argv[3];
+if (!fs.existsSync(catalogPath) || !fs.statSync(catalogPath).isFile()) {
+  console.error('No existe server/published-games.txt.');
+  process.exit(1);
+}
+if (!fs.existsSync(worldsDir) || !fs.statSync(worldsDir).isDirectory()) {
+  console.error('No existe server/native-worlds/.');
+  process.exit(1);
+}
+const rows = fs.readFileSync(catalogPath, 'utf8').split(/\\r?\\n/).filter(Boolean);
+if (!rows.length) { console.error('El catálogo nativo está vacío.'); process.exit(1); }
+for (const row of rows) {
+  const id = row.split('\\t', 1)[0];
+  if (!/^[A-Za-z0-9._-]{1,100}$/.test(id)) continue;
+  const file = path.join(worldsDir, id + '.world');
+  if (!fs.existsSync(file) || !fs.statSync(file).isFile() || fs.statSync(file).size === 0) {
+    console.error('Falta el mundo nativo del juego: ' + id);
+    process.exit(1);
+  }
+  const firstLine = fs.readFileSync(file, 'utf8').split(/\\r?\\n/, 1)[0];
+  if (!/^SPAWN\\|[-+0-9.eE]+\\|[-+0-9.eE]+\\|[-+0-9.eE]+$/.test(firstLine)) {
+    console.error('El mundo nativo no tiene un SPAWN válido: ' + id);
+    process.exit(1);
+  }
+}
+console.log('Sincronización nativa verificada: ' + rows.length + ' mundos.');
+NODE
+}
 
 # Keep native FlingEngine accounts when moving from the previous 0.5.2 folder.
 # Never overwrite a destination account database that already exists.
