@@ -26,6 +26,7 @@
 #include <cerrno>
 #include <cctype>
 #include <fstream>
+#include <iomanip>
 #include <iterator>
 #include <sstream>
 
@@ -95,6 +96,48 @@ bool validGameId(const std::string& id) {
     return true;
 }
 
+std::string builtinNativeWorld(const std::string& gameId) {
+    if (gameId != "classic-baseplate" && gameId != "classic-obby" &&
+        gameId != "classic-stairs") return {};
+
+    std::ostringstream world;
+    world << std::setprecision(9);
+    world << "SPAWN|0|0|-5\n";
+    auto addBlock = [&](float x, float y, float z,
+                        float halfX, float halfY, float halfZ,
+                        float red, float green, float blue, int collidable = 1) {
+        world << "BLOCK|" << x << '|' << y << '|' << z << '|'
+              << halfX << '|' << halfY << '|' << halfZ << '|'
+              << red << '|' << green << '|' << blue << '|' << collidable << '\n';
+    };
+
+    // Same classic green base and starter blocks used by Robad's web templates.
+    addBlock(0.f, -0.5f, 0.f, 40.f, 0.5f, 40.f, 0.294117647f, 0.588235294f, 0.321568627f);
+    addBlock(7.f, 0.15f, 0.f, 1.2f, 0.15f, 1.2f, 0.88627451f, 0.764705882f, 0.294117647f);
+    addBlock(-5.f, 0.5f, 2.f, 1.f, 0.5f, 1.f, 0.725490196f, 0.725490196f, 0.694117647f);
+    addBlock(-5.f, 1.5f, 2.f, 1.f, 0.5f, 1.f, 0.784313725f, 0.784313725f, 0.749019608f);
+    addBlock(-5.f, 2.5f, 2.f, 1.f, 0.5f, 1.f, 0.725490196f, 0.725490196f, 0.694117647f);
+
+    if (gameId == "classic-obby") {
+        for (int i = 0; i < 8; ++i) {
+            const float red = (i % 2) ? 0.725490196f : 0.819607843f;
+            const float green = (i % 2) ? 0.725490196f : 0.784313725f;
+            const float blue = (i % 2) ? 0.694117647f : 0.635294118f;
+            addBlock(0.f, 0.25f + i * 0.72f, 5.f + i * 3.2f,
+                     2.25f, 0.25f, 1.25f, red, green, blue);
+        }
+        addBlock(0.f, 6.3f, 33.f, 5.f, 0.25f, 4.f,
+                 0.294117647f, 0.588235294f, 0.321568627f);
+    } else if (gameId == "classic-stairs") {
+        for (int i = 0; i < 12; ++i) {
+            addBlock(0.f, 0.25f + i * 0.48f, 5.f + i * 1.8f,
+                     3.5f, 0.25f, 1.f,
+                     0.725490196f, 0.725490196f, 0.694117647f);
+        }
+    }
+    return world.str();
+}
+
 std::string loadNativeGameWorld(const std::string& gameId) {
     if (!validGameId(gameId)) {
         fprintf(stderr, "[WorldSync] rejected invalid game id: %s\n", gameId.c_str());
@@ -105,15 +148,23 @@ std::string loadNativeGameWorld(const std::string& gameId) {
         return game.id == gameId;
     });
     if (!known) {
-        fprintf(stderr, "[WorldSync] game id is not in published-games.txt: %s\n", gameId.c_str());
+        fprintf(stderr, "[WorldSync] game id is not in the published catalog: %s\n", gameId.c_str());
         return {};
     }
+
     const std::string worldPath = "native-worlds/" + gameId + ".world";
     std::ifstream input(worldPath, std::ios::binary);
     if (!input) {
-        fprintf(stderr, "[WorldSync] missing world file: %s\n", worldPath.c_str());
+        std::string fallback = builtinNativeWorld(gameId);
+        if (!fallback.empty()) {
+            printf("[WorldSync] using built-in native fallback for %s (%zu bytes)\n",
+                   gameId.c_str(), fallback.size());
+            return fallback;
+        }
+        fprintf(stderr, "[WorldSync] missing custom world file: %s\n", worldPath.c_str());
         return {};
     }
+
     std::ostringstream contents;
     contents << input.rdbuf();
     std::string data = contents.str();
@@ -122,11 +173,15 @@ std::string loadNativeGameWorld(const std::string& gameId) {
         fprintf(stderr, "[WorldSync] world file exceeds size limit: %s\n", worldPath.c_str());
         return {};
     }
-    if (data.empty()) fprintf(stderr, "[WorldSync] world file is empty: %s\n", worldPath.c_str());
-    else printf("[WorldSync] serving %s (%zu bytes)\n", gameId.c_str(), data.size());
+    if (data.empty()) {
+        std::string fallback = builtinNativeWorld(gameId);
+        if (!fallback.empty()) return fallback;
+        fprintf(stderr, "[WorldSync] world file is empty: %s\n", worldPath.c_str());
+        return {};
+    }
+    printf("[WorldSync] serving %s (%zu bytes)\n", gameId.c_str(), data.size());
     return data;
 }
-
 std::string directoryOf(const std::string& path) {
     const size_t slash = path.find_last_of('/');
     if (slash == std::string::npos) return ".";
