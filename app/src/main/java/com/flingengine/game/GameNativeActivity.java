@@ -243,7 +243,7 @@ public class GameNativeActivity extends NativeActivity {
         loadingCard.addView(content, columnParams);
 
         joiningCornerLogo = new JoinCornerLogoView(this);
-        joiningCornerLogo.setContentDescription("Cubo animado de Robad");
+        joiningCornerLogo.setContentDescription("Logo de Robad girando");
         FrameLayout.LayoutParams cornerLogoParams = new FrameLayout.LayoutParams(
                 dp(54), dp(54), Gravity.BOTTOM | Gravity.RIGHT);
         cornerLogoParams.rightMargin = dp(12);
