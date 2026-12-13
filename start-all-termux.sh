@@ -91,7 +91,7 @@ elif curl -fsS "http://127.0.0.1:$WEB_PORT/" >/dev/null 2>&1; then
 else
   echo "=== Preparando dependencias de Robad ==="
   cd "$ROBAD"
-  if [[ ! -d node_modules/express || ! -d node_modules/socket.io || ! -d node_modules/fengari ]]; then
+  if [[ ! -d node_modules/express || ! -d node_modules/socket.io || ! -d node_modules/fengari || ! -d node_modules/three ]]; then
     npm install --omit=dev --no-audit --no-fund
   fi
 
