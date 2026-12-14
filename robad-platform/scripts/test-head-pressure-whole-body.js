@@ -28,7 +28,7 @@ assert.match(avatarBuilder, /balancePivot\.add\(bodyAssembly\)/);
 assert.match(avatarBuilder, /bodyAssembly\.add\(headPivot\)/);
 assert.match(avatarBuilder, /bodyAssembly\.add\(torso\)/);
 assert.match(avatarBuilder, /bodyAssembly\.add\(pivot\)/);
-assert.match(avatarBuilder, /bodyPivot, headPivot, head, headHitbox, feetHitbox, torso/);
+assert.match(avatarBuilder, /bodyPivot, balancePivot, headPivot, head, headHitbox, feetHitbox, torso/);
 
 const impactStart = client.indexOf('function updateHeadImpactPhysics(');
 const impactEnd = client.indexOf('// Solid horizontal avatar-to-avatar contact', impactStart);
