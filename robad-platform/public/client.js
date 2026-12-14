@@ -1229,11 +1229,15 @@ function renderAvatarPreviews() {
   if (joinProfileRenderer) joinProfileRenderer.render(avatarPreviewScene, avatarPreviewMiniCamera);
 }
 
-function showJoinOverlay(title = currentGameTitle) {
+function showJoinOverlay(gameName = currentGameTitle) {
   const overlay = $('joinOverlay');
   if (!overlay) return;
-  $('joinTitle').textContent = 'Uniéndose al juego...';
-  $('joinStatus').textContent = `Conectando con ${title}`;
+  gameName = String(gameName || currentGameTitle || 'Robad').trim() || 'Robad';
+  const restarting = gameName === 'Reiniciando servidor';
+  $('joinTitle').textContent = restarting ? 'Reiniciando servidor...' : `Uniéndote a ${gameName}`;
+  $('joinStatus').textContent = restarting
+    ? 'Guardando datos y esperando que Termux vuelva a iniciar el servidor.'
+    : `Conectando con ${gameName}`;
   $('joinProgressBar').style.width = '12%';
   overlay.classList.remove('hidden');
   clearInterval(joinProgressTimer);
@@ -1244,7 +1248,6 @@ function showJoinOverlay(title = currentGameTitle) {
     $('joinStatus').textContent = progress < 35 ? 'Conectando con el servidor' : progress < 58 ? 'Descargando el mundo de esta partida' : progress < 78 ? 'Cargando objetos, físicas e interfaz' : 'Creando tu personaje y sincronizando jugadores';
   }, 220);
 }
-
 function hideJoinOverlay() {
   clearInterval(joinProgressTimer);
   joinProgressTimer = null;
