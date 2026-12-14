@@ -16,8 +16,8 @@ enum class MsgType : uint8_t {
     LoginFail = 4,
     GameListRequest = 5,
     GameListResponse = 6,
-    PositionUpdate = 7,   // client -> server: "x,y,z,yaw"
-    PositionBroadcast = 8, // server -> other clients: "playerName,x,y,z,yaw"
+    PositionUpdate = 7,   // x,y,z,yaw[,velocity,spin,orientation,state,elapsed]
+    PositionBroadcast = 8, // playerName followed by the PositionUpdate payload
     FlingEvent = 9,        // client -> server (and relayed): player triggered a Fling
     ChatMessage = 10,      // authenticated client -> server: UTF-8 message
     ChatBroadcast = 11,    // server -> all authenticated clients: "playerName|message"

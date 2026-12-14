@@ -1,4 +1,4 @@
-# FlingEngine / Robad 0.5.13
+# FlingEngine / Robad 0.5.16
 
 FlingEngine es un cliente de juego 3D Android nativo: movimiento, colisiones,
 Fling, simulación del personaje y red de partida corren en C++ dentro del
@@ -13,6 +13,15 @@ no inicializa el motor 3D. La unión se cubre con una capa de carga Android de
 pantalla completa y el chat se muestra sobre el juego. Robad Studio se abre
 en un WebView separado.
 
+
+## Cambios 0.5.16
+
+- El avatar R6 conserva un único cuerpo rígido. No se añade ragdoll ni física separada para cabeza, brazos o piernas.
+- Durante 3 segundos se congela la pose de marcha y el personaje entero gira como una sola unidad; después vuelven directamente el movimiento y las animaciones normales.
+- Los impactos usan punto de contacto, centro de masa, inercia angular, fricción y restitución de la superficie.
+- El contacto entre cápsulas de jugadores puede lanzar al avatar local cuando un jugador remoto llega más rápido. El impulso tiene límites y tiempo de espera entre impactos.
+- La posición de red transporta velocidad, rotación y estado de animación para mostrar el mismo Fling en otros clientes.
+- Se conservan la pantalla de unión, miniatura, mensajes, progreso, chat, sesión y plataforma Robad existente.
 
 ## Cambios 0.5.4
 
@@ -115,8 +124,8 @@ Usa la carpeta privada HOME de Termux. No ejecutes los binarios desde
 pkg update -y
 pkg install -y git clang nodejs-lts curl
 
-git clone --depth 1 https://github.com/aemarcos/FlingEngine.git "$HOME/FlingEngine_v0.5.15" || exit 1
-cd "$HOME/FlingEngine_v0.5.15" || exit 1
+git clone --depth 1 https://github.com/aemarcos/FlingEngine.git "$HOME/FlingEngine_v0.5.16" || exit 1
+cd "$HOME/FlingEngine_v0.5.16" || exit 1
 bash start-all-termux.sh 7777
 ```
 
@@ -139,7 +148,7 @@ otra versión antigua usando el puerto 8081 o 7777, detén esa sesión previa co
 Para detener solo Robad cuando lo hayas iniciado desde otra sesión:
 
 ```bash
-cd "$HOME/FlingEngine_v0.5.15"
+cd "$HOME/FlingEngine_v0.5.16"
 bash stop-robad-termux.sh
 ```
 

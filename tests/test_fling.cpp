@@ -51,7 +51,7 @@ int main() {
         player.update(flingSystem, world, dt);
 
         if (player.anim.state() != lastState) {
-            if (lastState == AnimState::GettingUp && player.anim.state() == AnimState::Normal) {
+            if (lastState == AnimState::Flinging && player.anim.state() == AnimState::Normal) {
                 flingCyclesSeen++;
             }
             lastState = player.anim.state();

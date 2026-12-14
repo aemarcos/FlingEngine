@@ -13,6 +13,7 @@ public:
         launchedFromBlock_ = nullptr;
         graceTimer_ = 0.f;
         bounceEnergyScale_ = 1.f;
+        playerImpactCooldown_ = 0.f;
     }
 
     float impactSpeedThreshold = 8.5f;
@@ -24,10 +25,13 @@ public:
     float impactTangentRetention = 0.74f;
     float impactSpinRetention = 0.76f;
     float bounceEnergyRetention = 0.78f;
+    float playerImpactFlingThreshold = 7.5f;
+    float playerImpactCooldownSeconds = 1.1f;
 
     void update(RigidBody& body, AnimationController& anim, const PhysicsWorld& world,
                 float dt, const Vec3& previousPosition) {
-        dt = std::max(0.f, dt);
+        dt = std::max(0.f, std::min(dt,0.05f));
+        playerImpactCooldown_ = std::max(0.f,playerImpactCooldown_-dt);
 
         if (anim.state() == AnimState::Normal) {
             const CollisionHit hit = world.testCharacterSweep(previousPosition, body.position,
@@ -106,10 +110,14 @@ public:
 
                     // Each contact consumes bounce energy. Normal rebound,
                     // sideways slide and spin all shrink on successive hits.
-                    const float restitution = std::max(0.10f,
-                        std::min(0.58f, body.restitution * bounceEnergyScale_));
-                    body.velocity = tangentPart * impactTangentRetention -
-                                    hit.contactNormal * (normalVelocity * restitution);
+                    const float surfaceRestitution=hit.block?std::clamp(hit.block->restitution,0.f,0.8f):0.24f;
+                    const float restitution=std::max(0.08f,std::min(0.58f,
+                        std::sqrt(std::max(0.f,body.restitution*surfaceRestitution))*bounceEnergyScale_));
+                    const float surfaceFriction=hit.block?std::clamp(hit.block->dynamicFriction,0.f,1.f):0.5f;
+                    const float friction=std::sqrt(std::max(0.f,body.dynamicFriction*surfaceFriction));
+                    const float tangentRetention=impactTangentRetention*std::clamp(1.f-friction*0.22f,0.72f,1.f);
+                    body.velocity=tangentPart*tangentRetention-
+                                  hit.contactNormal*(normalVelocity*restitution);
                     body.angularVelocity *= impactSpinRetention;
                     bounceEnergyScale_ *= bounceEnergyRetention;
 
@@ -155,8 +163,37 @@ public:
         anim.update(dt);
     }
 
-    void update(RigidBody& body, AnimationController& anim, const PhysicsWorld& world, float dt) {
-        update(body, anim, world, dt, body.position);
+    void resolveCharacterImpact(RigidBody& body,AnimationController& anim,
+                                const RigidBody& remote,const CharacterContact& contact) {
+        if(!contact.hit||anim.state()!=AnimState::Normal)return;
+        const Vec3 normal=contact.normal.normalized();
+        if(normal.length()<1e-5f)return;
+        body.position+=normal*(std::min(contact.penetration*0.58f,0.18f)+0.001f);
+        const Vec3 incoming=remote.velocity-body.velocity;
+        const float closing=Vec3::dot(incoming,normal);
+        if(closing<playerImpactFlingThreshold||remote.speed()<=body.speed()+1.f||
+           playerImpactCooldown_>0.f)return;
+        const float impact=std::clamp(closing,0.f,25.f);
+        const float restitution=std::clamp(std::sqrt(std::max(0.f,body.restitution*remote.restitution)),0.f,0.65f);
+        const float normalImpulse=body.safeMass()*impact*(1.f+restitution);
+        Vec3 impulse=normal*normalImpulse;
+        const Vec3 tangent=incoming-normal*Vec3::dot(incoming,normal);
+        if(tangent.length()>1e-5f){
+            const float friction=std::sqrt(std::max(0.f,body.dynamicFriction*remote.dynamicFriction));
+            const float tangentImpulse=std::min(tangent.length()*body.safeMass(),normalImpulse*friction);
+            impulse-=tangent.normalized()*tangentImpulse;
+        }
+        const float lift=std::min(15.f,4.f+impact*0.55f);
+        impulse.y+=body.safeMass()*lift;
+        body.applyImpulseAtWorldPoint(contact.contactPoint,impulse);
+        body.angularVelocity+=Vec3{impact*0.12f,impact*0.07f,-impact*0.10f};
+        clampSpeeds(body);
+        playerImpactCooldown_=playerImpactCooldownSeconds;
+        anim.triggerFling();
+    }
+
+    void update(RigidBody& body,AnimationController& anim,const PhysicsWorld& world,float dt) {
+        update(body,anim,world,dt,body.position);
     }
 
 private:
@@ -220,6 +257,7 @@ private:
     const Block* launchedFromBlock_ = nullptr;
     float graceTimer_ = 0.f;
     float bounceEnergyScale_ = 1.f;
+    float playerImpactCooldown_ = 0.f;
 };
 
 } // namespace fling

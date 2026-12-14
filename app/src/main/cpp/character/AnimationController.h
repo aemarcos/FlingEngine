@@ -1,5 +1,7 @@
 #pragma once
 #include <string>
+#include <algorithm>
+#include <cmath>
 
 namespace fling {
 
@@ -9,13 +11,11 @@ enum class AnimState {
     GettingUp,  // short recovery animation, no player control yet
 };
 
-// Drives which animation clip plays and how long the character stays "tiesa" (stiff)
-// after a Fling is triggered, per the user's spec: freeze for 3s, then stand up,
-// then return control/animations to normal.
+// Locks locomotion and freezes the classic R6 pose during the Fling interval.
 class AnimationController {
 public:
     explicit AnimationController(float stiffDurationSeconds = 3.0f,
-                                  float getUpDurationSeconds = 0.8f)
+                                  float getUpDurationSeconds = 0.0f)
         : stiffDuration_(stiffDurationSeconds), getUpDuration_(getUpDurationSeconds) {}
 
     void triggerFling() {
@@ -37,7 +37,7 @@ public:
             case AnimState::Flinging:
                 timer_ += dt;
                 if (timer_ >= stiffDuration_) {
-                    state_ = AnimState::GettingUp;
+                    state_ = getUpDuration_ > 0.f ? AnimState::GettingUp : AnimState::Normal;
                     timer_ = 0.f;
                 }
                 break;
@@ -53,6 +53,14 @@ public:
     }
 
     AnimState state() const { return state_; }
+    float elapsedSeconds() const { return timer_; }
+    void applyNetworkState(int value,float elapsed) {
+        if(value<0||value>static_cast<int>(AnimState::GettingUp)){reset();return;}
+        state_=static_cast<AnimState>(value);
+        float duration=state_==AnimState::Flinging?stiffDuration_:
+                       state_==AnimState::GettingUp?getUpDuration_:0.f;
+        timer_=std::clamp(std::isfinite(elapsed)?elapsed:0.f,0.f,duration);
+    }
 
     // True while the body should be driven purely by rigid-body physics
     // (no normal walk/run animation, no player movement input).

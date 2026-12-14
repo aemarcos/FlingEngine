@@ -15,6 +15,9 @@ struct Block {
     bool collidable = true;
     bool crazyCollision = false;
     float flingForceMultiplier = 1.f;
+    float restitution = 0.24f;
+    float staticFriction = 0.78f;
+    float dynamicFriction = 0.58f;
     std::string id;
 };
 
@@ -25,6 +28,13 @@ struct CollisionHit {
     Vec3 contactNormal{0.f, 1.f, 0.f};
     float penetration = 0.f;
     const Block* block = nullptr;
+};
+
+struct CharacterContact {
+    bool hit = false;
+    Vec3 contactPoint{};
+    Vec3 normal{1.f,0.f,0.f};
+    float penetration = 0.f;
 };
 
 class PhysicsWorld {
@@ -87,6 +97,26 @@ public:
         outTopY = bestTop;
         outHorizontalNormal = bestNormal;
         return true;
+    }
+
+    CharacterContact testCharacterPair(const Vec3& aPos,float aRadius,float aHeight,
+                                       const Vec3& bPos,float bRadius,float bHeight) const {
+        CharacterContact hit;
+        const float ar=std::max(0.01f,aRadius), br=std::max(0.01f,bRadius);
+        const float ah=std::max(0.f,std::max(aHeight,ar*2.f)*0.5f-ar);
+        const float bh=std::max(0.f,std::max(bHeight,br*2.f)*0.5f-br);
+        const float amin=aPos.y-ah, amax=aPos.y+ah, bmin=bPos.y-bh, bmax=bPos.y+bh;
+        float ay=aPos.y, by=bPos.y;
+        if(amax<bmin){ay=amax;by=bmin;} else if(bmax<amin){ay=amin;by=bmax;}
+        else {const float lo=std::max(amin,bmin),hi=std::min(amax,bmax);ay=by=(lo+hi)*0.5f;}
+        const Vec3 pa{aPos.x,ay,aPos.z},pb{bPos.x,by,bPos.z},delta=pa-pb;
+        const float d=delta.length();
+        if(d>=ar+br)return hit;
+        hit.hit=true;hit.penetration=ar+br-d;
+        if(d>1e-5f)hit.normal=delta*(1.f/d);
+        else {const Vec3 flat{aPos.x-bPos.x,0.f,aPos.z-bPos.z};hit.normal=flat.length()>1e-5f?flat.normalized():Vec3{1.f,0.f,0.f};}
+        hit.contactPoint=pa-hit.normal*ar;
+        return hit;
     }
 
     // Vertical capsule against an axis-aligned block. The segment is the
