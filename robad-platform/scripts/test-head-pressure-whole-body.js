@@ -69,8 +69,8 @@ assert.doesNotMatch(handler, /startKnockdown|createRagdoll|activeRagdoll\s*=|ava
 
 assert.match(client, /target\.on\('player:body-pressure'/);
 assert.equal(liveClient, client, 'live client matches versioned client');
-assert.match(index, /client-v1\.9\.110\.js\?v=1\.9\.110-multipart-body-pressure-whole-avatar/);
+assert.match(index, /client-v1\.9\.113\.js\?v=1\.9\.113-default-avatar-balance-jump/);
 assert.match(sw, /robad-shell-v122-1-9-113-default-avatar-balance-jump/);
-assert.match(sw, /'\/client-v1\.9\.110\.js'/);
+assert.match(sw, /'\/client-v1\.9\.113\.js'/);
 assert.equal(pkg.version, '1.9.113');
 console.log('Whole-avatar multipart pressure OK: all R6 parts share the centre-of-mass spring; no pressure ragdoll.');
