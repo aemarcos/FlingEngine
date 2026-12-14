@@ -3032,7 +3032,7 @@ app.get('/healthz', (_req, res) => {
 });
 app.get('/api/status', (_req, res) => {
   const memory = process.memoryUsage();
-  res.json({ name: 'Robad', version: '1.9.112', bootId: BOOT_ID, port: PORT, supervised: SERVER_SUPERVISED, activeShortUploads: activeShortUploadRequests, online: [...rooms.values()].reduce((sum, room) => sum + room.size, 0), moderation: { automated: true, videosExcluded: true }, memory: { rssMb: Math.round(memory.rss / 1048576), heapUsedMb: Math.round(memory.heapUsed / 1048576) }, shuttingDown: serverDraining });
+  res.json({ name: 'Robad', version: '1.9.113', bootId: BOOT_ID, port: PORT, supervised: SERVER_SUPERVISED, activeShortUploads: activeShortUploadRequests, online: [...rooms.values()].reduce((sum, room) => sum + room.size, 0), moderation: { automated: true, videosExcluded: true }, memory: { rssMb: Math.round(memory.rss / 1048576), heapUsedMb: Math.round(memory.heapUsed / 1048576) }, shuttingDown: serverDraining });
 });
 
 app.get('/api/system-services', (_req, res) => {
@@ -3976,10 +3976,10 @@ app.get('/api/shorts/upload-check', (_req, res) => {
   res.json({
     ok: true,
     service: 'shorts-upload',
-    version: '1.9.110',
+    version: '1.9.113',
     port: PORT,
     endpoint: '/api/shorts/upload',
-    clientBundle: 'client-v1.9.110.js',
+    clientBundle: 'client-v1.9.113.js',
     bootId: BOOT_ID,
     acceptedTypes: ['video/mp4', 'video/webm'],
     maxBytes: 20 * 1024 * 1024
@@ -6807,7 +6807,7 @@ io.on('connection', (socket) => {
 nativePhysics.start().then(() => nativePhysics.healthCheck()).then(() => {
   console.log('[Motor físico] Núcleo Spring Physics nativo C++17 activo.');
   server.listen(PORT, '0.0.0.0', () => {
-    console.log(`Robad 2014 Security v1.9.110 está listo en http://aema.localhost:${PORT}`);
+    console.log(`Robad 2014 Security v1.9.113 está listo en http://aema.localhost:${PORT}`);
     console.log(`[Supervisor] ${SERVER_SUPERVISED ? 'activo; reinicio web disponible' : 'no detectado; inicia con el script supervisor para reiniciar desde el navegador'}.`);
     console.log('[Moderación IA] Automática y activa; cuenta AEmarcos y juegos oficiales protegidos; Shorts excluido.');
     console.log(`[Memoria] Cierre preventivo: RSS ${MEMORY_LIMITS.maxRssMb} MB, heap ${MEMORY_LIMITS.maxHeapUsedMb} MB; ${MEMORY_LIMITS.consecutiveSamples} muestras de ${MEMORY_LIMITS.intervalMs} ms.`);
