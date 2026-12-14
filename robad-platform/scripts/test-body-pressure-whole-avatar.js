@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
-const client = fs.readFileSync(path.join(root, 'public/client-v1.9.110.js'), 'utf8');
+const client = fs.readFileSync(path.join(root, 'public/client-v1.9.113.js'), 'utf8');
 const server = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
 const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'));
 
@@ -56,5 +56,5 @@ assert.match(serverBatch, /socket\.to\(roomId\)\.emit\('player:body-pressure'/);
 assert.match(serverBatch, /recoilX: normalX \* strength \* 0\.52/);
 assert.match(serverBatch, /pitchImpulse: safeNumber\(torqueX \* 2\.2/);
 
-assert.equal(pkg.version, '1.9.110');
+assert.equal(pkg.version, '1.9.113');
 console.log('Multipart whole-avatar pressure OK: head/face, head-top, torso, arms, hands, legs and feet drive the shared body assembly without ragdoll.');
