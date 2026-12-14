@@ -7,7 +7,7 @@ const path = require('node:path');
 
 async function main() {
   const { classifyRobadHumanoidBoneName, selectRobadHumanoidBones } = await import(pathToFileURL(path.resolve('public/avatar-motion.mjs')));
-  const client = fs.readFileSync('public/client-v1.9.110.js', 'utf8');
+  const client = fs.readFileSync('public/client-v1.9.113.js', 'utf8');
   const html = fs.readFileSync('public/index.html', 'utf8');
   const sw = fs.readFileSync('public/sw.js', 'utf8');
   const server = fs.readFileSync('server.js', 'utf8');
@@ -68,11 +68,11 @@ async function main() {
   });
   check('custom clips remain optional and service worker loads the new motion module', () => {
     assert.ok(client.includes("avatar.customAnimationUsingClip = Boolean(next)"));
-    assert.ok(html.includes('client-v1.9.110.js?v=1.9.110-multipart-body-pressure-whole-avatar'));
-    assert.ok(sw.includes('robad-shell-v120-1-9-110-multipart-body-pressure-whole-avatar'));
+    assert.ok(html.includes('client-v1.9.113.js?v=1.9.113-default-avatar-balance-jump'));
+    assert.ok(sw.includes('robad-shell-v122-1-9-113-default-avatar-balance-jump'));
     assert.ok(sw.includes('/avatar-motion.mjs'));
     assert.ok(html.includes('huesos humanoides Mixamo, VRM/J_Bip o R6'));
-    assert.ok(server.includes("version: '1.9.110'") && server.includes("clientBundle: 'client-v1.9.110.js'"));
+    assert.ok(server.includes("version: '1.9.113'") && server.includes("clientBundle: 'client-v1.9.113.js'"));
   });
 
   console.log(`Avatar motion tests: ${passed}/${passed} passed`);
