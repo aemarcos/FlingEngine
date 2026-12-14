@@ -1121,10 +1121,11 @@ async function setAvatarCustomCharacter(avatar, item) {
   avatar.customCharacterMixer?.stopAllAction();
   avatar.customCharacterMixer = null;
   avatar.customCharacterActions = new Map();
-  const selectedItem = item && item.assetType === 'avatar3d' && item.modelUrl
-    ? item : ROBAD_DEFAULT_AVATAR;
-  avatar.customCharacterItemId = selectedItem.id;
-  if (!selectedItem.modelUrl) {
+  // null means the player explicitly unequipped a creator avatar.
+  // The default GLB is assigned separately when each avatar is first created.
+  const selectedItem = item && item.assetType === 'avatar3d' && item.modelUrl ? item : null;
+  avatar.customCharacterItemId = selectedItem?.id || '';
+  if (!selectedItem) {
     setAvatarBodyVisible(avatar, true);
     return;
   }
