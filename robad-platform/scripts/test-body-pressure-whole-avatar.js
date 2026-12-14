@@ -15,6 +15,7 @@ assert.ok(createStart >= 0 && createEnd > createStart, 'R6 avatar constructor ex
 const createAvatar = client.slice(createStart, createEnd);
 assert.match(createAvatar, /root\.add\(bodyPivot\)/);
 assert.match(createAvatar, /bodyPivot\.add\(balancePivot\)/);
+assert.match(createAvatar, /balancePivot\\.add\\(bodyAssembly\\)/);
 assert.match(createAvatar, /bodyAssembly\.add\(headPivot\)/);
 assert.match(createAvatar, /bodyAssembly\.add\(torso\)/);
 assert.match(createAvatar, /bodyAssembly\.add\(pivot\)/);
