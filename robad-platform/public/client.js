@@ -1,16 +1,16 @@
 import * as THREE from 'three';
-import { GLTFLoader } from 'https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/loaders/GLTFLoader.js';
-import { clone as cloneSkeleton } from 'https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/utils/SkeletonUtils.js';
+import { GLTFLoader } from '/vendor/three/examples/jsm/loaders/GLTFLoader.js';
+import { clone as cloneSkeleton } from '/vendor/three/examples/jsm/utils/SkeletonUtils.js';
 import { calculateRobadAvatarFitScale } from './avatar-fit.mjs';
 import { classifyRobadHumanoidBoneName } from './avatar-motion.mjs';
 import { calculateHighSpeedGroundSlip } from './high-speed-slide.mjs';
 import { calculateHeadPressurePose } from './head-pressure-pose.mjs';
-import { RoundedBoxGeometry } from 'https://cdn.jsdelivr.net/npm/three@0.164.1/examples/jsm/geometries/RoundedBoxGeometry.js';
+import { RoundedBoxGeometry } from '/vendor/three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { AEmarcosCppRenderer } from './native-renderer/renderer.js';
 import { OldSpringRigSolver } from './native-physics/old-spring.js';
 
 // Unique client bundle version: the HTML never reuses an old /client.js cache entry.
-const AEMARCOS_CLIENT_BUILD = '1.9.110-r0b70x-multipart-whole-body-pressure';
+const AEMARCOS_CLIENT_BUILD = '1.9.113-default-avatar-balance-jump';
 const oldSpringRigSolver = new OldSpringRigSolver();
 oldSpringRigSolver.readyPromise.catch((error) => console.error('[AEmarcos] No se pudo iniciar el solver Spring C++:', error));
 document.documentElement.dataset.aemarcosClientBuild = AEMARCOS_CLIENT_BUILD;
@@ -71,6 +71,7 @@ let currentGameTitle = 'Robad Baseplate';
 let localAvatar = null;
 let localRagdollHead = null;
 let localUser = null;
+let systemServices = { maintenance: false, games: true, avatar: true, profile: true };
 let authToken = localStorage.getItem('aemarcos_token') || '';
 let friendData = [];
 let activeDmUsername = '';
@@ -110,6 +111,14 @@ let catalogOwnedIds = new Set();
 let pendingWorldPurchase = null;
 let currentGameOwner = '';
 const catalogModelLoader = new GLTFLoader();
+// Built-in body model. Place the supplied GLB at public/assets/robad-default-avatar.glb.
+const ROBAD_DEFAULT_AVATAR = Object.freeze({
+  id: 'robad-default-avatar',
+  name: 'Robad Classic 3D',
+  assetType: 'avatar3d',
+  modelUrl: '/assets/robad-default-avatar.glb',
+  isRobadDefault: true
+});
 const catalogModelCache = new Map();
 const catalogGltfCache = new Map();
 let avatarPreviewAccessory = null;
@@ -167,6 +176,7 @@ let landTimer = 0;
 let emoteUntil = 0;
 let activeEmote = 'wave';
 let jumpQueued = false;
+let jumpQueuedUntil = 0;
 let jumpHeld = false;
 let wallhopFlickCount = 0;
 let lastWallhopFlickAt = 0;
@@ -385,6 +395,82 @@ async function api(path, options = {}) {
     const error = new Error(data.error || `Error ${response.status}`); error.data = data; error.status = response.status; throw error;
   }
   return data;
+}
+
+function isOfficialRobadAdmin() {
+  return String(localUser?.username || '').toLowerCase() === 'aemarcos' && localUser?.verified === true;
+}
+
+function applySystemServices() {
+  document.querySelectorAll('[data-system-service]').forEach((element) => {
+    const keys = String(element.dataset.systemService || '').split(/\s+/).filter(Boolean);
+    const visible = keys.every((key) => systemServices[key] !== false);
+    element.classList.toggle('system-service-hidden', !visible);
+  });
+  const button = $('systemServicesAdminButton');
+  if (button) button.hidden = !isOfficialRobadAdmin();
+}
+
+async function refreshSystemServices() {
+  try {
+    const data = await api('/api/system-services');
+    systemServices = {
+      maintenance: data.maintenance === true,
+      games: data.games !== false,
+      avatar: data.avatar !== false,
+      profile: data.profile !== false
+    };
+  } catch (error) {
+    console.warn('[Robad] No se pudo consultar el estado de los servicios.', error);
+  }
+  applySystemServices();
+}
+
+function setAdminSystemServiceControls(services) {
+  $('serviceMaintenanceToggle').checked = services.maintenance === true;
+  $('serviceGamesToggle').checked = services.games !== false;
+  $('serviceAvatarToggle').checked = services.avatar !== false;
+  $('serviceProfileToggle').checked = services.profile !== false;
+}
+
+async function openSystemServicesAdmin() {
+  if (!isOfficialRobadAdmin()) return;
+  const status = $('systemServicesAdminStatus');
+  status.textContent = 'Cargando configuración...';
+  $('systemServicesAdminOverlay').classList.remove('hidden');
+  try {
+    setAdminSystemServiceControls(await api('/api/admin/system-services'));
+    status.textContent = 'Configuración cargada.';
+  } catch (error) {
+    status.textContent = error.message;
+  }
+}
+
+async function saveSystemServicesAdmin() {
+  if (!isOfficialRobadAdmin()) return;
+  const button = $('saveSystemServicesButton');
+  const status = $('systemServicesAdminStatus');
+  button.disabled = true;
+  status.textContent = 'Guardando en el servidor...';
+  const services = {
+    maintenance: $('serviceMaintenanceToggle').checked,
+    games: $('serviceGamesToggle').checked,
+    avatar: $('serviceAvatarToggle').checked,
+    profile: $('serviceProfileToggle').checked
+  };
+  try {
+    const result = await api('/api/admin/system-services', {
+      method: 'PUT',
+      body: JSON.stringify({ services })
+    });
+    systemServices = result.services;
+    applySystemServices();
+    status.textContent = 'Servicios actualizados y guardados.';
+  } catch (error) {
+    status.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
 }
 
 function clearLocalAuthAfterModeration() {
@@ -1035,17 +1121,19 @@ async function setAvatarCustomCharacter(avatar, item) {
   avatar.customCharacterMixer?.stopAllAction();
   avatar.customCharacterMixer = null;
   avatar.customCharacterActions = new Map();
-  avatar.customCharacterItemId = item?.id || '';
-  if (!item || item.assetType !== 'avatar3d' || !item.modelUrl) {
+  const selectedItem = item && item.assetType === 'avatar3d' && item.modelUrl
+    ? item : ROBAD_DEFAULT_AVATAR;
+  avatar.customCharacterItemId = selectedItem.id;
+  if (!selectedItem.modelUrl) {
     setAvatarBodyVisible(avatar, true);
     return;
   }
   try {
-    const gltf = await catalogGltfTemplate(item);
+    const gltf = await catalogGltfTemplate(selectedItem);
     if (avatar.customAvatarLoadToken !== token) return;
     const sourceModel = cloneSkeleton(gltf.scene);
-    const model = fitCustomAvatarToRobad(sourceModel, item.id);
-    model.name = `robad-custom-avatar-${item.id}`;
+    const model = fitCustomAvatarToRobad(sourceModel, selectedItem.id);
+    model.name = `robad-custom-avatar-${selectedItem.id}`;
     model.traverse((node) => {
       if (!node.isMesh) return;
       node.castShadow = graphicsQuality !== 'low';
@@ -1054,11 +1142,11 @@ async function setAvatarCustomCharacter(avatar, item) {
       node.userData.noCollision = true;
     });
     model.position.y -= 1.9;
-    (avatar.bodyPivot || avatar.root).add(model);
+    (avatar.balancePivot || avatar.bodyPivot || avatar.root).add(model);
     avatar.customCharacterObject = model;
     avatar.customCharacterRig = buildRobadCustomAvatarRig(model);
     setAvatarBodyVisible(avatar, false);
-    installCustomAvatarAnimations(avatar, gltf.animations || [], item.id);
+    installCustomAvatarAnimations(avatar, gltf.animations || [], selectedItem.id);
     if (!avatar.customCharacterRig.hasFullLimbRig && !avatar.customCharacterActions.size) {
       showToast('Este modelo necesita huesos humanoides con nombres Mixamo, VRM/J_Bip o R6 para copiar los movimientos de Robad.', 3200);
     }
@@ -1066,7 +1154,11 @@ async function setAvatarCustomCharacter(avatar, item) {
   } catch (error) {
     if (avatar.customAvatarLoadToken === token) {
       setAvatarBodyVisible(avatar, true);
-      showToast(`No se pudo cargar el avatar ${item.name}: ${error.message || 'archivo no compatible'}`, 3000);
+      if (!selectedItem.isRobadDefault) {
+        showToast(`No se pudo cargar el avatar ${selectedItem.name}: ${error.message || 'archivo no compatible'}`, 3000);
+      } else {
+        console.warn('[Robad] Falta public/assets/robad-default-avatar.glb; se mantiene el cuerpo clásico de respaldo.', error);
+      }
     }
   }
 }
@@ -1140,9 +1232,8 @@ function renderAvatarPreviews() {
 function showJoinOverlay(title = currentGameTitle) {
   const overlay = $('joinOverlay');
   if (!overlay) return;
-  const gameName = String(title || currentGameTitle || 'Robad').trim();
-  $('joinTitle').textContent = `Uniéndote a ${gameName}...`;
-  $('joinStatus').textContent = `Conectando con ${gameName}`;
+  $('joinTitle').textContent = 'Uniéndose al juego...';
+  $('joinStatus').textContent = `Conectando con ${title}`;
   $('joinProgressBar').style.width = '12%';
   overlay.classList.remove('hidden');
   clearInterval(joinProgressTimer);
@@ -1970,10 +2061,14 @@ function createAvatar(name, id, color = shirtColor, isLocal = false, scale = 1, 
   bodyPivot.name = `${name}-whole-body-pressure-pivot`;
   bodyPivot.position.y = 1.9;
   root.add(bodyPivot);
+  // Damped lower-centre balance pivot: counter-leans during motion and restores upright.
+  const balancePivot = new THREE.Group();
+  balancePivot.name = `${name}-upright-balance-pivot`;
+  bodyPivot.add(balancePivot);
   const bodyAssembly = new THREE.Group();
   bodyAssembly.name = `${name}-assembled-r6-body`;
   bodyAssembly.position.y = -1.9;
-  bodyPivot.add(bodyAssembly);
+  balancePivot.add(bodyAssembly);
   const resolvedClassicSkinId = classicSkinId || (String(name || '').trim().toLowerCase() === 'aemarcos' ? 'aemarcos-red-l' : '');
   const isAEmarcosClassicSkin = resolvedClassicSkinId === 'aemarcos-red-l';
   const skinMat = mat('#edc954');
@@ -2069,17 +2164,21 @@ function createAvatar(name, id, color = shirtColor, isLocal = false, scale = 1, 
   const baseCollisionMeshes = [head, torso, ...armMeshes, ...legMeshes];
   const collisionMeshes = [...baseCollisionMeshes];
   const avatar = {
-    id, name, root, bodyPivot, headPivot, head, headHitbox, feetHitbox, torso, armPivots, armMeshes, legPivots, legMeshes, baseCollisionMeshes, collisionMeshes,
+    id, name, root, bodyPivot, balancePivot, headPivot, head, headHitbox, feetHitbox, torso, armPivots, armMeshes, legPivots, legMeshes, baseCollisionMeshes, collisionMeshes,
     isLocal, color: isAEmarcosClassicSkin ? '#e00606' : (color || '#416e9c'),
     classicSkinId: resolvedClassicSkinId, classicCap, pantsMat, shirtMat,
     characterStyle: 'r0b70x-inspired-classic-r6',
     scale: scale || 1, faceOverlay: null,
     customCharacterObject: null, customCharacterRig: null, customCharacterMixer: null, customCharacterActions: new Map(), customCharacterItemId: '', animationPackItem: null, customAnimationUsingClip: false,
     animation: 'idle', scriptAnimation: '', scriptAnimationUntil: 0, target: new THREE.Vector3(0, 0, 0), targetYaw: 0,
-    velocity: new THREE.Vector3(), grounded: true, tool: 'none', toolObject: null,
+    velocity: new THREE.Vector3(), grounded: true, lastGroundedAt: performance.now(),
+    balanceState: { pitch: 0, roll: 0, pitchVelocity: 0, rollVelocity: 0, lastVelocity: new THREE.Vector3() },
+    tool: 'none', toolObject: null,
     walkSpeed: 7, heldPartObject: null, lastAnimationSent: '', lastPos: new THREE.Vector3(), contactVelocity: new THREE.Vector3(), contactCooldowns: new Map(), collisionReportCooldowns: new Map(), knockedDown: false, knockdownUntil: 0, lastHeadHitAt: 0, headImpact: null, headYawOffset: 0, baseYaw: 0, activeFling: null, physicsRig: createOldSpringPhysicsRig(), physicsClimbing: false, physicsStepUntil: 0, physicsStepRise: 0, airPeakY: null, airMaxHorizontalSpeed: 0, lastFootImpactAt: 0, climbAnimUntil: 0, pressureBlockId: null
   };
   setAvatarFace(avatar, faceUrl);
+  // All players start with this body; a saved creator avatar can supersede it.
+  setAvatarCustomCharacter(avatar, ROBAD_DEFAULT_AVATAR);
   return avatar;
 }
 
@@ -2966,6 +3065,11 @@ function startRigidFling(avatar, impulse = {}) {
   for (const pivot of avatar.legPivots) pivot.rotation.set(0, 0, 0);
   avatar.root.scale.setScalar(avatar.scale);
   if (avatar.bodyPivot) { avatar.bodyPivot.rotation.set(0, 0, 0); avatar.bodyPivot.position.set(0, 1.9, 0); }
+  if (avatar.balancePivot) avatar.balancePivot.rotation.set(0, 0, 0);
+  if (avatar.balanceState) {
+    avatar.balanceState.pitch = avatar.balanceState.roll = 0;
+    avatar.balanceState.pitchVelocity = avatar.balanceState.rollVelocity = 0;
+  }
   avatar.headImpact = null;
   avatar.headYawOffset = 0;
   avatar.flingAnimation = (avatar.animation === 'run' ? 'run' : 'walk');
@@ -3543,6 +3647,26 @@ function startKnockdown(avatar, duration = 3000, ragdollOptions = {}) {
     $('sitButton').classList.remove('active');
     $('mobileSit').classList.remove('active');
   }
+}
+
+function findStandingSupportBlock(avatar, maxGap = 0.22) {
+  if (!avatar?.root?.position) return null;
+  const position = avatar.root.position;
+  const scale = avatar.scale || 1;
+  const footHalfX = 0.40 * scale;
+  const footHalfZ = 0.40 * scale;
+  let best = null;
+  for (const block of colliders) {
+    if (block.type === 'water') continue;
+    const gap = position.y - block.top;
+    if (gap < -0.075 || gap > maxGap) continue;
+    // Foot overlap, not avatar-centre overlap, makes narrow ledges usable.
+    const overlapsX = Math.abs(position.x - block.x) <= block.w / 2 + footHalfX - 0.015;
+    const overlapsZ = Math.abs(position.z - block.z) <= block.d / 2 + footHalfZ - 0.015;
+    if (!overlapsX || !overlapsZ) continue;
+    if (!best || block.top > best.top) best = block;
+  }
+  return best;
 }
 
 function getSupportHeight(x, z, currentY = 1) {
@@ -4400,7 +4524,33 @@ function applyOldSpringJointFallback(joints, dt) {
   }
 }
 
+function updateAvatarBalance(avatar, dt) {
+  if (!avatar?.balancePivot) return;
+  const step = THREE.MathUtils.clamp(Number(dt) || 0, 0, 0.05);
+  if (step <= 0) return;
+  const state = avatar.balanceState ||= {
+    pitch: 0, roll: 0, pitchVelocity: 0, rollVelocity: 0,
+    lastVelocity: new THREE.Vector3()
+  };
+  const localVelocity = (avatar.velocity?.clone?.() || new THREE.Vector3())
+    .add(avatar.contactVelocity || new THREE.Vector3())
+    .applyAxisAngle(new THREE.Vector3(0, 1, 0), -(avatar.root.rotation.y || 0));
+  const acceleration = localVelocity.clone().sub(state.lastVelocity)
+    .multiplyScalar(1 / Math.max(step, 0.001));
+  state.lastVelocity.copy(localVelocity);
+  const targetPitch = THREE.MathUtils.clamp(-localVelocity.z * 0.012 - acceleration.z * 0.0012, -0.20, 0.20);
+  const targetRoll = THREE.MathUtils.clamp(localVelocity.x * 0.010 + acceleration.x * 0.0012, -0.18, 0.18);
+  const stiffness = avatar.grounded ? 42 : 25;
+  const damping = avatar.grounded ? 10.5 : 7.5;
+  state.pitchVelocity += ((targetPitch - state.pitch) * stiffness - state.pitchVelocity * damping) * step;
+  state.rollVelocity += ((targetRoll - state.roll) * stiffness - state.rollVelocity * damping) * step;
+  state.pitch = THREE.MathUtils.clamp(state.pitch + state.pitchVelocity * step, -0.22, 0.22);
+  state.roll = THREE.MathUtils.clamp(state.roll + state.rollVelocity * step, -0.20, 0.20);
+  avatar.balancePivot.rotation.set(state.pitch, 0, state.roll);
+}
+
 function updateOldSpringRigPhysics(avatar, dt) {
+  updateAvatarBalance(avatar, dt);
   const rig = avatar?.physicsRig;
   if (!rig || avatar.activeFling || avatar.knockedDown || avatar.animation === 'custom') return;
   const now = performance.now();
@@ -4778,6 +4928,15 @@ function resolveCollisions(avatar, previousPosition) {
       }
     }
   }
+  // Recover support on narrow platforms if neither foot AABB overlapped this frame.
+  if (!grounded && avatar.velocity.y <= 0.35) {
+    const supportBlock = findStandingSupportBlock(avatar, 0.13);
+    if (supportBlock) {
+      pos.y = supportBlock.top;
+      avatar.velocity.y = Math.max(0, getColliderVelocity(supportBlock).y);
+      grounded = true;
+    }
+  }
   avatar.grounded = grounded;
 }
 
@@ -5028,6 +5187,31 @@ function updateHeadImpactPhysics(dt) {
     impact.offsetZ = THREE.MathUtils.clamp(impact.offsetZ + impact.offsetVZ * step, -0.58, 0.58);
 
     const wholeBodyPose = calculateHeadPressurePose(impact);
+    const totalPressureTilt = Math.hypot(wholeBodyPose.bodyX, wholeBodyPose.bodyZ);
+    // Severe sustained pressure lean becomes a physical Fling instead of leaving
+    // the character folded into a low ceiling or wall.
+    if (avatar.isLocal && holdingWallPose && totalPressureTilt >= 0.74 &&
+        now - (impact.lastTiltFlingAt || 0) >= 5000) {
+      impact.lastTiltFlingAt = now;
+      const recoil = avatar.contactVelocity?.clone?.() || new THREE.Vector3();
+      const directionX = Math.sign(recoil.x || wholeBodyPose.bodyZ || 1);
+      const directionZ = Math.sign(recoil.z || wholeBodyPose.bodyX || 1);
+      startRigidFling(avatar, {
+        vx: THREE.MathUtils.clamp(recoil.x * 0.65 + directionX * 2.8, -7, 7),
+        vy: 3.4,
+        vz: THREE.MathUtils.clamp(recoil.z * 0.65 + directionZ * 2.8, -7, 7),
+        wx: THREE.MathUtils.clamp(wholeBodyPose.bodyZ * 9, -8.5, 8.5),
+        wy: 2.2,
+        wz: THREE.MathUtils.clamp(wholeBodyPose.bodyX * 9, -8.5, 8.5),
+        maxHorizontalSpeed: 10,
+        maxVerticalSpeed: 9,
+        bounceFactor: 0.42,
+        maxGroundBounces: 3,
+        durationMs: 4600,
+        reason: 'contact-manifold-rigid-impulse'
+      });
+      continue;
+    }
     if (avatar.bodyPivot) {
       avatar.bodyPivot.rotation.set(
         wholeBodyPose.bodyX,
@@ -5152,6 +5336,17 @@ function updateLocalPhysics(dt) {
   }
   if (avatar.knockedDown || avatar.activeFling) return;
   const pos = avatar.root.position;
+  const now = performance.now();
+  if (avatar.grounded) avatar.lastGroundedAt = now;
+  if (!sitting && avatar.velocity.y <= 0.35) {
+    const supportBlock = findStandingSupportBlock(avatar, 0.22);
+    if (supportBlock && Math.abs(pos.y - supportBlock.top) <= 0.22) {
+      pos.y = supportBlock.top;
+      avatar.velocity.y = Math.max(0, getColliderVelocity(supportBlock).y);
+      avatar.grounded = true;
+      avatar.lastGroundedAt = now;
+    }
+  }
   if (sitting && (jumpQueued || jumpHeld)) releaseSeatSit({ forJump: true });
   if (sitting && sittingSeatAnchor) {
     const seatStillExists = worldData?.blocks?.some((block) => block.id === sittingSeatAnchor.seatId && block.type === 'seat');
@@ -5219,15 +5414,23 @@ function updateLocalPhysics(dt) {
   const wasGrounded = avatar.grounded;
 
   const jumpedFromWall = tryWallhop(avatar, input);
-  if (!jumpedFromWall && (jumpQueued || (jumpHeld && avatar.grounded)) && avatar.grounded) {
+  const jumpRequested = jumpHeld || (jumpQueued && now <= jumpQueuedUntil);
+  const coyoteGrounded = avatar.grounded ||
+    (now - (avatar.lastGroundedAt || 0) <= 145 && avatar.velocity.y <= 0.75);
+  if (!jumpedFromWall && jumpRequested && coyoteGrounded) {
     avatar.velocity.y = 10.2;
     avatar.grounded = false;
+    avatar.lastGroundedAt = 0;
     avatar.airPeakY = pos.y;
     avatar.airMaxHorizontalSpeed = Math.hypot(avatar.velocity.x, avatar.velocity.z);
     landTimer = 0;
+    jumpQueued = false;
+    jumpQueuedUntil = 0;
     sendAnimation('jump');
+  } else if (jumpQueued && now > jumpQueuedUntil) {
+    jumpQueued = false;
+    jumpQueuedUntil = 0;
   }
-  jumpQueued = false;
 
   // The camera orbits behind the character. Movement must follow the direction
   // away from the camera, so the horizontal basis uses the opposite yaw sign.
@@ -6924,6 +7127,8 @@ function updateCoinDisplay() {
   const isOfficial = String(localUser?.username || '').toLowerCase() === 'aemarcos' && localUser?.verified === true;
   $('restartServerButton').hidden = !isOfficial;
   $('moderationAdminButton').hidden = !isOfficial;
+  $('systemServicesAdminButton').hidden = !isOfficial;
+  applySystemServices();
 }
 
 function syncOwnedCatalogInventory() {
@@ -6935,6 +7140,11 @@ function syncOwnedCatalogInventory() {
 }
 
 async function refreshFaces() {
+  if (!systemServices.avatar) {
+    const list = $('faceCatalogList');
+    if (list) list.innerHTML = '<div class="loading-card">El servicio de avatares está temporalmente desactivado.</div>';
+    return;
+  }
   try {
     const data = await api('/api/faces');
     faceCatalogAll = Array.isArray(data.faces) ? data.faces : [];
@@ -8418,6 +8628,10 @@ async function performServerRestart() {
 }
 
 function setView(view) {
+  if ((view === 'games' && !systemServices.games) || (view === 'avatar' && !systemServices.avatar)) {
+    showToast('Este servicio está temporalmente desactivado.');
+    return;
+  }
   currentView = view;
   sidePanel.classList.remove('closed');
   const titles = { games: 'Juegos', achievements: 'Logros', avatar: 'Avatar', create: 'Robad Studio', catalog: 'Catálogo', friends: 'Amigos', groups: 'Grupos', devices: 'Dispositivos', help: 'Ayuda' };
@@ -8957,8 +9171,22 @@ function sendChatMessage(event) {
   socket.emit('chat:send', { text }); $('chatInput').value = '';
 }
 
+function launchNativeGameFromWeb(gameId) {
+  if (!/Android/i.test(navigator.userAgent)) return false;
+  const safeId = String(gameId || '');
+  if (!/^[A-Za-z0-9._-]{1,100}$/.test(safeId)) {
+    showToast('El identificador del juego no es válido.');
+    return true;
+  }
+  const fallback = new URL(`/game/${encodeURIComponent(safeId)}?web=1`, window.location.origin).href;
+  const query = new URLSearchParams({ host: window.location.hostname, port: '7777' }).toString();
+  window.location.href = `intent://game/${encodeURIComponent(safeId)}?${query}#Intent;scheme=robad;package=com.flingengine.game;S.browser_fallback_url=${encodeURIComponent(fallback)};end`;
+  return true;
+}
+
 async function refreshGames() {
   const list = $('gameList');
+  if (!systemServices.games) { list.innerHTML = '<div class="loading-card">El servicio de juegos está temporalmente desactivado. Vuelve pronto.</div>'; return; }
   list.innerHTML = '<div class="loading-card">Cargando mundos...</div>';
   try {
     const data = await api('/api/games');
@@ -8985,7 +9213,7 @@ async function refreshGames() {
       const owner = document.createElement('span'); owner.textContent = `Por ${game.owner} · ${game.players || 0} jugando · ${game.favoriteCount || 0} favoritos`;
       const actions = document.createElement('div'); actions.className = 'game-card-actions';
       const play = document.createElement('button'); play.className = 'play-button'; play.type = 'button'; play.textContent = 'JUGAR';
-      play.addEventListener('click', () => { currentGameTitle = game.title; requestGameFullscreen(); setView('games'); connectToGame(game.id); sidePanel.classList.add('closed'); });
+      play.addEventListener('click', () => { currentGameTitle = game.title; if (launchNativeGameFromWeb(game.id)) return; requestGameFullscreen(); setView('games'); connectToGame(game.id); sidePanel.classList.add('closed'); });
       const favorite = document.createElement('button'); favorite.className = 'game-share-button game-favorite-button'; favorite.type = 'button';
       const updateFavoriteLabel = () => { const active = favorites.has(game.id); favorite.textContent = `${active ? '★ GUARDADO' : '☆ FAVORITO'} · ${game.favoriteCount || 0}`; favorite.classList.toggle('selected', active); };
       updateFavoriteLabel();
@@ -9153,6 +9381,7 @@ async function handleAuthSubmit(event) {
     try { localStorage.setItem('aemarcos_token', authToken); }
     catch (storageError) { console.warn('[AEmarcos] No se pudo guardar el token local; se usará la cookie de sesión.', storageError); }
     localUser = data.user;
+    applySystemServices();
     shirtColor = localUser.shirtColor || shirtColor;
     avatarScale = Number(localUser.avatarScale) || avatarScale;
     $('scaleSlider').value = String(Math.round(avatarScale * 100));
@@ -9221,6 +9450,7 @@ function logout() {
   disconnectSocialSocket();
   authToken = '';
   localUser = null;
+  applySystemServices();
   catalogOwnedIds.clear();
   updateCoinDisplay();
   localStorage.removeItem('aemarcos_token');
@@ -9900,6 +10130,10 @@ function bindUI() {
   // Bind account controls first. A failure in an unrelated optional panel must
   // never leave the authentication form with its browser-default page reload.
   $('authForm')?.addEventListener('submit', handleAuthSubmit);
+  $('systemServicesAdminButton')?.addEventListener('click', openSystemServicesAdmin);
+  $('closeSystemServicesAdminButton')?.addEventListener('click', () => $('systemServicesAdminOverlay').classList.add('hidden'));
+  $('systemServicesAdminOverlay')?.addEventListener('click', (event) => { if (event.target === $('systemServicesAdminOverlay')) $('systemServicesAdminOverlay').classList.add('hidden'); });
+  $('saveSystemServicesButton')?.addEventListener('click', saveSystemServicesAdmin);
   $('authModeButton')?.addEventListener('click', (event) => {
     event.preventDefault();
     event.stopPropagation();
@@ -10075,6 +10309,7 @@ function bindUI() {
     event.preventDefault();
     jumpHeld = true;
     jumpQueued = true;
+    jumpQueuedUntil = performance.now() + 180;
     try { jumpButton.setPointerCapture(event.pointerId); } catch {}
   };
   const stopJumpHold = (event) => {
@@ -10142,7 +10377,7 @@ function bindUI() {
     if (tag === 'INPUT' || tag === 'TEXTAREA') return;
     if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(event.code)) event.preventDefault();
     keys[event.code] = true;
-    if (event.code === 'Space') { jumpHeld = true; jumpQueued = true; }
+    if (event.code === 'Space') { jumpHeld = true; jumpQueued = true; jumpQueuedUntil = performance.now() + 180; }
     if (event.code === 'ShiftLeft' || event.code === 'ShiftRight') {
       if (!event.repeat) toggleShiftLock();
     }
@@ -10971,6 +11206,7 @@ async function boot() {
   currentGameId = requestedGameId || localStorage.getItem('aemarcos_last_game') || 'classic-baseplate';
   if (requestedGameId) $('joinGameIdInput').value = requestedGameId;
   bindUI();
+  await refreshSystemServices();
   bindSocket(socket);
   updateAuthMode();
   const studioLanding = /^\/studio(?:\/|$)/i.test(window.location.pathname);
