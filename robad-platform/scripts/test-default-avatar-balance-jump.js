@@ -16,6 +16,8 @@ assert.match(sw, /robad-shell-v122-1-9-113-default-avatar-balance-jump/);
 assert.match(client, /id: 'robad-default-avatar'/);
 assert.match(client, /modelUrl: '\/assets\/robad-default-avatar\.glb'/);
 assert.match(client, /setAvatarCustomCharacter\(avatar, ROBAD_DEFAULT_AVATAR\)/);
+assert.match(client, /const selectedItem = item && item\.assetType === 'avatar3d' && item\.modelUrl \? item : null/);
+assert.match(client, /if \(!selectedItem\) \{\s*setAvatarBodyVisible\(avatar, true\)/);
 assert.match(client, /selectedItem = item && item\.assetType === 'avatar3d'/);
 assert.match(client, /avatar\.balancePivot \|\| avatar\.bodyPivot/);
 assert.match(client, /installCustomAvatarAnimations\(avatar, gltf\.animations \|\| \[\], selectedItem\.id\)/);
