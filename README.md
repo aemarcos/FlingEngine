@@ -122,10 +122,22 @@ Usa la carpeta privada HOME de Termux. No ejecutes los binarios desde
 
 ```bash
 pkg update -y
-pkg install -y git clang nodejs-lts curl
+pkg install -y gh git clang nodejs-lts curl
 
-git clone --depth 1 https://github.com/aemarcos/FlingEngine.git "$HOME/FlingEngine_v0.5.16" || exit 1
-cd "$HOME/FlingEngine_v0.5.16" || exit 1
+# Verifica que la cuenta de GitHub conectada tenga acceso al repositorio privado.
+gh auth status || { echo "Inicia sesión con: gh auth login"; exit 1; }
+
+# Clona la rama 0.5.16 (no la rama main anterior).
+if [ -d "$HOME/FlingEngine_v0.5.16/.git" ]; then
+  cd "$HOME/FlingEngine_v0.5.16" || exit 1
+  git fetch origin feature/rob-adaptive-character-physics || exit 1
+  git checkout feature/rob-adaptive-character-physics || exit 1
+  git pull --ff-only origin feature/rob-adaptive-character-physics || exit 1
+else
+  gh repo clone aemarcos/FlingEngine "$HOME/FlingEngine_v0.5.16" -- --branch feature/rob-adaptive-character-physics || exit 1
+  cd "$HOME/FlingEngine_v0.5.16" || exit 1
+fi
+
 bash start-all-termux.sh 7777
 ```
 
