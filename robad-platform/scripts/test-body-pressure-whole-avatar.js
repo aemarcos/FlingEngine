@@ -19,7 +19,7 @@ assert.match(createAvatar, /bodyAssembly\.add\(headPivot\)/);
 assert.match(createAvatar, /bodyAssembly\.add\(torso\)/);
 assert.match(createAvatar, /bodyAssembly\.add\(pivot\)/);
 assert.match(createAvatar, /baseCollisionMeshes = \[head, torso, \.\.\.armMeshes, \.\.\.legMeshes\]/);
-assert.match(createAvatar, /bodyPivot, headPivot, head, headHitbox, feetHitbox, torso/);
+assert.match(createAvatar, /bodyPivot, balancePivot, headPivot, head, headHitbox, feetHitbox, torso/);
 
 const collisionStart = client.indexOf('function applyOldSpringCollisionImpulse(');
 const collisionEnd = client.indexOf('function resolveBlockVelocityImpact(', collisionStart);
