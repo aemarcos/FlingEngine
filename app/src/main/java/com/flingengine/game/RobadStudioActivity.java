@@ -20,7 +20,7 @@ import android.widget.TextView;
 import android.graphics.Color;
 import android.graphics.Typeface;
 
-/** Runs the complete Robad 1.9.110 Studio/web platform locally inside FlingEngine. */
+/** Runs the complete Robad 1.9.113 Studio/web platform locally inside FlingEngine. */
 public final class RobadStudioActivity extends Activity {
     private static final int FILE_PICKER_REQUEST = 7104;
     private static final String STUDIO_URL = "http://127.0.0.1:8081/studio";
@@ -44,7 +44,7 @@ public final class RobadStudioActivity extends Activity {
         root.setBackgroundColor(Color.rgb(15, 25, 39));
 
         TextView heading = new TextView(this);
-        heading.setText("ROBAD STUDIO  •  ROBAD 1.9.112");
+        heading.setText("ROBAD STUDIO  •  ROBAD 1.9.113");
         heading.setTextColor(Color.WHITE);
         heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         heading.setTextSize(15);
@@ -116,7 +116,7 @@ public final class RobadStudioActivity extends Activity {
         if (isFinishing() || root.indexOfChild(webView) < 0) return;
         root.removeView(webView);
         TextView message = new TextView(this);
-        message.setText("No se pudo conectar con Robad Studio.\n\nAbre Termux y ejecuta:\n\ncd ~/FlingEngine_v0.5.14\nbash start-all-termux.sh 7777\n\nMantén Termux ejecutándose y vuelve a abrir Robad Studio.");
+        message.setText("No se pudo conectar con Robad Studio.\n\nAbre Termux y ejecuta:\n\ncd ~/FlingEngine_v0.5.15\nbash start-all-termux.sh 7777\n\nMantén Termux ejecutándose y vuelve a abrir Robad Studio.");
         message.setTextColor(Color.WHITE);
         message.setTextSize(15);
         message.setGravity(Gravity.CENTER);
