@@ -14,7 +14,7 @@ const createEnd = client.indexOf('function disposeAvatar(', createStart);
 assert.ok(createStart >= 0 && createEnd > createStart, 'R6 avatar constructor exists');
 const createAvatar = client.slice(createStart, createEnd);
 assert.match(createAvatar, /root\.add\(bodyPivot\)/);
-assert.match(createAvatar, /bodyPivot\.add\(bodyAssembly\)/);
+assert.match(createAvatar, /bodyPivot\.add\(balancePivot\)/);
 assert.match(createAvatar, /bodyAssembly\.add\(headPivot\)/);
 assert.match(createAvatar, /bodyAssembly\.add\(torso\)/);
 assert.match(createAvatar, /bodyAssembly\.add\(pivot\)/);
