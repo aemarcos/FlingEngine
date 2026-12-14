@@ -6,10 +6,10 @@ const { pathToFileURL } = require('node:url');
 const path = require('node:path');
 
 async function main() {
+  const root = path.resolve(__dirname, '..');
   const { classifyRobadHumanoidBoneName, selectRobadHumanoidBones } = await import(pathToFileURL(path.join(root, 'public/avatar-motion.mjs')));
   const client = fs.readFileSync(path.join(root, 'public/client-v1.9.113.js'), 'utf8');
   const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
-  const root = path.resolve(__dirname, '..');
   const sw = fs.readFileSync(path.join(root, 'public/sw.js'), 'utf8');
   const server = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
   let passed = 0;
