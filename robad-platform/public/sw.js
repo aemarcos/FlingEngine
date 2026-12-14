@@ -1,9 +1,9 @@
-const CACHE_NAME = 'robad-shell-v121-1-9-111-native-deeplink-offline-admin';
+const CACHE_NAME = 'robad-shell-v122-1-9-113-default-avatar-balance-jump';
 const APP_SHELL = [
   '/',
   '/index.html',
   '/style.css',
-  '/client-v1.9.110.js',
+  '/client-v1.9.113.js',
   '/client-v1.9.109.js',
   '/client-v1.9.108.js',
   '/client-v1.9.107.js',
