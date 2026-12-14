@@ -279,28 +279,33 @@ Character makeRemoteCharacter(const std::string& name) {
     return remote;
 }
 
-void updateRemotePlayer(GameState& gs, const std::string& payload) {
-    const size_t firstComma = payload.find(',');
-    if (firstComma == std::string::npos) return;
-    const std::string name = payload.substr(0, firstComma);
-    std::istringstream stream(payload.substr(firstComma + 1));
-    float x = 0.f, y = 0.f, z = 0.f, yaw = 0.f;
-    char comma1 = 0, comma2 = 0, comma3 = 0;
-    if (!(stream >> x >> comma1 >> y >> comma2 >> z)) return;
-    if (comma1 != ',' || comma2 != ',') return;
-    if (stream >> comma3) {
-        if (comma3 != ',' || !(stream >> yaw)) yaw = 0.f;
+void updateRemotePlayer(GameState& gs,const std::string& payload) {
+    const size_t comma=payload.find(',');
+    if(comma==std::string::npos)return;
+    const std::string name=payload.substr(0,comma);
+    if(name.empty()||name==gs.player.playerName)return;
+    std::istringstream stream(payload.substr(comma+1));
+    std::vector<float> v;v.reserve(16);
+    for(int i=0;i<16;++i){
+        float value=0.f;if(!(stream>>value))break;
+        if(!std::isfinite(value))return;
+        v.push_back(value);
+        if(stream.peek()==',')stream.ignore();else break;
     }
-    if (name.empty() || name == gs.player.playerName) return;
-
-    auto found = gs.remoteIndices.find(name);
-    if (found == gs.remoteIndices.end()) {
-        const size_t index = gs.remotePlayers.size();
+    if(v.size()<4)return;
+    auto found=gs.remoteIndices.find(name);
+    if(found==gs.remoteIndices.end()){
+        const size_t index=gs.remotePlayers.size();
         gs.remotePlayers.push_back(makeRemoteCharacter(name));
-        gs.remoteIndices.emplace(name, index);
-        found = gs.remoteIndices.find(name);
+        gs.remoteIndices.emplace(name,index);found=gs.remoteIndices.find(name);
     }
-    gs.remotePlayers[found->second].setRemotePose({x, y, z}, yaw);
+    Character& remote=gs.remotePlayers[found->second];
+    const Vec3 position{v[0],v[1],v[2]};const float yaw=v[3];
+    if(v.size()>=16){
+        remote.setRemotePhysicsState(position,yaw,{v[4],v[5],v[6]},
+            {v[7],v[8],v[9]},{v[11],v[12],v[13]},v[10],
+            std::max(0,std::min(2,static_cast<int>(v[14]))),v[15]);
+    }else remote.setRemotePose(position,yaw);
 }
 
 std::vector<std::string> splitPipe(const std::string& line) {
@@ -753,15 +758,21 @@ void android_main(struct android_app* app) {
             gs.player.tryJump(gs.world);
             gs.jumpQueued = false;
         }
-        gs.player.update(gs.flingSystem, gs.world, dt);
+        for(Character& remote:gs.remotePlayers)remote.updateRemoteVisual(dt);
+        gs.player.update(gs.flingSystem,gs.world,dt);
+        for(const Character& remote:gs.remotePlayers){
+            const CharacterContact contact=gs.world.testCharacterPair(
+                gs.player.body.position,gs.player.body.radius,gs.player.body.height,
+                remote.body.position,remote.body.radius,remote.body.height);
+            if(contact.hit)gs.flingSystem.resolveCharacterImpact(
+                gs.player.body,gs.player.anim,remote.body,contact);
+        }
         if (gs.player.body.position.y < -60.f) {
             LOGI("player fell below the void recovery plane; returning to this game's spawn");
             gs.player.resetToSpawn(gs.spawnPosition);
             gs.flingSystem.reset();
             gs.previousAnimState = AnimState::Normal;
         }
-
-        for (Character& remote : gs.remotePlayers) remote.updateRemoteVisual(dt);
 
         if (gs.player.anim.state() == AnimState::Flinging && gs.previousAnimState != AnimState::Flinging && gs.net.isConnected()) {
             gs.net.send({proto::MsgType::FlingEvent, gs.player.playerName});
@@ -771,11 +782,17 @@ void android_main(struct android_app* app) {
         gs.networkSendTimer += dt;
         if (gs.net.isConnected() && gs.networkSendTimer >= (1.f / 15.f)) {
             gs.networkSendTimer = 0.f;
-            char buf[160];
-            std::snprintf(buf, sizeof(buf), "%.3f,%.3f,%.3f,%.3f",
-                          gs.player.body.position.x, gs.player.body.position.y,
-                          gs.player.body.position.z, gs.player.yaw());
-            gs.net.send({proto::MsgType::PositionUpdate, buf});
+            char buf[512];
+            const RigidBody& body=gs.player.body;
+            std::snprintf(buf,sizeof(buf),
+                "%.3f,%.3f,%.3f,%.4f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.4f,%.4f,%.4f,%.4f,%d,%.3f",
+                body.position.x,body.position.y,body.position.z,gs.player.yaw(),
+                body.velocity.x,body.velocity.y,body.velocity.z,
+                body.angularVelocity.x,body.angularVelocity.y,body.angularVelocity.z,
+                body.orientation.angleRad,body.orientation.axis.x,body.orientation.axis.y,
+                body.orientation.axis.z,static_cast<int>(gs.player.anim.state()),
+                gs.player.anim.elapsedSeconds());
+            gs.net.send({proto::MsgType::PositionUpdate,buf});
         }
 
         gs.renderer.renderFrame(gs.world, gs.player, gs.remotePlayers,

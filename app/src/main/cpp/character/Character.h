@@ -215,40 +215,53 @@ public:
 
     // Remote updates are interpolated so 15 Hz network packets still look smooth
     // at the renderer's frame rate.
-    void setRemotePose(const Vec3& position, float yawRadians) {
-        if (!remoteInitialized_) {
-            body.position = position;
-            remoteInitialized_ = true;
-        }
-        remoteTargetPosition_ = position;
-        remoteTargetYaw_ = yawRadians;
-        body.velocity = {};
+    void setRemotePose(const Vec3& position,float yawRadians) {
+        if(!remoteInitialized_){body.position=position;remoteInitialized_=true;}
+        remoteTargetPosition_=position;remoteTargetYaw_=yawRadians;
+        remoteTargetVelocity_={};remoteTargetAngularVelocity_={};
+        remoteTargetAxis_={0.f,1.f,0.f};remoteTargetAngle_=0.f;
+        body.velocity={};body.angularVelocity={};body.orientation=Orientation{};anim.reset();
+    }
+
+    void setRemotePhysicsState(const Vec3& position,float yawRadians,
+                               const Vec3& velocity,const Vec3& angularVelocity,
+                               const Vec3& orientationAxis,float orientationAngle,
+                               int animationState,float animationElapsed) {
+        if(!remoteInitialized_){body.position=position;remoteInitialized_=true;}
+        remoteTargetPosition_=position;remoteTargetYaw_=yawRadians;
+        auto limited=[](const Vec3& v,float maximum){
+            const float length=v.length();return length>maximum?v*(maximum/length):v;
+        };
+        remoteTargetVelocity_=limited(velocity,58.f);
+        remoteTargetAngularVelocity_=limited(angularVelocity,28.f);
+        remoteTargetAxis_=orientationAxis.length()>1e-5f?orientationAxis.normalized():Vec3{0.f,1.f,0.f};
+        remoteTargetAngle_=std::isfinite(orientationAngle)?std::clamp(orientationAngle,0.f,3.14159265f):0.f;
+        anim.applyNetworkState(animationState,animationElapsed);
     }
 
     void triggerRemoteFling() {
         anim.triggerFling();
-        body.angularVelocity = {3.8f, 7.2f, 2.6f};
+        body.angularVelocity={3.8f,7.2f,2.6f};
     }
 
     void updateRemoteVisual(float dt) {
-        const Vec3 delta = remoteTargetPosition_ - body.position;
-        const float distance = delta.length();
-        const float blend = 1.f - std::exp(-14.f * std::max(0.f, dt));
-        body.position = Vec3::lerp(body.position, remoteTargetPosition_, blend);
-        float yawDelta = remoteTargetYaw_ - facingYaw;
-        while (yawDelta > 3.14159265f) yawDelta -= 6.28318531f;
-        while (yawDelta < -3.14159265f) yawDelta += 6.28318531f;
-        facingYaw += yawDelta * blend;
-        const bool moving = distance > 0.025f;
-        gaitBlend_ = approach(gaitBlend_, moving ? 0.72f : 0.f, 7.f * dt);
-        if (moving) gaitPhase_ += dt * 9.5f;
-        if (anim.isPhysicsDriven()) {
-            body.orientation.integrate(body.angularVelocity, dt);
-            body.angularVelocity *= std::exp(-1.8f * dt);
-        } else if (anim.state() == AnimState::GettingUp) {
-            body.orientation.angleRad *= std::exp(-6.f * dt);
-        }
-        anim.update(dt);
+        const float step=std::max(0.f,std::min(dt,0.05f));
+        const Vec3 delta=remoteTargetPosition_-body.position;
+        const float distance=delta.length(),blend=1.f-std::exp(-14.f*step);
+        body.position=Vec3::lerp(body.position,remoteTargetPosition_,blend);
+        body.velocity=Vec3::lerp(body.velocity,remoteTargetVelocity_,blend);
+        body.angularVelocity=Vec3::lerp(body.angularVelocity,remoteTargetAngularVelocity_,blend);
+        float yawDelta=remoteTargetYaw_-facingYaw;
+        while(yawDelta>3.14159265f)yawDelta-=6.28318531f;
+        while(yawDelta<-3.14159265f)yawDelta+=6.28318531f;
+        facingYaw+=yawDelta*blend;
+        body.orientation.axis=Vec3::lerp(body.orientation.axis,remoteTargetAxis_,blend).normalized();
+        if(body.orientation.axis.length()<1e-5f)body.orientation.axis={0.f,1.f,0.f};
+        body.orientation.angleRad+=(remoteTargetAngle_-body.orientation.angleRad)*blend;
+        const bool moving=distance>0.025f||body.velocity.length()>0.12f;
+        gaitBlend_=approach(gaitBlend_,moving?0.72f:0.f,7.f*step);
+        if(moving)gaitPhase_+=step*9.5f;
+        anim.update(step);
     }
 
     float facingYaw = 0.f;
@@ -266,6 +279,10 @@ private:
     bool remoteInitialized_ = false;
     Vec3 remoteTargetPosition_{};
     float remoteTargetYaw_ = 0.f;
+    Vec3 remoteTargetVelocity_{};
+    Vec3 remoteTargetAngularVelocity_{};
+    Vec3 remoteTargetAxis_{0.f,1.f,0.f};
+    float remoteTargetAngle_ = 0.f;
 };
 
 } // namespace fling
