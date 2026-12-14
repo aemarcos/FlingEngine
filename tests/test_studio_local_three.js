@@ -8,7 +8,7 @@ const root = path.resolve(__dirname, '..');
 const read = (relative) => fs.readFileSync(path.join(root, relative), 'utf8');
 
 const html = read('robad-platform/public/index.html');
-const client = read('robad-platform/public/client-v1.9.110.js');
+const client = read('robad-platform/public/client-v1.9.113.js');
 const server = read('robad-platform/server.js');
 const pkg = JSON.parse(read('robad-platform/package.json'));
 const startup = read('start-all-termux.sh');
@@ -35,7 +35,7 @@ assert.match(startup, /! -d node_modules\/three/,
 assert.match(studioActivity, /FlingEngine_v0\.5\.14/,
   'The Studio recovery screen must show the current Termux folder');
 
-assert.equal(pkg.version, '1.9.112',
+assert.equal(pkg.version, '1.9.113',
   'Robad package must use a new version so the supervisor can detect an old running instance');
 assert.match(startup, /"version":"1\.9\.112"/,
   'Termux supervisor must recognize the new Robad server and reject older processes');
