@@ -7,7 +7,7 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const read = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 
-const client = read('public/client-v1.9.110.js');
+const client = read('public/client-v1.9.113.js');
 const liveClient = read('public/client.js');
 const helper = read('public/head-pressure-pose.mjs');
 const index = read('public/index.html');
@@ -23,7 +23,7 @@ const avatarEnd = client.indexOf('function disposeAvatar(', avatarStart);
 assert.ok(avatarStart >= 0 && avatarEnd > avatarStart, 'avatar constructor exists');
 const avatarBuilder = client.slice(avatarStart, avatarEnd);
 assert.match(avatarBuilder, /root\.add\(bodyPivot\)/);
-assert.match(avatarBuilder, /bodyPivot\.add\(bodyAssembly\)/);
+assert.match(avatarBuilder, /bodyPivot\.add\(balancePivot\)/);\nassert.match(avatarBuilder, /balancePivot\.add\(bodyAssembly\)/);
 assert.match(avatarBuilder, /bodyAssembly\.add\(headPivot\)/);
 assert.match(avatarBuilder, /bodyAssembly\.add\(torso\)/);
 assert.match(avatarBuilder, /bodyAssembly\.add\(pivot\)/);
@@ -69,7 +69,7 @@ assert.doesNotMatch(handler, /startKnockdown|createRagdoll|activeRagdoll\s*=|ava
 assert.match(client, /target\.on\('player:body-pressure'/);
 assert.equal(liveClient, client, 'live client matches versioned client');
 assert.match(index, /client-v1\.9\.110\.js\?v=1\.9\.110-multipart-body-pressure-whole-avatar/);
-assert.match(sw, /robad-shell-v120-1-9-110-multipart-body-pressure-whole-avatar/);
+assert.match(sw, /robad-shell-v122-1-9-113-default-avatar-balance-jump/);
 assert.match(sw, /'\/client-v1\.9\.110\.js'/);
-assert.equal(pkg.version, '1.9.110');
+assert.equal(pkg.version, '1.9.113');
 console.log('Whole-avatar multipart pressure OK: all R6 parts share the centre-of-mass spring; no pressure ragdoll.');
