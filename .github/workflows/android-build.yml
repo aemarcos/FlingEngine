@@ -22,15 +22,21 @@ jobs:
         run: |
           bash -n start-all-termux.sh server/start-server-termux.sh
           node --check robad-platform/server.js
-          node --check robad-platform/public/client-v1.9.110.js
+          node --check robad-platform/public/client-v1.9.113.js
           node --check robad-platform/scripts/system-services.js
           node robad-platform/scripts/test-system-services.js
+          node --check robad-platform/public/client.js
+          node --check robad-platform/scripts/test-default-avatar-balance-jump.js
+          node robad-platform/scripts/test-avatar-motion.js
+          node robad-platform/scripts/test-head-pressure-whole-body.js
+          node robad-platform/scripts/test-body-pressure-whole-avatar.js
+          node robad-platform/scripts/test-default-avatar-balance-jump.js
 
       - name: Validate native physics, catalog sync and server C++
         run: |
           node --check robad-platform/server.js
           node --check robad-platform/scripts/native-game-sync.js
-          node --check robad-platform/public/client-v1.9.110.js
+          node --check robad-platform/public/client-v1.9.113.js
           node --check robad-platform/scripts/system-services.js
           node robad-platform/scripts/test-native-game-sync.js
           node tests/test_join_loading_animation.js
