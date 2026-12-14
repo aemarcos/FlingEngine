@@ -37,9 +37,9 @@ assert.match(studioActivity, /FlingEngine_v0\.5\.15/,
 
 assert.equal(pkg.version, '1.9.113',
   'Robad package must use a new version so the supervisor can detect an old running instance');
-assert.match(startup, /"version":"1\.9\.112"/,
+assert.match(startup, /"version":"1\.9\.113"/,
   'Termux supervisor must recognize the new Robad server and reject older processes');
-assert.match(studioActivity, /ROBAD STUDIO  •  ROBAD 1\.9\.112/,
+assert.match(studioActivity, /ROBAD STUDIO  •  ROBAD 1\.9\.113/,
   'Studio header must identify the updated server version');
 
 console.log('Robad Studio local Three.js and sidecar version checks passed.');
