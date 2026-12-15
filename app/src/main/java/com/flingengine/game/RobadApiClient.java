@@ -36,14 +36,19 @@ final class RobadApiClient {
     }
 
     static JSONObject request(String baseUrl, String path, String method, JSONObject body, String token) throws IOException {
+        return request(baseUrl, path, method, body, token, 8000, 10000);
+    }
+
+    static JSONObject request(String baseUrl, String path, String method, JSONObject body, String token,
+                              int connectTimeoutMs, int readTimeoutMs) throws IOException {
         HttpURLConnection connection = null;
         try {
             String normalizedBase = baseUrl == null ? "" : baseUrl.replaceAll("/+$", "");
             URL url = new URL(normalizedBase + path);
             connection = (HttpURLConnection) url.openConnection();
             connection.setRequestMethod(method);
-            connection.setConnectTimeout(8000);
-            connection.setReadTimeout(10000);
+            connection.setConnectTimeout(Math.max(1000, connectTimeoutMs));
+            connection.setReadTimeout(Math.max(1000, readTimeoutMs));
             connection.setUseCaches(false);
             connection.setRequestProperty("Accept", "application/json");
             if (token != null && !token.isEmpty()) connection.setRequestProperty("Authorization", "Bearer " + token);
