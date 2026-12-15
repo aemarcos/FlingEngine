@@ -55,6 +55,51 @@ public:
         return true;
     }
 
+    // Find a support surface close to the character's feet. A block above the
+    // feet (such as the underside/top of a roof) is never considered the floor.
+    bool findSupportHeightNearFeet(float x, float z, float radius, float feetY,
+                                   float maxBelow, float maxAbove, float& outTopY) const {
+        const float safeRadius = std::max(0.f, radius);
+        const float lower = feetY - std::max(0.f, maxBelow);
+        const float upper = feetY + std::max(0.f, maxAbove);
+        float bestTop = -std::numeric_limits<float>::infinity();
+        for (const auto& block : blocks_) {
+            if (!block.collidable) continue;
+            const float dx = std::max(0.f, std::fabs(x - block.center.x) - block.halfExtents.x);
+            const float dz = std::max(0.f, std::fabs(z - block.center.z) - block.halfExtents.z);
+            if (dx * dx + dz * dz > safeRadius * safeRadius) continue;
+            const float top = block.center.y + block.halfExtents.y;
+            if (top < lower || top > upper) continue;
+            if (top > bestTop) bestTop = top;
+        }
+        if (!std::isfinite(bestTop)) return false;
+        outTopY = bestTop;
+        return true;
+    }
+
+    // Find a landing surface crossed while descending this frame. The upper
+    // bound comes from the previous foot position, which excludes a ceiling.
+    bool findLandingSupportHeight(float x, float z, float radius,
+                                  float previousFeetY, float nextFeetY,
+                                  float& outTopY) const {
+        const float safeRadius = std::max(0.f, radius);
+        const float lower = std::min(previousFeetY, nextFeetY) - 0.025f;
+        const float upper = previousFeetY + 0.10f;
+        float bestTop = -std::numeric_limits<float>::infinity();
+        for (const auto& block : blocks_) {
+            if (!block.collidable) continue;
+            const float dx = std::max(0.f, std::fabs(x - block.center.x) - block.halfExtents.x);
+            const float dz = std::max(0.f, std::fabs(z - block.center.z) - block.halfExtents.z);
+            if (dx * dx + dz * dz > safeRadius * safeRadius) continue;
+            const float top = block.center.y + block.halfExtents.y;
+            if (top < lower || top > upper) continue;
+            if (top > bestTop) bestTop = top;
+        }
+        if (!std::isfinite(bestTop)) return false;
+        outTopY = bestTop;
+        return true;
+    }
+
 
     // Detect when the capsule is supported by the rounded margin just outside
     // a block's top footprint. Used for high-speed corner-drop impacts.
@@ -75,6 +120,39 @@ public:
 
             const float top = block.center.y + block.halfExtents.y;
             if (top <= bestTop) continue;
+            Vec3 normal{
+                signedGapX > 0.f ? (x >= block.center.x ? gapX : -gapX) : 0.f,
+                0.f,
+                signedGapZ > 0.f ? (z >= block.center.z ? gapZ : -gapZ) : 0.f
+            };
+            bestTop = top;
+            bestNormal = normal.normalized();
+        }
+        if (!std::isfinite(bestTop)) return false;
+        outTopY = bestTop;
+        outHorizontalNormal = bestNormal;
+        return true;
+    }
+
+    // Same rounded edge query, constrained to the actual feet height so a
+    // ceiling cannot become a false support edge during a fall.
+    bool findSupportEdgeNearFeet(float x, float z, float radius, float feetY,
+                                 float verticalTolerance, float& outTopY,
+                                 Vec3& outHorizontalNormal) const {
+        float bestTop = -std::numeric_limits<float>::infinity();
+        Vec3 bestNormal{};
+        const float safeRadius = std::max(0.f, radius);
+        const float tolerance = std::max(0.f, verticalTolerance);
+        for (const auto& block : blocks_) {
+            if (!block.collidable) continue;
+            const float signedGapX = std::fabs(x - block.center.x) - block.halfExtents.x;
+            const float signedGapZ = std::fabs(z - block.center.z) - block.halfExtents.z;
+            const float gapX = std::max(0.f, signedGapX);
+            const float gapZ = std::max(0.f, signedGapZ);
+            const float distanceSquared = gapX * gapX + gapZ * gapZ;
+            if (distanceSquared < 0.0025f || distanceSquared > safeRadius * safeRadius) continue;
+            const float top = block.center.y + block.halfExtents.y;
+            if (std::fabs(feetY - top) > tolerance || top <= bestTop) continue;
             Vec3 normal{
                 signedGapX > 0.f ? (x >= block.center.x ? gapX : -gapX) : 0.f,
                 0.f,
