@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: robadmine-directory
+    runtime: docker
+    rootDir: server-directory
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: PORT
+        value: "10000"

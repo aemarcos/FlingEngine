@@ -1,9 +1,0 @@
-[Motor físico] No se pudo iniciar el motor Spring Physics C++. AEmarcos no se iniciará con el motor antiguo: Error: Spring Physics no está compilado para este teléfono. Ejecuta desde la raíz del proyecto: bash native-physics/build-termux.sh
-    at buildIfNeeded (/data/data/com.termux/files/home/FlingEngine_v0.5.3_JOIN_ANIMATION_RESTORED/robad-platform/native-physics/bridge.js:60:11)
-    at /data/data/com.termux/files/home/FlingEngine_v0.5.3_JOIN_ANIMATION_RESTORED/robad-platform/native-physics/bridge.js:148:5
-[Motor físico] Núcleo Spring Physics nativo C++17 activo.
-Robad 2014 Security v1.9.110 está listo en http://aema.localhost:8081
-[Supervisor] no detectado; inicia con el script supervisor para reiniciar desde el navegador.
-[Moderación IA] Automática y activa; cuenta AEmarcos y juegos oficiales protegidos; Shorts excluido.
-[Memoria] Cierre preventivo: RSS 953674 MB, heap 953674 MB; 3 muestras de 5000 ms.
-[Shutdown] Cerrando AEmarcos: SIGINT. RSS=5 MB, heap=10 MB.
