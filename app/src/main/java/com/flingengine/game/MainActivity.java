@@ -261,6 +261,11 @@ public class MainActivity extends Activity {
         studioButton.setOnClickListener(v -> startActivity(
                 new Intent(MainActivity.this, RobadStudioActivity.class)));
         studioCard.addView(studioButton, new LinearLayout.LayoutParams(-1, dp(52)));
+        Button aiButton = actionButton("Abrir Robad AI", Color.rgb(38, 112, 172));
+        aiButton.setOnClickListener(v -> openRobadAI());
+        LinearLayout.LayoutParams aiButtonParams = new LinearLayout.LayoutParams(-1, dp(50));
+        aiButtonParams.topMargin = dp(8);
+        studioCard.addView(aiButton, aiButtonParams);
         root.addView(studioCard);
 
         TextView galleryTitle = label("MUNDOS, PERSONAJES Y OBJETOS", 14, Color.WHITE, true);
@@ -847,6 +852,15 @@ public class MainActivity extends Activity {
         Intent intent = new Intent(this, SupportActivity.class);
         intent.putExtra("api_base", apiBase); intent.putExtra("api_token", apiToken);
         intent.putExtra("is_admin", "aemarcos".equalsIgnoreCase(loggedInUser));
+        startActivity(intent);
+    }
+
+    private void openRobadAI() {
+        if (!apiReady || apiToken == null || apiBase == null) { requireApiSession(); return; }
+        Intent intent = new Intent(this, RobadAIActivity.class);
+        intent.putExtra("api_base", apiBase);
+        intent.putExtra("api_token", apiToken);
+        intent.putExtra("api_username", loggedInUser == null ? "" : loggedInUser);
         startActivity(intent);
     }
 
