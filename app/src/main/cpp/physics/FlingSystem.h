@@ -57,8 +57,8 @@ public:
                                                 std::max(0.f, -measuredVelocity.y));
             const float feetY = body.position.y - body.height * 0.5f;
             const bool hardCornerDrop = fallingSpeed >= impactSpeedThreshold &&
-                world.findSupportEdge(body.position.x, body.position.z, body.radius,
-                                      supportEdgeTop, supportEdgeNormal) &&
+                world.findSupportEdgeNearFeet(body.position.x, body.position.z, body.radius,
+                                             feetY, 0.12f, supportEdgeTop, supportEdgeNormal) &&
                 std::fabs(feetY - supportEdgeTop) <= 0.12f;
 
             const bool hardBlockImpact = hit.hit && hit.block &&
@@ -127,8 +127,8 @@ public:
             // Settle on an actual platform and sleep once both slide and spin
             // have nearly disappeared. There is still no invisible world floor.
             float supportTop = 0.f;
-            if (world.findSupportHeight(body.position.x, body.position.z,
-                                        body.radius, supportTop)) {
+            if (world.findSupportHeightNearFeet(body.position.x, body.position.z,
+                                                   body.radius, feet, 0.22f, 0.055f, supportTop)) {
                 const float feet = body.position.y - body.height * 0.5f;
                 if (feet <= supportTop + 0.055f &&
                     feet >= supportTop - 0.22f &&
