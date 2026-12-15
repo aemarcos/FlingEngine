@@ -5,6 +5,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.net.Uri;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -31,6 +32,10 @@ public final class RobadAIActivity extends Activity {
     private final JSONArray history = new JSONArray();
     private LinearLayout messages;
     private LinearLayout tabs;
+    private LinearLayout mediaSetupPanel;
+    private EditText pairingUrlField;
+    private Button openLtxButton;
+    private EditText promptField;
     private EditText promptField;
     private Button sendButton;
     private TextView modeLabel;
@@ -38,6 +43,8 @@ public final class RobadAIActivity extends Activity {
     private String apiToken;
     private String username;
     private String selectedMode = "chat";
+    private static final String LTX_PREFS = "robad_ai_ltx_remote";
+    private static final String LTX_REMOTE_KEY = "remote_base";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -107,6 +114,41 @@ public final class RobadAIActivity extends Activity {
         localNote.setPadding(dp(4), dp(8), dp(4), dp(8));
         root.addView(localNote);
 
+        mediaSetupPanel = new LinearLayout(this);
+        mediaSetupPanel.setOrientation(LinearLayout.VERTICAL);
+        mediaSetupPanel.setPadding(dp(12), dp(12), dp(12), dp(12));
+        mediaSetupPanel.setBackground(rounded(Color.rgb(27, 42, 55), Color.rgb(70, 99, 120), 12));
+        TextView mediaInfo = label(
+                "Generación privada en tu servidor Ubuntu. Activa Remote en LTX Desktop y pega aquí el enlace de emparejamiento que aparece en su QR. Robad abrirá el espacio local de imágenes y vídeos en esta misma app.",
+                12, Color.rgb(221, 233, 242), false);
+        mediaSetupPanel.addView(mediaInfo);
+        pairingUrlField = new EditText(this);
+        pairingUrlField.setHint("http://UBUNTU:41955/pairing?t=...");
+        pairingUrlField.setHintTextColor(Color.rgb(145, 145, 158));
+        pairingUrlField.setTextColor(Color.WHITE);
+        pairingUrlField.setTextSize(13);
+        pairingUrlField.setSingleLine(true);
+        pairingUrlField.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_URI);
+        pairingUrlField.setPadding(dp(10), 0, dp(10), 0);
+        pairingUrlField.setBackground(rounded(Color.rgb(20, 25, 33), Color.rgb(75, 85, 100), 9));
+        LinearLayout.LayoutParams pairingParams = new LinearLayout.LayoutParams(-1, dp(48));
+        pairingParams.topMargin = dp(8);
+        mediaSetupPanel.addView(pairingUrlField, pairingParams);
+        openLtxButton = actionButton("Abrir generador local LTX", Color.rgb(40, 119, 91));
+        openLtxButton.setOnClickListener(v -> openLtxWorkspace());
+        LinearLayout.LayoutParams openLtxParams = new LinearLayout.LayoutParams(-1, dp(48));
+        openLtxParams.topMargin = dp(8);
+        mediaSetupPanel.addView(openLtxButton, openLtxParams);
+        TextView mediaSaved = label(
+                "Después del primer emparejamiento, Robad guarda solo la dirección del servidor. El código temporal del QR no se conserva.",
+                11, Color.rgb(160, 184, 204), false);
+        mediaSaved.setPadding(0, dp(8), 0, 0);
+        mediaSetupPanel.addView(mediaSaved);
+        mediaSetupPanel.setVisibility(View.GONE);
+        LinearLayout.LayoutParams mediaPanelParams = new LinearLayout.LayoutParams(-1, -2);
+        mediaPanelParams.topMargin = dp(10);
+        root.addView(mediaSetupPanel, mediaPanelParams);
+
         promptField = new EditText(this);
         promptField.setHint("Escribe un mensaje para Robad...");
         promptField.setHintTextColor(Color.rgb(145, 145, 158));
@@ -144,6 +186,10 @@ public final class RobadAIActivity extends Activity {
         button.setOnClickListener(v -> {
             selectedMode = mode;
             modeLabel.setText("Modo: " + title);
+            boolean mediaMode = "image".equals(mode) || "video".equals(mode);
+            promptField.setVisibility(mediaMode ? View.GONE : View.VISIBLE);
+            sendButton.setVisibility(mediaMode ? View.GONE : View.VISIBLE);
+            mediaSetupPanel.setVisibility(mediaMode ? View.VISIBLE : View.GONE);
             promptField.setHint(hintForMode(mode));
             for (int i = 0; tabs != null && i < tabs.getChildCount(); i++) {
                 View child = tabs.getChildAt(i);
@@ -151,9 +197,6 @@ public final class RobadAIActivity extends Activity {
                     boolean selected = mode.equals(child.getTag());
                     child.setBackground(rounded(selected ? Color.rgb(38, 115, 174) : Color.rgb(43, 45, 55), 0, 10));
                 }
-            }
-            if ("image".equals(mode) || "video".equals(mode)) {
-                addMessage("ROBAD", "La generación de " + title.toLowerCase() + " todavía no está conectada. Necesita un motor local y un flujo instalado en Ubuntu. No voy a fingir que generé un archivo cuando todavía no existe.", true);
             }
         });
         return button;
@@ -167,6 +210,70 @@ public final class RobadAIActivity extends Activity {
         return "Escribe un mensaje para Robad...";
     }
 
+    private void openLtxWorkspace() {
+        String supplied = pairingUrlField == null || pairingUrlField.getText() == null
+                ? "" : pairingUrlField.getText().toString().trim();
+        String savedBase = getSharedPreferences(LTX_PREFS, MODE_PRIVATE).getString(LTX_REMOTE_KEY, "");
+        String pairingUrl = "";
+        String remoteBase = savedBase;
+        if (!supplied.isEmpty()) {
+            Uri pairing = Uri.parse(supplied);
+            String scheme = pairing.getScheme();
+            String host = pairing.getHost();
+            int port = pairing.getPort();
+            String token = pairing.getQueryParameter("t");
+            if (scheme == null || (!"http".equalsIgnoreCase(scheme) && !"https".equalsIgnoreCase(scheme))
+                    || host == null || host.trim().isEmpty() || pairing.getUserInfo() != null
+                    || port != 41955 || !"/pairing".equals(pairing.getPath())
+                    || token == null || !token.matches("[A-Za-z0-9_-]{16,256}")) {
+                Toast.makeText(this, "Pega el enlace QR completo de LTX Desktop (puerto 41955).", Toast.LENGTH_LONG).show();
+                return;
+            }
+            if (!isAllowedLtxHost(host)) {
+                Toast.makeText(this, "El enlace debe apuntar al servidor Robad o a un host privado de tu red.", Toast.LENGTH_LONG).show();
+                return;
+            }
+            remoteBase = scheme + "://" + pairing.getAuthority();
+            pairingUrl = supplied;
+            getSharedPreferences(LTX_PREFS, MODE_PRIVATE).edit().putString(LTX_REMOTE_KEY, remoteBase).apply();
+        }
+        if (remoteBase == null || remoteBase.trim().isEmpty()) {
+            Toast.makeText(this, "Primero activa Remote en LTX Desktop en Ubuntu y pega el enlace de su QR.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Uri saved = Uri.parse(remoteBase);
+        if (saved.getHost() == null || saved.getPort() != 41955 || !isAllowedLtxHost(saved.getHost())) {
+            Toast.makeText(this, "La dirección LTX guardada no es válida. Vuelve a emparejar el servidor.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent intent = new Intent(this, RobadLtxRemoteActivity.class);
+        intent.putExtra("ltx_remote_base", remoteBase);
+        intent.putExtra("ltx_pairing_url", pairingUrl);
+        startActivity(intent);
+    }
+
+    private boolean isAllowedLtxHost(String host) {
+        String value = String.valueOf(host).toLowerCase(java.util.Locale.ROOT);
+        try {
+            Uri robad = Uri.parse(apiBase);
+            if (robad.getHost() != null && value.equals(robad.getHost().toLowerCase(java.util.Locale.ROOT))) return true;
+        } catch (Exception ignored) { }
+        if ("localhost".equals(value) || value.endsWith(".local")) return true;
+        if (value.startsWith("127.")) return true;
+        String[] parts = value.split("\\.");
+        if (parts.length != 4) return false;
+        try {
+            int a = Integer.parseInt(parts[0]);
+            int b = Integer.parseInt(parts[1]);
+            int c = Integer.parseInt(parts[2]);
+            int d = Integer.parseInt(parts[3]);
+            if (a < 0 || a > 255 || b < 0 || b > 255 || c < 0 || c > 255 || d < 0 || d > 255) return false;
+            return a == 10 || (a == 192 && b == 168) || (a == 172 && b >= 16 && b <= 31);
+        } catch (NumberFormatException ignored) {
+            return false;
+        }
+    }
+
     private void sendPrompt() {
         String prompt = promptField.getText() == null ? "" : promptField.getText().toString().trim();
         if (prompt.isEmpty()) {
@@ -174,9 +281,7 @@ public final class RobadAIActivity extends Activity {
             return;
         }
         if ("image".equals(selectedMode) || "video".equals(selectedMode)) {
-            addMessage("TÚ", prompt, false);
-            addMessage("ROBAD", "La interfaz ya tiene este modo, pero falta instalar y configurar el generador local correspondiente en Ubuntu. Todavía no se creó ninguna imagen ni vídeo.", true);
-            promptField.setText("");
+            openLtxWorkspace();
             return;
         }
         JSONArray contextHistory = new JSONArray();
