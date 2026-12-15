@@ -1,50 +1,60 @@
-# Robad AI: asistente local en Ubuntu
+# Robad AI: modelo local y generación multimedia
 
-## Qué incluye esta integración
+## Funciones de Robad AI
 
-La APK incorpora una pantalla nativa **Robad AI** con los modos:
+- **Chat, Escritura y Crear juego:** usan el modelo de lenguaje local configurado en Ubuntu. Crear juego redacta un borrador Lua y el servidor lo valida en el worker de Robad Studio; no lo publica automáticamente.
+- **Imagen y Vídeo:** se abren dentro de la APK mediante LTX Desktop Remote, emparejado con el servidor Ubuntu. La generación utiliza el motor y los modelos locales de LTX Desktop; el teléfono no genera los medios.
 
-- **Chat:** conversación con el modelo local instalado en Ubuntu.
-- **Escribir:** redactar, corregir y organizar textos y guiones.
-- **Crear juego:** generar un borrador Lua compatible con Robad Studio. El servidor lo valida en su entorno de prueba; no lo publica ni lo ejecuta automáticamente.
-- **Imagen y Vídeo:** los botones aparecen en la interfaz, pero la generación todavía no está conectada. Esos modos necesitan instalar y configurar sus modelos y flujos de generación locales.
+## Chat, escritura y programación local
 
-La aplicación Android se autentica con la sesión normal de Robad y llama a /api/robad-ai/assistant. El servidor Robad envía la solicitud al modelo privado en Ubuntu. El cliente Android no incluye claves de proveedor ni envía una cabecera Authorization al modelo local.
+El modelo de lenguaje debe ejecutarse en el mismo Ubuntu que Robad y exponer un endpoint local compatible con Chat Completions. Es una conexión dentro del propio servidor, no una API de un proveedor externo y no necesita una clave de pago.
 
-## Configurar el modelo de lenguaje local en Ubuntu
-
-El modelo de conversación debe exponer un endpoint local compatible con OpenAI Chat Completions. En robad-platform/aemarcos.env, define el endpoint y el identificador exacto del modelo instalado:
+En `robad-platform/aemarcos.env`, define el endpoint y el nombre exacto de tu modelo local:
 
 ```sh
 ROBAD_LOCAL_LLM_URL=http://127.0.0.1:11434/v1
-ROBAD_LOCAL_LLM_MODEL=nombre-exacto-del-modelo-local
+ROBAD_LOCAL_LLM_MODEL=qwen3.5:9b
 ```
 
-11434 es solo un ejemplo de puerto local. Cámbialo si tu servicio de inferencia usa otro. La aplicación valida que el host sea local o privado y rechaza destinos públicos. El modelo y Robad deben ejecutarse en la misma máquina Ubuntu si se usa 127.0.0.1.
+El puerto 11434 es solo un ejemplo. Usa el puerto que realmente exponga tu motor de inferencia y el identificador exacto del modelo instalado. Si Robad y el motor de lenguaje no están en el mismo Ubuntu, usa una dirección privada accesible solo desde tu red.
 
-La APK actual usa el puerto 8081 para el servidor HTTP de Robad. Inicia el script así para mantener ese puerto:
+## Imágenes y vídeos locales con LTX Desktop
+
+Robad AI no envía estas solicitudes a LTX Cloud. La pestaña multimedia abre LTX Desktop Remote dentro de Robad. Remote comparte la cola de trabajos, los archivos generados y la GPU del equipo Ubuntu.
+
+1. Instala y ejecuta LTX Desktop en Ubuntu 22.04 o posterior con el controlador NVIDIA/CUDA configurado.
+2. Descarga los modelos locales desde el gestor de modelos de LTX Desktop. Elige **LTX 2.3 Fast** para los vídeos locales. LTX 2.3 Pro es API-only y no sirve para el requisito sin nube.
+3. En LTX Desktop, activa **Remote** y muestra el QR de emparejamiento.
+4. En Robad AI, abre **Imagen** o **Vídeo** y pega el enlace completo del QR, que debe tener la forma `http://SERVIDOR:41955/pairing?t=...`.
+5. Pulsa **Abrir generador local LTX**. El primer enlace empareja el teléfono. Robad guarda la dirección del servidor, no el código temporal del QR.
+
+LTX Desktop Remote proporciona generación local de texto-a-vídeo, imagen-a-vídeo y texto-a-imagen (Z-Image Turbo local), además del panel de asistente local. Para texto-a-imagen, selecciona el proveedor `local` cuando el panel lo solicite. No configures proveedores en la nube.
+
+### Hardware y espacio
+
+El modelo se ejecuta en el servidor, no en el Android. La documentación de LTX recomienda para Linux Ubuntu una GPU NVIDIA con CUDA y 24 GB o más de VRAM (32 GB recomendados), 32 GB de RAM y al menos 100 GB libres. LTX Desktop puede aceptar equipos por debajo de la recomendación con limitaciones, pero algunas funciones de generación pueden quedar desactivadas. Comprueba el equipo antes de descargar los pesos.
+
+## Servidor Robad
+
+Robad usa el puerto web 8081 cuando se accede desde la APK. Para iniciarlo en Ubuntu desde la carpeta `robad-platform`:
 
 ```sh
-cd /ruta/a/FlingEngine/robad-platform
 PORT=8081 bash start-ubuntu.sh
 ```
 
-No publiques el puerto del modelo. Expón solo el servicio Robad a través de tu configuración HTTPS o red privada.
-
-## Sobre “LUN.2.3” / LTX-2.3
-
-No se encontró un modelo conocido con el nombre exacto LUN.2.3. Si te referías a **LTX-2.3**, es un modelo de generación de vídeo, con variantes Fast y Pro y flujos de texto-a-vídeo e imagen-a-vídeo. No es el modelo de chat/código que necesitan los modos Chat, Escribir y Crear juego. Para esas funciones hace falta un modelo de lenguaje local separado.
-
-El repositorio oficial de Lightricks documenta ejecución local de LTX-2.3 mediante Python, CUDA y GPU NVIDIA; recomienda 80 GB de VRAM para la configuración estándar y describe una configuración de bajo consumo para GPUs de 32 GB con cuantización INT8. Deben instalarse los pesos de LTX-2.3 y el codificador de texto Gemma 3 compatible, y respetarse sus licencias. Comprueba el hardware del Ubuntu Server antes de descargar modelos grandes.
-
-Referencias técnicas:
-- LTX-2.3: https://docs.ltx.io/models/ltx-2-3/
-- Repositorio y ejecución local: https://github.com/Lightricks/LTX-2
+No expongas el puerto del motor de lenguaje ni el de Remote a Internet sin una VPN o un proxy HTTPS con autenticación. Usa el QR de LTX Remote solo con personas y dispositivos de confianza.
 
 ## Seguridad y límites
 
-- El endpoint requiere una sesión Robad válida y limita el número de solicitudes por cuenta.
-- El modelo local solo puede configurarse con un host localhost o una dirección privada.
-- No se envían claves externas al APK.
-- Crear juego devuelve código Lua de borrador y usa el validador aislado de Robad Studio; el usuario debe revisar y probar el resultado antes de publicarlo.
-- Imagen y vídeo no deben mostrarse como funciones activas hasta que sus motores locales estén instalados e integrados.
+- El APK no contiene claves de proveedores de IA.
+- El chat local se limita a un host local o privado configurado en el servidor.
+- LTX Remote usa emparejamiento de dispositivo de un solo uso y una sesión privada posterior.
+- Los scripts de juego deben revisarse y probarse antes de publicarse.
+- LTX 2.3 genera vídeo. La generación de imágenes está a cargo del flujo local de texto-a-imagen de LTX Desktop, no del modelo de vídeo LTX-2.3.
+
+## Referencias oficiales
+
+- LTX Desktop: https://github.com/Lightricks/LTX-Desktop
+- Arquitectura Remote LAN: https://github.com/Lightricks/LTX-Desktop/blob/main/docs/remote-lan.md
+- Asistente local: https://github.com/Lightricks/LTX-Desktop/blob/main/docs/desktop-assistant.md
+- LTX-2.3: https://docs.ltx.io/models/ltx-2-3/
