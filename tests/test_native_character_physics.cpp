@@ -29,6 +29,40 @@ int main() {
     for (int i = 0; i < 60; ++i) grounded.update(groundedFling, world, 1.f / 60.f);
     assert(std::fabs(grounded.body.position.y - 0.90f) < 0.03f);
 
+    // A roof above the player must not be selected as floor support.
+    // Previously findSupportHeight() chose the highest block at this X/Z,
+    // so this ceiling falsely prevented grounded detection and jumping.
+    PhysicsWorld indoorWorld;
+    Block indoorFloor;
+    indoorFloor.id = "indoor-floor";
+    indoorFloor.center = {0.f, -0.25f, 0.f};
+    indoorFloor.halfExtents = {4.f, 0.25f, 4.f};
+    indoorWorld.addBlock(indoorFloor);
+    Block overheadRoof;
+    overheadRoof.id = "overhead-roof";
+    overheadRoof.center = {0.f, 2.30f, 0.f};
+    overheadRoof.halfExtents = {4.f, 0.15f, 4.f};
+    indoorWorld.addBlock(overheadRoof);
+
+    float indoorSupport = 0.f;
+    assert(indoorWorld.findSupportHeight(0.f, 0.f, 0.34f, indoorSupport));
+    assert(indoorSupport > 2.4f); // legacy query sees the roof, demonstrating the bug
+    assert(indoorWorld.findSupportHeightNearFeet(
+        0.f, 0.f, 0.34f, 0.f, 0.12f, 0.08f, indoorSupport));
+    assert(std::fabs(indoorSupport) < 0.001f);
+
+    Character indoorPlayer;
+    indoorPlayer.resetToSpawn({0.f, 0.90f, 0.f});
+    FlingSystem indoorFling;
+    for (int i = 0; i < 60; ++i) {
+        indoorPlayer.update(indoorFling, indoorWorld, 1.f / 60.f);
+    }
+    assert(std::fabs(indoorPlayer.body.position.y - 0.90f) < 0.03f);
+    assert(indoorPlayer.tryJump(indoorWorld));
+    assert(indoorPlayer.body.velocity.y > 0.f);
+    indoorPlayer.update(indoorFling, indoorWorld, 1.f / 60.f);
+    assert(indoorPlayer.body.position.y > 0.90f);
+
     Character walking;
     walking.resetToSpawn({0.f, 0.90f, 0.f});
     FlingSystem walkingFling;
