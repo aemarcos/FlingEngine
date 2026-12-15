@@ -3,7 +3,7 @@ name: Build Robad Android APK
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, feature/robad-ai-ubuntu-assistant]
 
 permissions:
   contents: read
@@ -25,6 +25,7 @@ jobs:
           node --check robad-platform/public/client-v1.9.113.js
           node --check robad-platform/scripts/system-services.js
           node robad-platform/scripts/test-system-services.js
+          node robad-platform/scripts/test-robad-ai-assistant.js
           node --check robad-platform/public/client.js
           node --check robad-platform/scripts/test-default-avatar-balance-jump.js
           node robad-platform/scripts/test-avatar-motion.js

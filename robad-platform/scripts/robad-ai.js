@@ -173,4 +173,104 @@ async function buildProviderResponse({ prompt, selectedBlock, script, thinkMore 
   }
 }
 
-module.exports = { buildLocalResponse, buildProviderResponse, safeBlockPatch };
+
+
+function isPrivateAssistantHost(hostname) {
+  const host = String(hostname || '').toLowerCase().replace(/^\[|\]$/g, '');
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1'
+    || host.endsWith('.local')
+    || /^10\./.test(host)
+    || /^192\.168\./.test(host)
+    || /^172\.(1[6-9]|2\d|3[01])\./.test(host);
+}
+
+function extractAssistantCode(content) {
+  const raw = String(content || '').trim();
+  const fence = String.fromCharCode(96).repeat(3);
+  const pattern = new RegExp(fence + '(?:lua)?\\s*([\\s\\S]*?)' + fence, 'i');
+  const fenced = raw.match(pattern);
+  if (!fenced) return { text: raw, code: '' };
+  const code = String(fenced[1] || '').trim().slice(0, 6000);
+  const text = raw.replace(fenced[0], '').trim() || 'He preparado un borrador de juego para Robad Studio.';
+  return { text, code };
+}
+
+async function buildAssistantResponse({ prompt, mode, history }) {
+  const baseUrl = String(process.env.ROBAD_LOCAL_LLM_URL || '').trim().replace(/\/+$/, '');
+  const model = String(process.env.ROBAD_LOCAL_LLM_MODEL || '').trim();
+  if (!baseUrl || !model) return null;
+  let parsedUrl;
+  try {
+    parsedUrl = new URL(baseUrl);
+    if (!['http:', 'https:'].includes(parsedUrl.protocol) || parsedUrl.username || parsedUrl.password) return null;
+    if (!isPrivateAssistantHost(parsedUrl.hostname)) {
+      throw new Error('El modelo de Robad debe estar alojado en Ubuntu o en una dirección privada de tu red.');
+    }
+  } catch (error) {
+    if (error && error.message && error.message.includes('dirección privada')) throw error;
+    return null;
+  }
+  const endpointBase = /\/v1$/i.test(parsedUrl.pathname) ? baseUrl : baseUrl + '/v1';
+  const endpoint = endpointBase + '/chat/completions';
+  const selectedMode = ['chat', 'write', 'game'].includes(String(mode)) ? String(mode) : 'chat';
+  const timeoutMs = selectedMode === 'game' ? 120000 : 90000;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  const systems = {
+    chat: 'Eres Robad, un asistente útil integrado en la aplicación Robad. Responde en español salvo que el usuario pida otro idioma. Explica con claridad y no inventes datos ni capacidades.',
+    write: 'Eres Robad, un asistente de escritura. Ayuda a redactar, corregir y organizar textos, guiones y descripciones. Entrega un texto completo y listo para editar, en el tono solicitado. Responde en español salvo que se solicite otro idioma.',
+    game: [
+      'Eres Robad, asistente de creación de juegos para Robad Studio.',
+      'Responde en español. Propón un juego pequeño y funcional y genera código Lua compatible con el runtime documentado de Robad Studio.',
+      'No afirmes que el código se publicó ni lo ejecutes. El usuario debe revisarlo, probarlo y aceptarlo dentro de Studio.',
+      'Para crear un juego, devuelve una explicación breve seguida de un único bloque de código Lua completo.',
+      'El script debe usar function onPlayerJoin(playerName) y únicamente APIs documentadas en ROBAD_STUDIO_LUA_API.md.',
+      'No inventes métodos, no incluyas llamadas de red, acceso al sistema operativo ni operaciones externas. Mantén el código por debajo de 6000 caracteres.',
+      'Mantén las ideas apropiadas para un público adolescente y evita contenido peligroso.'
+    ].join(' ')
+  };
+  const safeHistory = Array.isArray(history) ? history.slice(-8).map((item) => ({
+    role: item && item.role === 'assistant' ? 'assistant' : 'user',
+    content: String(item && item.content || '').slice(0, 1800)
+  })).filter((item) => item.content.trim()) : [];
+  try {
+    const response = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Accept: 'application/json' },
+      signal: controller.signal,
+      // Deliberately no Authorization header: this talks to the user's private Ubuntu model.
+      body: JSON.stringify({
+        model,
+        messages: [
+          { role: 'system', content: systems[selectedMode] },
+          ...safeHistory,
+          { role: 'user', content: String(prompt || '').slice(0, 4000) }
+        ],
+        temperature: selectedMode === 'game' ? 0.35 : 0.65,
+        max_tokens: selectedMode === 'game' ? 3200 : 2200
+      })
+    });
+    if (!response.ok) throw new Error('El modelo local respondió HTTP ' + response.status + '.');
+    const payload = await response.json();
+    const rawContent = payload && payload.choices && payload.choices[0] &&
+      payload.choices[0].message && payload.choices[0].message.content;
+    const content = Array.isArray(rawContent)
+      ? rawContent.map((part) => part && part.text || '').join('')
+      : String(rawContent || '');
+    if (!content.trim()) throw new Error('El modelo local devolvió una respuesta vacía.');
+    const extracted = selectedMode === 'game'
+      ? extractAssistantCode(content)
+      : { text: content.trim().slice(0, 12000), code: '' };
+    return {
+      text: extracted.text.slice(0, 9000),
+      code: extracted.code,
+      provider: 'ubuntu-local-model',
+      model
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+
+module.exports = { buildLocalResponse, buildProviderResponse, buildAssistantResponse, safeBlockPatch };

@@ -36,7 +36,8 @@ public:
         float supportTop = 0.f;
         const float feetY = body.position.y - body.height * 0.5f;
         if (anim.isControlLocked() || body.velocity.y > 0.1f ||
-            !world.findSupportHeight(body.position.x, body.position.z, body.radius, supportTop) ||
+            !world.findSupportHeightNearFeet(body.position.x, body.position.z, body.radius,
+                                             feetY, 0.12f, 0.08f, supportTop) ||
             std::fabs(feetY - supportTop) > 0.10f) {
             return false;
         }
@@ -69,8 +70,9 @@ public:
 
         if (!flingingAtStart) {
             float supportBefore = 0.f;
-            const bool hasSupportBefore = world.findSupportHeight(
-                body.position.x, body.position.z, body.radius, supportBefore);
+            const bool hasSupportBefore = world.findSupportHeightNearFeet(
+                body.position.x, body.position.z, body.radius,
+                previousFeetY, 0.085f, 0.085f, supportBefore);
             const bool grounded = hasSupportBefore &&
                 std::fabs(previousFeetY - supportBefore) <= 0.085f &&
                 body.velocity.y <= 0.15f;
@@ -119,7 +121,8 @@ public:
             float supportAfter = 0.f;
             const float nextFeetY = body.position.y - body.height * 0.5f;
             if (body.velocity.y <= 0.f &&
-                world.findSupportHeight(body.position.x, body.position.z, body.radius, supportAfter) &&
+                world.findLandingSupportHeight(body.position.x, body.position.z, body.radius,
+                                               previousFeetY, nextFeetY, supportAfter) &&
                 previousFeetY >= supportAfter - 0.10f &&
                 nextFeetY <= supportAfter + 0.025f) {
                 body.position.y = supportAfter + body.height * 0.5f;

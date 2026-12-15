@@ -65,5 +65,17 @@
             android:exported="false"
             android:configChanges="orientation|keyboardHidden|screenSize" />
 
+        <activity
+            android:name=".RobadAIActivity"
+            android:label="Robad AI"
+            android:exported="false"
+            android:configChanges="orientation|keyboardHidden|screenSize" />
+
+        <activity
+            android:name=".RobadLtxRemoteActivity"
+            android:label="Generación local LTX"
+            android:exported="false"
+            android:configChanges="orientation|keyboardHidden|screenSize" />
+
     </application>
 </manifest>

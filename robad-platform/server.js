@@ -48,7 +48,7 @@ const { SPEED_BOOST_TOOL_ID, SPEED_BOOST_DURATION_MS, activateSpeedBoost, getEff
 const { normalizePaidObject, settleCreatorPurchase, MAX_CREATOR_OBJECT_PRICE, MIN_CREATOR_ITEM_PRICE } = require('./scripts/creator-commerce');
 const { normalizeAllowedOrigins, isOriginAllowed, sessionTokenDigest, validSessionRecord, createFixedWindowLimiter, clientIpKey } = require('./scripts/security-hardening');
 const { createSessionRecord, publicSession } = require('./scripts/device-sessions');
-const { buildLocalResponse, buildProviderResponse } = require('./scripts/robad-ai');
+const { buildLocalResponse, buildProviderResponse, buildAssistantResponse } = require('./scripts/robad-ai');
 const { DEFAULT_SYSTEM_SERVICES, normalizeSystemServices, updateSystemServices } = require('./scripts/system-services');
 const { NATIVE_WORLD_MAX_BLOCKS, serializeNativeCatalog, serializeNativeWorld } = require('./scripts/native-game-sync');
 
@@ -4541,6 +4541,54 @@ app.post('/api/studio/robad-ai', async (req, res) => {
   } catch (error) {
     console.error('[Robad AI] Error:', error.message);
     res.status(502).json({ error: `No se pudo completar la solicitud de IA: ${cleanText(error.message, 180) || 'error del proveedor'}. Revisa ROBAD_AI_BASE_URL y ROBAD_AI_MODEL.` });
+  }
+});
+
+
+const robadAssistantLimiter = createFixedWindowLimiter({ limit: 14, windowMs: 60000, maxKeys: 20000 });
+app.post('/api/robad-ai/assistant', async (req, res) => {
+  const account = accountFromRequest(req);
+  if (!account) return res.status(401).json({ error: 'Inicia sesión para usar Robad AI.' });
+  const prompt = String(req.body && req.body.prompt || '').trim().slice(0, 4000);
+  const mode = String(req.body && req.body.mode || 'chat');
+  if (!prompt) return res.status(400).json({ error: 'Escribe qué necesitas.' });
+  if (!['chat', 'write', 'game'].includes(mode)) {
+    return res.status(501).json({ error: 'Este modo todavía necesita conectar su motor local de generación en Ubuntu.' });
+  }
+  const accountKey = String(account.username || '').toLowerCase();
+  if (!robadAssistantLimiter.consume(accountKey).allowed) {
+    return res.status(429).json({ error: 'Robad necesita una pausa antes de recibir otra solicitud. Espera un momento.' });
+  }
+  const history = Array.isArray(req.body && req.body.history) ? req.body.history.slice(-8).map((entry) => ({
+    role: entry && entry.role === 'assistant' ? 'assistant' : 'user',
+    content: String(entry && entry.content || '').slice(0, 1800)
+  })).filter((entry) => entry.content.trim()) : [];
+  try {
+    const result = await buildAssistantResponse({ prompt, mode, history });
+    if (!result) {
+      return res.status(503).json({
+        error: 'El modelo local de Ubuntu todavía no está configurado. Define ROBAD_LOCAL_LLM_URL y ROBAD_LOCAL_LLM_MODEL en aemarcos.env.'
+      });
+    }
+    if (mode === 'game') {
+      if (!result.code) {
+        return res.json({ ...result, validation: { ok: false, error: 'El modelo no devolvió un bloque Lua. Pídele que genere el script completo.' } });
+      }
+      const validation = await testLuaScript(result.code, cleanText(account.username, 24) || 'RobadAI');
+      result.validation = {
+        ok: Boolean(validation.ok),
+        handlerFound: Boolean(validation.handlerFound),
+        error: validation.scriptError || '',
+        output: (validation.output || []).slice(0, 8)
+      };
+    }
+    return res.json(result);
+  } catch (error) {
+    console.error('[Robad AI Assistant] Error:', error.message);
+    return res.status(502).json({
+      error: 'No se pudo completar la solicitud en el modelo local: ' +
+        (cleanText(error.message, 180) || 'error del modelo') + '.'
+    });
   }
 });
 
