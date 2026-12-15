@@ -36,7 +36,6 @@ public final class RobadAIActivity extends Activity {
     private EditText pairingUrlField;
     private Button openLtxButton;
     private EditText promptField;
-    private EditText promptField;
     private Button sendButton;
     private TextView modeLabel;
     private String apiBase;
