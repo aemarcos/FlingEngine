@@ -11,6 +11,7 @@ Proyecto Android independiente de bloques 3D, escrito en Java y OpenGL ES 2.0.
 - GitHub Actions compila el APK Debug automáticamente.
 
 ## Compilar en GitHub
+El workflow localiza el SDK Manager del runner antes de aceptar licencias e instalar API 36.
 1. Sube esta rama o haz un Pull Request.
 2. Abre Actions > Build RobadMine APK.
 3. Descarga el artefacto RobadMine-debug-apk.
