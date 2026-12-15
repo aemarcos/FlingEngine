@@ -126,10 +126,10 @@ public:
 
             // Settle on an actual platform and sleep once both slide and spin
             // have nearly disappeared. There is still no invisible world floor.
+            const float feet = body.position.y - body.height * 0.5f;
             float supportTop = 0.f;
             if (world.findSupportHeightNearFeet(body.position.x, body.position.z,
                                                    body.radius, feet, 0.22f, 0.055f, supportTop)) {
-                const float feet = body.position.y - body.height * 0.5f;
                 if (feet <= supportTop + 0.055f &&
                     feet >= supportTop - 0.22f &&
                     body.velocity.y <= 0.65f && body.velocity.y >= -1.5f) {
