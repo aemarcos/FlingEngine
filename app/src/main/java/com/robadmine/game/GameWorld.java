@@ -46,10 +46,14 @@ public final class GameWorld {
     public synchronized void removeBlock(int x,int y,int z){
         if(blocks.remove(key(x,y,z))!=null)revision++;
     }
+    public synchronized void clear(){blocks.clear();revision++;}
 
     public float groundHeight(float x,float z){
         int gx=Math.round(x),gz=Math.round(z),top=Integer.MIN_VALUE;
-        for(int y=-8;y<=24;y++)if(hasBlock(gx,y,gz)&&getBlock(gx,y,gz)!=WATER)top=y;
+        for(int y=-8;y<=24;y++){
+            int type=getBlock(gx,y,gz);
+            if(type>=0&&type!=WATER&&type!=LOG&&type!=LEAVES)top=y;
+        }
         return top==Integer.MIN_VALUE?0f:top+1f;
     }
 
