@@ -1,5 +1,5 @@
-{$ROBAD_DOMAIN:localhost} {
-    handle /mcp/* {
+{$ROBAD_DOMAIN} {
+    handle /mcp* {
         reverse_proxy mcp:8001
     }
 
