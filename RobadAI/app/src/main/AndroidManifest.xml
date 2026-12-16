@@ -4,7 +4,7 @@
         android:allowBackup="false"
         android:label="Robad AI"
         android:theme="@style/RobadTheme"
-        android:usesCleartextTraffic="true"
+        android:usesCleartextTraffic="false"
         android:supportsRtl="true">
         <activity
             android:name=".MainActivity"
