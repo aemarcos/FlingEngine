@@ -1,26 +1,294 @@
 package com.robadmine.game;
-import android.app.*;import android.os.*;import android.graphics.Color;import android.view.*;import android.widget.*;import android.opengl.GLSurfaceView;import java.net.*;import java.util.*;import java.util.concurrent.*;import org.json.JSONObject;
+
+import android.app.*;
+import android.os.*;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.view.*;
+import android.widget.*;
+import android.opengl.GLSurfaceView;
+import org.json.*;
+import java.util.*;
+import java.util.concurrent.*;
+
 public final class GameActivity extends Activity {
- private GLSurfaceView gl;private GameWorld world;private final PlayerState player=new PlayerState();private WorldHost host;private WorldClient client;private ScheduledExecutorService scheduler;private Handler handler;private TextView status;private String directoryId,directoryToken,directoryUrl,name;private long lastSend;private boolean isHost,isClient;
- private final Runnable tick=new Runnable(){public void run(){if(isFinishing())return;float dx=(player.right?1:0)-(player.left?1:0),dz=(player.back?1:0)-(player.forward?1:0),n=(float)Math.sqrt(dx*dx+dz*dz);if(n>0){dx/=n;dz/=n;}player.x+=dx*.075f;player.z+=dz*.075f;player.vy-=.012f;player.y+=player.vy;float floor=world.groundHeight(player.x,player.z);if(player.y<=floor){player.y=floor;player.vy=0;player.grounded=true;}if(host!=null){host.updateHost(player.x,player.y,player.z);status.setText("HOST "+localIp()+":"+host.getPort()+"  "+host.getPlayerCount()+"/8");}if(client!=null&&System.currentTimeMillis()-lastSend>100){client.sendPosition(player.x,player.y,player.z);lastSend=System.currentTimeMillis();status.setText("ONLINE • "+client.getStatus()+" • "+client.getPlayers().size()+" jugadores");}handler.postDelayed(this,16);}};
- @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().getDecorView().setSystemUiVisibility(5894|1024|512);isHost=getIntent().getBooleanExtra("host",false);isClient=getIntent().getBooleanExtra("client",false);directoryUrl=DirectoryApi.getUrl(this);name=getSharedPreferences("robadmine",0).getString("player_name","RobadPlayer");world=new GameWorld(this);player.y=world.groundHeight(0,5);
-  FrameLayout root=new FrameLayout(this);gl=new GLSurfaceView(this);gl.setEGLContextClientVersion(2);gl.setRenderer(new WorldRenderer(this,world,player,this::remotePlayers));gl.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);root.addView(gl);
-  status=new TextView(this);status.setTextColor(Color.WHITE);status.setTextSize(12);status.setPadding(12,8,12,8);status.setBackgroundColor(0xaa102e48);FrameLayout.LayoutParams st=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.START);st.setMargins(10,10,0,0);root.addView(status,st);
-  Button exit=button("SALIR",0xffa83232);FrameLayout.LayoutParams ex=new FrameLayout.LayoutParams(dp(82),dp(46),Gravity.TOP|Gravity.END);ex.setMargins(0,10,10,0);root.addView(exit,ex);exit.setOnClickListener(v->finish());
-  LinearLayout bar=new LinearLayout(this);bar.setGravity(Gravity.CENTER);bar.setPadding(5,5,5,10);bar.setBackgroundColor(0x55304c60);FrameLayout.LayoutParams bp=new FrameLayout.LayoutParams(-1,dp(70),Gravity.BOTTOM);root.addView(bar,bp);
-  bar.addView(control("◀",()->player.left=true,()->player.left=false));bar.addView(control("▲",()->player.forward=true,()->player.forward=false));bar.addView(control("▼",()->player.back=true,()->player.back=false));bar.addView(control("▶",()->player.right=true,()->player.right=false));
-  Button jump=button("SALTAR",0xff16995d);bar.addView(jump);jump.setOnClickListener(v->{if(player.grounded){player.vy=.23f;player.grounded=false;}});
-  Button mine=button("QUITAR",0xff546e7e);bar.addView(mine);mine.setOnClickListener(v->changeBlock(false));Button put=button("PONER",0xffa97823);bar.addView(put);put.setOnClickListener(v->changeBlock(true));
-  setContentView(root);connect();handler=new Handler(Looper.getMainLooper());handler.post(tick);
- }
- private Map<String,RemotePlayer> remotePlayers(){if(host!=null)return host.getPlayers();if(client!=null)return client.getPlayers();return Collections.emptyMap();}
- private void connect(){if(isHost){try{host=new WorldHost(world);status.setText("SERVIDOR LAN "+localIp()+":"+host.getPort());if(!directoryUrl.isEmpty()){scheduler=Executors.newSingleThreadScheduledExecutor();scheduler.execute(()->{try{JSONObject r=DirectoryApi.register(directoryUrl,getIntent().getStringExtra("worldName"),host.getPort(),8);directoryId=r.getString("id");directoryToken=r.getString("token");scheduler.scheduleAtFixedRate(()->{try{DirectoryApi.heartbeat(directoryUrl,directoryId,directoryToken,host.getPlayerCount());}catch(Exception ignored){}},20,25,TimeUnit.SECONDS);}catch(Exception e){runOnUiThread(()->Toast.makeText(this,"No se pudo anunciar el servidor en el directorio.",Toast.LENGTH_LONG).show());}});}}catch(Exception e){status.setText("No se pudo abrir el puerto 25575");}}else if(isClient){String ip=getIntent().getStringExtra("ip");int port=getIntent().getIntExtra("port",WorldHost.PORT);status.setText("Conectando a "+ip);new Thread(()->{try{client=new WorldClient(ip,port,name,world);runOnUiThread(()->status.setText("CONECTADO"));}catch(Exception e){runOnUiThread(()->status.setText("ERROR DE CONEXIÓN: "+e.getMessage()));}}).start();}else status.setText("MODO OFFLINE • MUNDO LOCAL");}
- private void changeBlock(boolean place){int x=Math.round(player.x),z=Math.round(player.z-1),y=Math.round(player.y)-1;int type;if(place){if(!world.hasBlock(x,y,z))world.setBlock(x,y,z,0);else world.setBlock(x,y+1,z,0);type=0;}else{if(!world.hasBlock(x,y,z))y--;world.removeBlock(x,y,z);type=-1;}world.save();if(host!=null)host.blockChanged(x,y,z,type);if(client!=null)client.sendBlock(x,y,z,type);}
- private Button control(String text,Runnable down,Runnable up){Button b=button(text,0xff286d9a);b.setTextSize(17);b.setOnTouchListener((v,e)->{if(e.getAction()==MotionEvent.ACTION_DOWN){down.run();return true;}if(e.getAction()==MotionEvent.ACTION_UP||e.getAction()==MotionEvent.ACTION_CANCEL){up.run();return true;}return true;});return b;}
- private Button button(String text,int color){Button b=new Button(this);b.setText(text);b.setTextColor(-1);b.setTextSize(11);b.setAllCaps(false);b.setBackgroundTintList(android.content.res.ColorStateList.valueOf(color));return b;}
- private int dp(int v){return (int)(v*getResources().getDisplayMetrics().density+.5f);}
- private String localIp(){try{for(Enumeration<NetworkInterface>e=NetworkInterface.getNetworkInterfaces();e.hasMoreElements();){NetworkInterface ni=e.nextElement();for(Enumeration<InetAddress>a=ni.getInetAddresses();a.hasMoreElements();){InetAddress ip=a.nextElement();if(ip instanceof Inet4Address&&!ip.isLoopbackAddress())return ip.getHostAddress();}}}catch(Exception ignored){}return "IP-LAN";}
- @Override public void onPause(){super.onPause();if(gl!=null)gl.onPause();if(handler!=null)handler.removeCallbacks(tick);}
- @Override public void onResume(){super.onResume();if(gl!=null)gl.onResume();if(handler!=null)handler.post(tick);}
- @Override public void onDestroy(){if(handler!=null)handler.removeCallbacks(tick);world.save();if(directoryId!=null&&!directoryUrl.isEmpty()){String id=directoryId,token=directoryToken,u=directoryUrl;new Thread(()->DirectoryApi.remove(u,id,token)).start();}if(scheduler!=null)scheduler.shutdownNow();if(host!=null)host.close();if(client!=null)try{client.close();}catch(Exception ignored){}super.onDestroy();}
+    private GLSurfaceView gl;
+    private GameWorld world;
+    private final PlayerState player=new PlayerState();
+    private final Map<String,RemotePlayer> remotes=new ConcurrentHashMap<>();
+    private Inventory inventory;
+    private RelaySession relay;
+    private ExecutorService network=Executors.newSingleThreadExecutor();
+    private Handler handler;
+    private TextView status;
+    private LinearLayout hotbar;
+    private Button sprintButton;
+    private boolean isHost,isClient;
+    private String worldName,roomCode,directoryUrl;
+    private long worldSeed,lastTick,lastNetworkSend;
+    private float downX,downY;
+    private boolean draggingCamera;
+
+    private final Runnable tick=new Runnable(){
+        @Override public void run(){
+            if(isFinishing())return;
+            long now=System.currentTimeMillis();
+            float dt=lastTick==0?1f:Math.min(2.6f,(now-lastTick)/16.6667f);lastTick=now;
+            float forward=(player.forward?1:0)-(player.back?1:0);
+            float strafe=(player.right?1:0)-(player.left?1:0);
+            float mag=(float)Math.sqrt(forward*forward+strafe*strafe);
+            if(mag>0){forward/=mag;strafe/=mag;}
+            float sin=(float)Math.sin(player.cameraYaw),cos=(float)Math.cos(player.cameraYaw);
+            float moveX=sin*forward+cos*strafe;
+            float moveZ=cos*forward-sin*strafe;
+            float speed=player.sprint?.145f:.083f;
+            player.x+=moveX*speed*dt;player.z+=moveZ*speed*dt;
+            player.x=Math.max(-23.2f,Math.min(23.2f,player.x));
+            player.z=Math.max(-23.2f,Math.min(23.2f,player.z));
+            player.walkAmount=mag>0?.95f:0f;
+            if(mag>0)player.bodyYaw=(float)Math.atan2(moveX,moveZ);
+
+            player.velocityY-=.0125f*dt;
+            player.y+=player.velocityY*dt;
+            float floor=world.groundHeight(player.x,player.z);
+            if(player.y<=floor){player.y=floor;player.velocityY=0;player.grounded=true;}
+            else player.grounded=false;
+
+            if(relay!=null&&now-lastNetworkSend>160){
+                relay.sendPosition(player.x,player.y,player.z,player.bodyYaw);
+                lastNetworkSend=now;
+                if(now%500<20)status.setText(relay.getStatus());
+            }
+            handler.postDelayed(this,16);
+        }
+    };
+
+    @Override protected void onCreate(Bundle state){
+        super.onCreate(state);
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        getWindow().getDecorView().setSystemUiVisibility(
+                View.SYSTEM_UI_FLAG_FULLSCREEN|View.SYSTEM_UI_FLAG_HIDE_NAVIGATION|
+                View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY|View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        isHost=getIntent().getBooleanExtra("host",false);
+        isClient=getIntent().getBooleanExtra("client",false);
+        worldName=getIntent().getStringExtra("worldName");if(worldName==null)worldName="Mi mundo";
+        roomCode=getIntent().getStringExtra("roomCode");
+        worldSeed=getIntent().getLongExtra("worldSeed",System.nanoTime());
+        directoryUrl=DirectoryApi.getUrl(this);
+        boolean createNew=getIntent().getBooleanExtra("newWorld",false);
+        world=new GameWorld(this,worldName,worldSeed,createNew||isHost||isClient);
+        player.y=world.groundHeight(0,0);
+        inventory=new Inventory(this);
+        buildGameUi();
+        connectPublicServer();
+        handler=new Handler(Looper.getMainLooper());lastTick=System.currentTimeMillis();handler.post(tick);
+    }
+
+    private void buildGameUi(){
+        FrameLayout root=new FrameLayout(this);
+        gl=new GLSurfaceView(this);gl.setEGLContextClientVersion(2);
+        gl.setPreserveEGLContextOnPause(true);
+        gl.setRenderer(new WorldRenderer(this,world,player,()->remotes));
+        gl.setRenderMode(GLSurfaceView.RENDERMODE_CONTINUOUSLY);
+        gl.setOnTouchListener((v,event)->cameraTouch(event));
+        root.addView(gl,new FrameLayout.LayoutParams(-1,-1));
+
+        status=new TextView(this);status.setTextColor(Color.WHITE);status.setTextSize(11);
+        status.setTypeface(null,Typeface.BOLD);status.setPadding(dp(10),dp(8),dp(10),dp(8));
+        status.setBackground(round(0xdd102b43,13));
+        FrameLayout.LayoutParams st=new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.START);
+        st.setMargins(dp(8),dp(8),0,0);root.addView(status,st);
+        status.setText(isHost?"CREANDO SERVIDOR PÚBLICO...":isClient?"ENTRANDO AL SERVIDOR...":"MUNDO OFFLINE • "+worldName);
+
+        Button exit=button("SALIR",0xffa73535);
+        FrameLayout.LayoutParams ex=new FrameLayout.LayoutParams(dp(66),dp(42),Gravity.TOP|Gravity.END);
+        ex.setMargins(0,dp(8),dp(8),0);root.addView(exit,ex);exit.setOnClickListener(v->finish());
+
+        Button inv=button("MOCHILA",0xff1c5e88);
+        FrameLayout.LayoutParams ip=new FrameLayout.LayoutParams(dp(90),dp(42),Gravity.TOP|Gravity.END);
+        ip.setMargins(0,dp(55),dp(8),0);root.addView(inv,ip);inv.setOnClickListener(v->showInventory());
+
+        sprintButton=button("CORRER: NO",0xff596d80);
+        FrameLayout.LayoutParams runp=new FrameLayout.LayoutParams(dp(104),dp(42),Gravity.TOP|Gravity.END);
+        runp.setMargins(0,dp(102),dp(8),0);root.addView(sprintButton,runp);
+        sprintButton.setOnClickListener(v->{player.sprint=!player.sprint;sprintButton.setText(player.sprint?"CORRER: SÍ":"CORRER: NO");});
+
+        hotbar=new LinearLayout(this);hotbar.setOrientation(LinearLayout.HORIZONTAL);hotbar.setGravity(Gravity.CENTER);
+        hotbar.setPadding(dp(2),dp(3),dp(2),dp(3));hotbar.setBackground(round(0xaa173e55,12));
+        FrameLayout.LayoutParams hp=new FrameLayout.LayoutParams(-1,dp(43),Gravity.BOTTOM);
+        hp.setMargins(dp(6),0,dp(6),dp(64));root.addView(hotbar,hp);refreshHotbar();
+
+        LinearLayout controls=new LinearLayout(this);controls.setGravity(Gravity.CENTER);
+        controls.setOrientation(LinearLayout.HORIZONTAL);controls.setPadding(dp(3),dp(4),dp(3),dp(4));
+        controls.setBackgroundColor(0x66304456);
+        FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(-1,dp(58),Gravity.BOTTOM);root.addView(controls,cp);
+        addMoveControl(controls,"◀",()->player.left=true,()->player.left=false);
+        addMoveControl(controls,"▲",()->player.forward=true,()->player.forward=false);
+        addMoveControl(controls,"▼",()->player.back=true,()->player.back=false);
+        addMoveControl(controls,"▶",()->player.right=true,()->player.right=false);
+        addActionControl(controls,"SALTAR",0xff16995d,()->jump());
+        addActionControl(controls,"ROMPER",0xff526d7d,()->mineBlock());
+        addActionControl(controls,"PONER",0xffa57525,()->placeBlock());
+        setContentView(root);
+    }
+
+    private boolean cameraTouch(MotionEvent event){
+        switch(event.getActionMasked()){
+            case MotionEvent.ACTION_DOWN:
+                downX=event.getX();downY=event.getY();draggingCamera=true;return true;
+            case MotionEvent.ACTION_MOVE:
+                if(draggingCamera){
+                    float dx=event.getX()-downX,dy=event.getY()-downY;
+                    player.cameraYaw+=dx*.008f;
+                    player.cameraPitch=Math.max(-.58f,Math.min(1.0f,player.cameraPitch-dy*.006f));
+                    downX=event.getX();downY=event.getY();
+                }return true;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                draggingCamera=false;return true;
+        }return true;
+    }
+
+    private void connectPublicServer(){
+        if(!isHost&&!isClient)return;
+        if(directoryUrl.isEmpty()){
+            status.setText("FALTA URL DEL RELAY PÚBLICO");
+            Toast.makeText(this,"Configura la URL pública del relay en Ajustes.",Toast.LENGTH_LONG).show();
+            return;
+        }
+        network.execute(()->{
+            try{
+                JSONObject auth;
+                if(isHost)auth=DirectoryApi.createRoom(directoryUrl,worldName,worldSeed,8);
+                else auth=DirectoryApi.joinRoom(directoryUrl,roomCode,playerName());
+                String code=auth.getString("code"),id=auth.getString("id"),token=auth.getString("token");
+                if(isClient){
+                    JSONArray players=auth.optJSONArray("players");
+                    if(players!=null)for(int i=0;i<players.length();i++){
+                        JSONObject p=players.optJSONObject(i);String name=p.optString("name","Jugador");
+                        remotes.put(p.optString("id"),new RemotePlayer(name,
+                            (float)p.optDouble("x"),(float)p.optDouble("y",1),(float)p.optDouble("z")));
+                    }
+                }
+                RelaySession session=new RelaySession(directoryUrl,code,id,token,playerName(),world,remotes);
+                relay=session;session.start();
+                runOnUiThread(()->status.setText((isHost?"SERVIDOR PÚBLICO: ":"CONECTADO: ")+code));
+            }catch(Exception e){
+                runOnUiThread(()->{
+                    status.setText("NO SE PUDO CONECTAR AL RELAY");
+                    Toast.makeText(this,"Servidor público no disponible: "+e.getMessage(),Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
+    private void jump(){if(player.grounded){player.velocityY=.235f;player.grounded=false;}}
+    private int[] raycast(){
+        float yaw=player.cameraYaw,pitch=player.cameraPitch;
+        float cp=(float)Math.cos(pitch),dx=(float)Math.sin(yaw)*cp,dy=(float)Math.sin(pitch),dz=(float)Math.cos(yaw)*cp;
+        float sx=player.x,sy=player.y+1.45f,sz=player.z;
+        int lastX=(int)Math.floor(sx),lastY=(int)Math.floor(sy),lastZ=(int)Math.floor(sz);
+        for(float d=.15f;d<=5.5f;d+=.12f){
+            float px=sx+dx*d,py=sy+dy*d,pz=sz+dz*d;
+            int x=(int)Math.floor(px),y=(int)Math.floor(py),z=(int)Math.floor(pz);
+            if(world.hasBlock(x,y,z))return new int[]{x,y,z,lastX,lastY,lastZ};
+            lastX=x;lastY=y;lastZ=z;
+        }
+        return null;
+    }
+    private void mineBlock(){
+        int[] hit=raycast();if(hit==null){toast("No hay un bloque cerca.");return;}
+        int block=world.getBlock(hit[0],hit[1],hit[2]);if(block<0)return;
+        world.removeBlock(hit[0],hit[1],hit[2]);inventory.add(block,1);world.save();
+        if(relay!=null)relay.sendBlock(hit[0],hit[1],hit[2],-1);
+        refreshHotbar();
+    }
+    private void placeBlock(){
+        int block=inventory.getItem(inventory.getSelected());
+        if(block<0||inventory.getCount(inventory.getSelected())<=0){toast("Selecciona un bloque en la mochila.");return;}
+        int[] hit=raycast();if(hit==null){toast("Mira hacia una superficie para colocar un bloque.");return;}
+        int x=hit[3],y=hit[4],z=hit[5];
+        if((int)Math.floor(player.x)==x&&(int)Math.floor(player.z)==z&&y>player.y-1&&y<player.y+2){toast("No puedes colocar un bloque dentro de ti.");return;}
+        if(world.hasBlock(x,y,z)){toast("Ese espacio está ocupado.");return;}
+        if(!inventory.consumeSelected())return;
+        world.setBlock(x,y,z,block);world.save();
+        if(relay!=null)relay.sendBlock(x,y,z,block);
+        refreshHotbar();
+    }
+
+    private void refreshHotbar(){
+        if(hotbar==null||inventory==null)return;
+        hotbar.removeAllViews();
+        for(int i=0;i<Inventory.HOTBAR;i++){
+            final int slot=i;int item=inventory.getItem(i),count=inventory.getCount(i);
+            Button b=button(shortName(item)+" "+(count>0?count:""),i==inventory.getSelected()?0xffe39a32:0xff315b72);
+            b.setTextSize(9);b.setPadding(0,0,0,0);
+            LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-1,1f);p.setMargins(dp(2),0,dp(2),0);
+            hotbar.addView(b,p);b.setOnClickListener(v->{inventory.select(slot);refreshHotbar();});
+        }
+    }
+    private String shortName(int id){
+        switch(id){case 0:return "CES";case 1:return "TIE";case 2:return "PIE";case 3:return "ARE";
+            case 4:return "TRON";case 5:return "MAD";case 6:return "HOJ";case 7:return "AGU";
+            case 8:return "CAR";case 9:return "LAD";case 10:return "NIE";case 11:return "GRA";
+            case 12:return "ADO";case 13:return "BASE";case 14:return "HIE";case 15:return "VID";default:return "VAC";}
+    }
+
+    private void showInventory(){
+        GridLayout grid=new GridLayout(this);grid.setColumnCount(6);grid.setPadding(dp(8),dp(8),dp(8),dp(8));
+        grid.setBackgroundColor(0xffd6eaf2);
+        for(int i=0;i<Inventory.SIZE;i++){
+            final int slot=i;int block=inventory.getItem(i),count=inventory.getCount(i);
+            Button b=button(shortName(block)+"\n"+(count>0?count:"-"),i==inventory.getSelected()?0xffd69132:0xff386981);
+            b.setTextSize(10);GridLayout.LayoutParams p=new GridLayout.LayoutParams();
+            p.width=dp(54);p.height=dp(54);p.setMargins(dp(2),dp(2),dp(2),dp(2));grid.addView(b,p);
+            b.setOnClickListener(v->{if(slot<Inventory.HOTBAR){inventory.select(slot);refreshHotbar();}else{
+                inventory.swapSlots(slot,inventory.getSelected());refreshHotbar();
+            }});
+        }
+        new AlertDialog.Builder(this).setTitle("INVENTARIO • 36 ESPACIOS").setView(grid)
+            .setPositiveButton("CERRAR",null).show();
+    }
+
+    private void addMoveControl(LinearLayout bar,String label,Runnable down,Runnable up){
+        Button b=button(label,0xff286d91);b.setTextSize(15);
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-1,1f);p.setMargins(dp(2),0,dp(2),0);bar.addView(b,p);
+        b.setOnTouchListener((v,e)->{
+            if(e.getAction()==MotionEvent.ACTION_DOWN){down.run();return true;}
+            if(e.getAction()==MotionEvent.ACTION_UP||e.getAction()==MotionEvent.ACTION_CANCEL){up.run();return true;}
+            return true;
+        });
+    }
+    private void addActionControl(LinearLayout bar,String text,int color,Runnable action){
+        Button b=button(text,color);b.setTextSize(9);
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-1,1.25f);p.setMargins(dp(2),0,dp(2),0);bar.addView(b,p);
+        b.setOnClickListener(v->action.run());
+    }
+    private Button button(String text,int color){
+        Button b=new Button(this);b.setText(text);b.setTextColor(Color.WHITE);b.setTextSize(11);
+        b.setTypeface(null,Typeface.BOLD);b.setAllCaps(false);b.setBackground(round(color,10));return b;
+    }
+    private GradientDrawable round(int color,int radius){
+        GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));
+        d.setStroke(dp(1),0x88ffffff);return d;
+    }
+    private int dp(int v){return (int)(v*getResources().getDisplayMetrics().density+.5f);}
+    private String playerName(){return getSharedPreferences("robadmine",0).getString("player_name","RobadPlayer");}
+    private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
+
+    @Override protected void onPause(){
+        super.onPause();if(gl!=null)gl.onPause();if(handler!=null)handler.removeCallbacks(tick);
+    }
+    @Override protected void onResume(){
+        super.onResume();if(gl!=null)gl.onResume();if(handler!=null){lastTick=System.currentTimeMillis();handler.post(tick);}
+    }
+    @Override protected void onDestroy(){
+        if(handler!=null)handler.removeCallbacks(tick);
+        if(world!=null)world.save();
+        if(relay!=null)relay.close();
+        if(network!=null)network.shutdownNow();
+        if(inventory!=null)inventory.save();
+        super.onDestroy();
+    }
 }

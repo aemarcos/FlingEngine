@@ -15,7 +15,9 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
+      - name: Validate public relay server
+        run: mvn -B -f server-directory/pom.xml -DskipTests package
       - name: Setup Android SDK
         uses: android-actions/setup-android@v4
         with:

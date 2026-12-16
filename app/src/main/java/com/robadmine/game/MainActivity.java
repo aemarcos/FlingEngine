@@ -1,27 +1,190 @@
 package com.robadmine.game;
-import android.app.*;import android.os.*;import android.graphics.Color;import android.graphics.Typeface;import android.graphics.drawable.GradientDrawable;import android.content.Intent;import android.view.Gravity;import android.widget.*;import org.json.*;import java.util.concurrent.*;
+
+import android.app.*;
+import android.os.*;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.content.Intent;
+import android.view.Gravity;
+import android.widget.*;
+import org.json.*;
+import java.util.concurrent.*;
+import java.util.*;
+
 public final class MainActivity extends Activity {
- private final ExecutorService io=Executors.newSingleThreadExecutor();private LinearLayout menu;private TextView status;
- private int dp(float x){return (int)(x*getResources().getDisplayMetrics().density+.5f);}
- private GradientDrawable bg(int a,int b,int r){GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,new int[]{a,b});d.setCornerRadius(dp(r));d.setStroke(dp(2),0x99ffffff);return d;}
- @Override public void onCreate(Bundle b){super.onCreate(b);build();}
- private void build(){
-  ScrollView scroll=new ScrollView(this);menu=new LinearLayout(this);menu.setOrientation(1);menu.setGravity(Gravity.CENTER_HORIZONTAL);menu.setPadding(dp(18),dp(20),dp(18),dp(20));menu.setBackground(bg(0xff70c9f5,0xffd7f3df,0));scroll.addView(menu);setContentView(scroll);
-  LinearLayout logo=new LinearLayout(this);logo.setGravity(Gravity.CENTER);logo.setPadding(dp(10),dp(12),dp(10),dp(12));logo.setBackground(bg(0xff0b2037,0xff102e4c,20));
-  ImageView mark=new ImageView(this);mark.setImageResource(R.drawable.robadmine_logo);logo.addView(mark,new LinearLayout.LayoutParams(dp(68),dp(68)));
-  TextView title=new TextView(this);title.setText("ROBADMINE");title.setTextSize(28);title.setTypeface(Typeface.DEFAULT_BOLD);title.setTextColor(Color.WHITE);logo.addView(title);menu.addView(logo,new LinearLayout.LayoutParams(-1,dp(96)));
-  TextView sub=new TextView(this);sub.setText("JAVA EDITION  •  CONSTRUYE • EXPLORA • COMPARTE");sub.setTextColor(0xff195573);sub.setGravity(Gravity.CENTER);sub.setTextSize(11);sub.setPadding(0,dp(12),0,dp(12));menu.addView(sub);
-  add("JUGAR OFFLINE",0xff20a65a,()->launch(false,false,null,0));add("CREAR MI SERVIDOR",0xff147bc4,()->createServer());add("UNIRSE POR IP",0xff7653c8,()->joinIp());add("SERVIDORES ACTIVOS",0xff1d486b,()->servers());
-  status=new TextView(this);status.setText("Offline disponible • lista online opcional en Ajustes");status.setTextColor(0xff215f7b);status.setGravity(Gravity.CENTER);status.setPadding(0,dp(12),0,dp(10));status.setTextSize(12);menu.addView(status);
-  add("AJUSTES",0xff687b8b,()->settings());TextView foot=new TextView(this);foot.setText("RobadMine 0.1.0 • Java Edition");foot.setTextColor(0xff43758d);foot.setTextSize(10);menu.addView(foot);
- }
- private void add(String label,int color,Runnable action){Button b=new Button(this);b.setText(label);b.setTextColor(Color.WHITE);b.setTextSize(14);b.setTypeface(null,Typeface.BOLD);b.setAllCaps(false);b.setBackground(bg(color,color,15));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(54));p.setMargins(0,dp(5),0,dp(5));menu.addView(b,p);b.setOnClickListener(v->action.run());}
- private void createServer(){EditText e=new EditText(this);e.setSingleLine(true);e.setText("Mundo de "+player());new AlertDialog.Builder(this).setTitle("Crear servidor").setMessage("Tu teléfono alojará el mundo mientras RobadMine siga abierto. Puerto TCP 25575.").setView(e).setNegativeButton("Cancelar",null).setPositiveButton("Crear",(d,w)->launch(true,false,e.getText().toString(),0)).show();}
- private void joinIp(){EditText e=new EditText(this);e.setSingleLine(true);e.setHint("192.168.1.20:25575");new AlertDialog.Builder(this).setTitle("Unirse por IP").setMessage("Introduce la IP del anfitrión.").setView(e).setNegativeButton("Cancelar",null).setPositiveButton("Conectar",(d,w)->{String[] p=e.getText().toString().trim().split(":");if(p[0].isEmpty()){toast("IP no válida");return;}int port=WorldHost.PORT;try{if(p.length>1)port=Integer.parseInt(p[1]);}catch(Exception ignored){}launch(false,true,p[0],port);}).show();}
- private void settings(){EditText n=new EditText(this);n.setSingleLine(true);n.setHint("Nombre de jugador");n.setText(player());EditText u=new EditText(this);u.setSingleLine(true);u.setHint("https://tu-directorio.onrender.com");u.setText(DirectoryApi.getUrl(this));LinearLayout box=new LinearLayout(this);box.setOrientation(1);box.setPadding(dp(16),0,dp(16),0);box.addView(n);box.addView(u);new AlertDialog.Builder(this).setTitle("Ajustes").setMessage("Nombre y URL HTTPS del directorio público.").setView(box).setNegativeButton("Cancelar",null).setPositiveButton("Guardar",(d,w)->{getSharedPreferences("robadmine",0).edit().putString("player_name",n.getText().toString().trim()).apply();DirectoryApi.setUrl(this,u.getText().toString());toast("Ajustes guardados");}).show();}
- private void servers(){String base=DirectoryApi.getUrl(this);if(base.isEmpty()){new AlertDialog.Builder(this).setTitle("Servidores activos").setMessage("Despliega server-directory en Render y pega su URL HTTPS en Ajustes. Para jugar ahora, utiliza Unirse por IP en la misma Wi-Fi.").setPositiveButton("Entendido",null).show();return;}status.setText("Buscando servidores...");io.execute(()->{try{JSONArray a=DirectoryApi.list(base);String[] labels=new String[a.length()];for(int i=0;i<a.length();i++){JSONObject o=a.getJSONObject(i);labels[i]=o.optString("name")+" • "+o.optInt("players")+"/"+o.optInt("maxPlayers")+" • "+o.optString("ip")+":"+o.optInt("port");}runOnUiThread(()->{status.setText(a.length()+" servidores activos");if(a.length()==0){toast("No hay servidores activos");return;}new AlertDialog.Builder(this).setTitle("Servidores activos").setItems(labels,(d,k)->{JSONObject o=a.optJSONObject(k);launch(false,true,o.optString("ip"),o.optInt("port",WorldHost.PORT));}).setNegativeButton("Cerrar",null).show();});}catch(Exception e){runOnUiThread(()->status.setText("Error del directorio: "+e.getMessage()));}});}
- private void launch(boolean host,boolean client,String world,int port){Intent i=new Intent(this,GameActivity.class);i.putExtra("host",host);i.putExtra("client",client);i.putExtra("worldName",world==null?"Mi mundo":world);i.putExtra("ip",world);i.putExtra("port",port);startActivity(i);}
- private String player(){return getSharedPreferences("robadmine",0).getString("player_name","RobadPlayer");}
- private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
- @Override protected void onDestroy(){io.shutdownNow();super.onDestroy();}
+    private final ExecutorService io=Executors.newSingleThreadExecutor();
+    private LinearLayout menu;
+    private TextView status;
+
+    private int dp(float v){return (int)(v*getResources().getDisplayMetrics().density+.5f);}
+    private GradientDrawable panel(int color,int radius){
+        GradientDrawable d=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{color,0xff123b5c});
+        d.setCornerRadius(dp(radius));d.setStroke(dp(2),0x88ffffff);return d;
+    }
+
+    @Override public void onCreate(Bundle state){super.onCreate(state);buildMenu();}
+
+    private void buildMenu(){
+        ScrollView scroll=new ScrollView(this);
+        menu=new LinearLayout(this);menu.setOrientation(LinearLayout.VERTICAL);
+        menu.setGravity(Gravity.CENTER_HORIZONTAL);menu.setPadding(dp(20),dp(20),dp(20),dp(24));
+        GradientDrawable bg=new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{0xff77cffa,0xffc9f1ec,0xffdff4d5});
+        menu.setBackground(bg);scroll.addView(menu);setContentView(scroll);
+
+        LinearLayout logo=new LinearLayout(this);logo.setGravity(Gravity.CENTER);
+        logo.setPadding(dp(12),dp(12),dp(12),dp(12));logo.setBackground(panel(0xff102942,20));
+        ImageView mark=new ImageView(this);mark.setImageResource(R.drawable.robadmine_logo);
+        logo.addView(mark,new LinearLayout.LayoutParams(dp(66),dp(66)));
+        TextView title=new TextView(this);title.setText("ROBADMINE");title.setTextColor(Color.WHITE);
+        title.setTextSize(29);title.setTypeface(Typeface.DEFAULT_BOLD);title.setPadding(dp(8),0,0,0);
+        logo.addView(title);menu.addView(logo,new LinearLayout.LayoutParams(-1,dp(96)));
+
+        TextView subtitle=new TextView(this);
+        subtitle.setText("JAVA 3D EDITION  •  EXPLORA UN MUNDO ALEATORIO");
+        subtitle.setTextColor(0xff185a78);subtitle.setGravity(Gravity.CENTER);
+        subtitle.setTextSize(11);subtitle.setTypeface(null,Typeface.BOLD);
+        subtitle.setPadding(0,dp(14),0,dp(12));menu.addView(subtitle);
+
+        addButton("JUGAR",0xff269b59,()->playDefault());
+        addButton("CREAR MUNDO ALEATORIO",0xff2389c8,()->newWorldDialog());
+        addButton("CREAR SERVIDOR PÚBLICO",0xff8052c8,()->createPublicServerDialog());
+        addButton("LISTA DE SERVIDORES PÚBLICOS",0xff164c72,()->showPublicServers());
+        addButton("UNIRSE CON CÓDIGO",0xff287c93,()->joinCodeDialog());
+
+        status=new TextView(this);
+        status.setText("Modo offline disponible. Configura el directorio para jugar online.");
+        status.setTextColor(0xff235c77);status.setGravity(Gravity.CENTER);
+        status.setTextSize(12);status.setPadding(0,dp(12),0,dp(10));menu.addView(status);
+        addButton("AJUSTES DE RED",0xff64798a,()->settingsDialog());
+
+        TextView footer=new TextView(this);
+        footer.setText("RobadMine 0.2.0 • Mundo procedural • Java + OpenGL ES");
+        footer.setTextColor(0xff477891);footer.setTextSize(10);footer.setPadding(0,dp(10),0,0);
+        menu.addView(footer);
+    }
+
+    private void addButton(String label,int color,Runnable action){
+        Button b=new Button(this);b.setText(label);b.setTextColor(Color.WHITE);b.setTextSize(14);
+        b.setTypeface(null,Typeface.BOLD);b.setAllCaps(false);b.setBackground(panel(color,15));
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,dp(54));
+        p.setMargins(0,dp(5),0,dp(5));menu.addView(b,p);b.setOnClickListener(v->action.run());
+    }
+
+    private long defaultSeed(){
+        android.content.SharedPreferences p=getSharedPreferences("robadmine_worlds",0);
+        if(!p.contains("default_seed")){
+            long s=new Random().nextLong();p.edit().putLong("default_seed",s).apply();return s;
+        }
+        return p.getLong("default_seed",1L);
+    }
+
+    private void playDefault(){launch(false,false,"Mi mundo",defaultSeed(),false,null);}
+    private void newWorldDialog(){
+        EditText name=new EditText(this);name.setSingleLine(true);name.setText("Nuevo mundo");
+        new AlertDialog.Builder(this).setTitle("Crear mundo aleatorio")
+            .setMessage("Se genera un terreno nuevo con montañas, cuevas, minerales, árboles y animales.")
+            .setView(name).setNegativeButton("Cancelar",null)
+            .setPositiveButton("Crear",(d,w)->{
+                long seed=new Random().nextLong();
+                String n=name.getText().toString().trim();if(n.isEmpty())n="Mundo nuevo";
+                launch(false,false,n,seed,true,null);
+            }).show();
+    }
+
+    private void createPublicServerDialog(){
+        String url=DirectoryApi.getUrl(this);
+        if(url.isEmpty()){
+            new AlertDialog.Builder(this).setTitle("Falta configurar el servidor público")
+                .setMessage("Primero despliega el servicio server-directory en Render y pega su dirección HTTPS en Ajustes de red. Este relay permite que otros jugadores entren aunque tu teléfono no tenga IP pública.")
+                .setPositiveButton("Entendido",null).show();return;
+        }
+        EditText name=new EditText(this);name.setSingleLine(true);name.setText("Mundo público de "+playerName());
+        new AlertDialog.Builder(this).setTitle("Crear servidor público")
+            .setMessage("Tu teléfono será el anfitrión del mundo. RobadMine usará el relay público para que otros jugadores puedan entrar desde Internet. Mantén el juego abierto.")
+            .setView(name).setNegativeButton("Cancelar",null)
+            .setPositiveButton("Crear",(d,w)->{
+                String n=name.getText().toString().trim();if(n.isEmpty())n="Mundo público";
+                long seed=new Random().nextLong();
+                launch(true,false,n,seed,true,null);
+            }).show();
+    }
+
+    private void showPublicServers(){
+        String base=DirectoryApi.getUrl(this);
+        if(base.isEmpty()){toast("Configura primero la URL del directorio público en Ajustes.");return;}
+        status.setText("Buscando servidores públicos...");
+        io.execute(()->{
+            try{
+                JSONArray servers=DirectoryApi.list(base);
+                runOnUiThread(()->{
+                    if(servers.length()==0){status.setText("No hay servidores públicos activos.");return;}
+                    String[] labels=new String[servers.length()];
+                    for(int i=0;i<servers.length();i++){
+                        JSONObject s=servers.optJSONObject(i);
+                        labels[i]=s.optString("name","Mundo")+"  •  "+
+                                s.optInt("players",1)+"/"+s.optInt("maxPlayers",8)+
+                                " jugadores  •  Código "+s.optString("code");
+                    }
+                    new AlertDialog.Builder(this).setTitle("Servidores públicos")
+                        .setItems(labels,(dialog,which)->{
+                            JSONObject s=servers.optJSONObject(which);
+                            launch(false,true,s.optString("name","Servidor"),
+                                    s.optLong("seed",1L),true,s.optString("code",""));
+                        }).setNegativeButton("Cerrar",null).show();
+                    status.setText(servers.length()+" servidor(es) público(s) encontrado(s).");
+                });
+            }catch(Exception e){runOnUiThread(()->status.setText("No se pudo cargar la lista: "+e.getMessage()));}
+        });
+    }
+
+    private void joinCodeDialog(){
+        EditText code=new EditText(this);code.setSingleLine(true);code.setHint("ABC234");
+        new AlertDialog.Builder(this).setTitle("Unirse a servidor público")
+            .setMessage("Introduce el código de 6 caracteres que te compartió el anfitrión.")
+            .setView(code).setNegativeButton("Cancelar",null)
+            .setPositiveButton("Conectar",(d,w)->{
+                String c=code.getText().toString().trim().toUpperCase(Locale.ROOT);
+                if(c.length()!=6){toast("El código debe tener 6 caracteres.");return;}
+                String base=DirectoryApi.getUrl(this);
+                io.execute(()->{
+                    try{
+                        // Look up the public world seed from the same public directory.
+                        JSONArray list=DirectoryApi.list(base);long seed=1;String world="Servidor "+c;
+                        for(int i=0;i<list.length();i++){JSONObject s=list.optJSONObject(i);if(c.equalsIgnoreCase(s.optString("code"))){seed=s.optLong("seed",1);world=s.optString("name",world);break;}}
+                        long finalSeed=seed;String finalWorld=world;
+                        runOnUiThread(()->launch(false,true,finalWorld,finalSeed,true,c));
+                    }catch(Exception e){runOnUiThread(()->toast("No se pudo consultar el servidor: "+e.getMessage()));}
+                });
+            }).show();
+    }
+
+    private void settingsDialog(){
+        EditText name=new EditText(this);name.setSingleLine(true);name.setText(playerName());
+        EditText url=new EditText(this);url.setSingleLine(true);url.setHint("https://robadmine-directory.onrender.com");
+        url.setText(DirectoryApi.getUrl(this));
+        LinearLayout box=new LinearLayout(this);box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(16),0,dp(16),0);box.addView(name);box.addView(url);
+        new AlertDialog.Builder(this).setTitle("Ajustes de red")
+            .setMessage("Nombre del jugador y URL HTTPS del relay público.")
+            .setView(box).setNegativeButton("Cancelar",null)
+            .setPositiveButton("Guardar",(d,w)->{
+                String n=name.getText().toString().trim();if(!n.isEmpty())
+                    getSharedPreferences("robadmine",0).edit().putString("player_name",n).apply();
+                DirectoryApi.setUrl(this,url.getText().toString());toast("Ajustes guardados.");
+            }).show();
+    }
+
+    private void launch(boolean host,boolean client,String name,long seed,boolean newWorld,String code){
+        Intent i=new Intent(this,GameActivity.class);
+        i.putExtra("host",host);i.putExtra("client",client);i.putExtra("worldName",name);
+        i.putExtra("worldSeed",seed);i.putExtra("newWorld",newWorld);i.putExtra("roomCode",code);
+        startActivity(i);
+    }
+    private String playerName(){return getSharedPreferences("robadmine",0).getString("player_name","RobadPlayer");}
+    private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
+    private int dp(int v){return (int)(v*getResources().getDisplayMetrics().density+.5f);}
+    @Override protected void onDestroy(){io.shutdownNow();super.onDestroy();}
 }
