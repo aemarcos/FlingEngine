@@ -1,0 +1,10 @@
+<resources>
+    <style name="RobadTheme" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">#61D9FF</item>
+        <item name="android:statusBarColor">#07111E</item>
+        <item name="android:navigationBarColor">#07111E</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowBackground">#07111E</item>
+    </style>
+</resources>
