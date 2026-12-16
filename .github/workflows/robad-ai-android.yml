@@ -1,0 +1,54 @@
+name: Build Robad AI Android APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [robad-ai]
+    paths:
+      - 'RobadAI/**'
+      - '.github/workflows/robad-ai-android.yml'
+      - 'gradlew'
+      - 'gradle/**'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Compile Robad AI APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "platforms;android-35" "build-tools;35.0.0"
+
+      - name: Validate server Python syntax
+        run: |
+          python3 -m py_compile RobadAI/server/main.py RobadAI/server/mcp_server.py
+
+      - name: Build debug APK
+        run: ./gradlew --no-daemon --stacktrace -p RobadAI clean assembleDebug
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: RobadAI-debug-apk
+          path: RobadAI/app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
