@@ -68,7 +68,7 @@ public final class RelaySession implements AutoCloseable {
         }
     }
 
-    private void sendMobSnapshot()throws JSONException{
+    private void sendMobSnapshot()throws Exception{
         JSONArray list=new JSONArray();
         for(MobEntity mob:world.getEntities()){
             JSONObject m=new JSONObject();
