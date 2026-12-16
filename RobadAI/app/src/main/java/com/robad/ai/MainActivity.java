@@ -436,7 +436,7 @@ public class MainActivity extends Activity {
     private Button button(String label) {
         Button b = new Button(this);
         b.setText(label);
-        b.setTextAllCaps(false);
+        b.setAllCaps(false);
         b.setTextColor(Color.rgb(5, 24, 37));
         b.setTextSize(13);
         b.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -448,7 +448,7 @@ public class MainActivity extends Activity {
     private Button outlineButton(String label) {
         Button b = new Button(this);
         b.setText(label);
-        b.setTextAllCaps(false);
+        b.setAllCaps(false);
         b.setTextColor(CYAN);
         b.setTextSize(13);
         b.setBackground(shape(PANEL_2, 14));
