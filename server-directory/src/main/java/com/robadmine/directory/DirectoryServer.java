@@ -134,7 +134,7 @@ public final class DirectoryServer {
             Player p=authorized(room,str(b,"id",""),str(b,"token",""));
             if(p==null){reply(x,403,"{\"error\":\"Sesión no válida\"}");return;}
             String type=str(b,"type","");
-            if(!Arrays.asList("POS","BLOCK","CHAT").contains(type)){reply(x,400,"{\"error\":\"Evento no permitido\"}");return;}
+            if(!Arrays.asList("POS","BLOCK","CHAT","MOBS").contains(type)){reply(x,400,"{\"error\":\"Evento no permitido\"}");return;}
             JsonObject data=b.has("data")&&b.get("data").isJsonObject()?b.getAsJsonObject("data"):new JsonObject();
             if(type.equals("POS")){
                 p.x=(float)number(data,"x",p.x);p.y=(float)number(data,"y",p.y);p.z=(float)number(data,"z",p.z);

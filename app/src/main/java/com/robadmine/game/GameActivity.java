@@ -43,14 +43,19 @@ public final class GameActivity extends Activity {
             float moveX=sin*forward+cos*strafe;
             float moveZ=cos*forward-sin*strafe;
             float speed=player.sprint?.145f:.083f;
-            player.x+=moveX*speed*dt;player.z+=moveZ*speed*dt;
-            player.x=Math.max(-23.2f,Math.min(23.2f,player.x));
-            player.z=Math.max(-23.2f,Math.min(23.2f,player.z));
+            float nextX=Math.max(-30.2f,Math.min(30.2f,player.x+moveX*speed*dt));
+            float nextZ=Math.max(-30.2f,Math.min(30.2f,player.z+moveZ*speed*dt));
+            if(!world.collidesAt(nextX,player.y,player.z))player.x=nextX;
+            if(!world.collidesAt(player.x,player.y,nextZ))player.z=nextZ;
             player.walkAmount=mag>0?.95f:0f;
+            world.tickEntities(.016f*dt);
             if(mag>0)player.bodyYaw=(float)Math.atan2(moveX,moveZ);
 
             player.velocityY-=.0125f*dt;
             player.y+=player.velocityY*dt;
+            if(player.velocityY>0&&world.collidesAt(player.x,player.y,player.z)){
+                player.y-=player.velocityY*dt;player.velocityY=0f;
+            }
             float floor=world.groundHeight(player.x,player.z);
             if(player.y<=floor){player.y=floor;player.velocityY=0;player.grounded=true;}
             else player.grounded=false;
@@ -171,7 +176,7 @@ public final class GameActivity extends Activity {
                             (float)p.optDouble("x"),(float)p.optDouble("y",1),(float)p.optDouble("z")));
                     }
                 }
-                RelaySession session=new RelaySession(directoryUrl,code,id,token,playerName(),world,remotes);
+                RelaySession session=new RelaySession(directoryUrl,code,id,token,playerName(),world,remotes,isHost);
                 relay=session;session.start();
                 runOnUiThread(()->status.setText((isHost?"SERVIDOR PÚBLICO: ":"CONECTADO: ")+code));
             }catch(Exception e){

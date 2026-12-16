@@ -6,6 +6,7 @@ import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.content.Intent;
+import android.net.Uri;
 import android.view.Gravity;
 import android.widget.*;
 import org.json.*;
@@ -53,6 +54,7 @@ public final class MainActivity extends Activity {
         addButton("CREAR SERVIDOR PÚBLICO",0xff8052c8,()->createPublicServerDialog());
         addButton("LISTA DE SERVIDORES PÚBLICOS",0xff164c72,()->showPublicServers());
         addButton("UNIRSE CON CÓDIGO",0xff287c93,()->joinCodeDialog());
+        addButton("PAQUETES DE TEXTURAS",0xff397d69,()->pickResourcePack());
 
         status=new TextView(this);
         status.setText("Modo offline disponible. Configura el directorio para jugar online.");
@@ -61,7 +63,7 @@ public final class MainActivity extends Activity {
         addButton("AJUSTES DE RED",0xff64798a,()->settingsDialog());
 
         TextView footer=new TextView(this);
-        footer.setText("RobadMine 0.2.0 • Mundo procedural • Java + OpenGL ES");
+        footer.setText("RobadMine 0.3.0 • Aldeas, fauna y mundo procedural • Java + OpenGL ES");
         footer.setTextColor(0xff477891);footer.setTextSize(10);footer.setPadding(0,dp(10),0,0);
         menu.addView(footer);
     }
@@ -186,5 +188,34 @@ public final class MainActivity extends Activity {
     private String playerName(){return getSharedPreferences("robadmine",0).getString("player_name","RobadPlayer");}
     private void toast(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
     private int dp(int v){return (int)(v*getResources().getDisplayMetrics().density+.5f);}
+    private void pickResourcePack(){
+        Intent intent=new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"application/zip","application/x-zip-compressed","application/octet-stream"});
+        startActivityForResult(intent,842);
+    }
+
+    @Override protected void onActivityResult(int requestCode,int resultCode,Intent data){
+        super.onActivityResult(requestCode,resultCode,data);
+        if(requestCode!=842||resultCode!=RESULT_OK||data==null||data.getData()==null)return;
+        Uri uri=data.getData();
+        status.setText("Instalando paquete de texturas...");
+        io.execute(()->{
+            try{
+                String name=ResourcePackManager.install(this,uri);
+                runOnUiThread(()->{
+                    status.setText("Paquete instalado: "+name+". Abre un mundo nuevo para aplicarlo.");
+                    Toast.makeText(this,"Texturas instaladas correctamente.",Toast.LENGTH_LONG).show();
+                });
+            }catch(Exception e){
+                runOnUiThread(()->{
+                    status.setText("No se pudo instalar el paquete.");
+                    Toast.makeText(this,"Paquete no válido: "+e.getMessage(),Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
     @Override protected void onDestroy(){io.shutdownNow();super.onDestroy();}
 }

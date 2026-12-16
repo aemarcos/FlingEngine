@@ -8,17 +8,19 @@ public final class RelaySession implements AutoCloseable {
     private final String base,code,playerId,token,playerName;
     private final GameWorld world;
     private final Map<String,RemotePlayer> remotes;
+    private final boolean host;
     private final ScheduledExecutorService worker=Executors.newSingleThreadScheduledExecutor();
     private volatile JSONObject pendingPosition;
     private volatile boolean running=true;
     private volatile long cursor=0;
     private volatile long lastPositionSent=0;
+    private volatile long lastMobSnapshot=0;
     private volatile String status="Conectando al servidor público...";
 
     public RelaySession(String base,String code,String id,String token,String name,
-                        GameWorld world,Map<String,RemotePlayer> remotes){
+                        GameWorld world,Map<String,RemotePlayer> remotes,boolean host){
         this.base=base;this.code=code;this.playerId=id;this.token=token;this.playerName=name;
-        this.world=world;this.remotes=remotes;
+        this.world=world;this.remotes=remotes;this.host=host;
     }
     public void start(){worker.scheduleWithFixedDelay(this::cycle,0,180,TimeUnit.MILLISECONDS);}
     public String getCode(){return code;}
@@ -46,6 +48,10 @@ public final class RelaySession implements AutoCloseable {
                 DirectoryApi.sendEvent(base,code,playerId,token,"POS",position);
                 lastPositionSent=now;
             }
+            if(host&&now-lastMobSnapshot>=900){
+                sendMobSnapshot();
+                lastMobSnapshot=now;
+            }
             JSONObject page=DirectoryApi.poll(base,code,playerId,token,cursor);
             JSONArray events=page.optJSONArray("events");
             if(events!=null){
@@ -62,6 +68,18 @@ public final class RelaySession implements AutoCloseable {
         }
     }
 
+    private void sendMobSnapshot()throws JSONException{
+        JSONArray list=new JSONArray();
+        for(MobEntity mob:world.getEntities()){
+            JSONObject m=new JSONObject();
+            m.put("id",mob.id);m.put("x",mob.x);m.put("y",mob.y);m.put("z",mob.z);
+            m.put("yaw",mob.yaw);m.put("walk",mob.walkAmount);m.put("phase",mob.walkPhase);
+            list.put(m);
+        }
+        JSONObject data=new JSONObject();data.put("entities",list);
+        DirectoryApi.sendEvent(base,code,playerId,token,"MOBS",data);
+    }
+
     private void apply(JSONObject event){
         String type=event.optString("type","");
         String from=event.optString("from","");
@@ -76,6 +94,16 @@ public final class RelaySession implements AutoCloseable {
         }else if(type.equals("BLOCK")){
             int x=data.optInt("x"),y=data.optInt("y"),z=data.optInt("z"),block=data.optInt("type",-1);
             if(block<0)world.removeBlock(x,y,z);else world.setBlock(x,y,z,block);
+        }else if(type.equals("MOBS")){
+            JSONArray list=data.optJSONArray("entities");
+            if(list!=null)for(int i=0;i<list.length();i++){
+                JSONObject m=list.optJSONObject(i);if(m==null)continue;
+                MobEntity mob=world.findEntity(m.optString("id",""));
+                if(mob!=null)mob.applyNetworkState(
+                    (float)m.optDouble("x",mob.x),(float)m.optDouble("y",mob.y),
+                    (float)m.optDouble("z",mob.z),(float)m.optDouble("yaw",mob.yaw),
+                    (float)m.optDouble("walk",0),(float)m.optDouble("phase",0));
+            }
         }else if(type.equals("LEAVE")){
             remotes.remove(from);
         }else if(type.equals("JOIN")){

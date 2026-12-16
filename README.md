@@ -1,47 +1,52 @@
 # RobadMine Java Edition
 
-RobadMine es un prototipo de juego de bloques 3D independiente para Android. El motor de renderizado está escrito en **Java con OpenGL ES 2.0** mediante \`GLSurfaceView\`. No usa HTML ni un WebView para dibujar el mundo.
+RobadMine es un juego sandbox voxel original para Android, inspirado en juegos de construcción por bloques. No contiene código fuente, texturas, modelos, sonidos ni otros recursos propietarios de Mojang.
 
-## Lo que incluye esta versión
+## Motor Android
 
-- Generación procedural con semilla aleatoria: terreno de 48×48 bloques, colinas, playas, cuevas, minerales, árboles y cerdos.
-- 16 materiales pixel-art: césped, tierra, piedra, arena, troncos, tablones, hojas, agua, carbón, ladrillos, nieve, grava, adoquín, roca base, mineral y vidrio. El atlas se genera en Java al iniciar el motor y queda dentro del APK.
-- Cámara en tercera persona que gira 360° horizontalmente y se inclina verticalmente con gestos de arrastre.
-- Controles táctiles: cuatro direcciones, salto, romper y colocar bloques.
-- Caminar y correr con balanceo de brazos y piernas. El salto no tiene una pose animada independiente.
-- Inventario de 36 espacios y barra rápida de 9 espacios; cantidades y selección se guardan localmente.
-- Modo offline con guardado de mundos por nombre y semilla.
-- Servidores públicos: cada anfitrión crea un mundo desde el teléfono, recibe un código y aparece en el directorio público. Los demás pueden entrar desde la lista o con el código.
-- Relay de juego por HTTPS: los teléfonos hacen conexiones salientes al relay público, por lo que los jugadores no necesitan conocer una IP privada ni abrir un puerto de router.
+- Aplicación Java con Android Framework y renderizador OpenGL ES 2.0 mediante GLSurfaceView. No usa HTML ni WebView para dibujar el mundo.
+- Terreno procedural de 64 × 64 bloques con llanuras, bosques, biomas secos y tierras altas nevadas; colinas, pequeñas cuevas, carbón y hierro.
+- Aldea generada con cinco casas, caminos, ventanas y siete aldeanos con profesiones visibles.
+- Fauna: cerdos, vacas, ovejas, gallinas y caballos. Las criaturas caminan, se detienen y tienen ciclos de patas; el relay público sincroniza las posiciones de criaturas del anfitrión.
+- Personaje voxel con ciclos de caminar y correr y sin pose especial de salto.
+- Cámara orbital, controles táctiles, apuntado a bloques, colocar y romper, inventario de 36 espacios y barra rápida de 9.
+- Sombreado direccional por caras, sol/nubes y sombras suaves de contacto bajo el jugador y las criaturas cercanas.
+- Los mundos offline guardan bloques localmente y se vuelven a cargar con su semilla.
+- Multijugador público mediante relay HTTPS. El teléfono anfitrión ejecuta la simulación; el relay transmite movimiento, cambios de bloques y posiciones de criaturas.
+
+## Paquetes de texturas
+
+RobadMine admite paquetes de recursos de datos con extensión .rpack, no JARs ejecutables arbitrarios. En el menú principal pulsa **Paquetes de texturas** y selecciona un ZIP. Debe contener:
+
+- pack.json con los campos format: 1 y name: "Mi paquete".
+- atlas.png, una imagen PNG de 128 × 128 organizada como atlas de 4 × 4 texturas.
+
+Consulta MODDING.md para ver las coordenadas de cada textura. Un paquete cambia las texturas; no inyecta código Java.
+
+## Compatibilidad con Forge
+
+Minecraft Forge es un cargador de mods para una versión concreta de Minecraft Java Edition, no un cargador universal para juegos Android. Su documentación oficial prepara un entorno Java/JVM para Minecraft y una tarea de prueba que arranca el cliente de Minecraft. RobadMine es otro juego Android basado en OpenGL ES y no incluye el cliente de Minecraft, por lo que los mods JAR de Forge no se pueden cargar en este APK. RobadMine utiliza su propio formato limitado .rpack. No cambies la extensión de un JAR de Forge a .rpack: son formatos distintos.
 
 ## Compilar el APK
 
-1. Abre la rama \`robadmine-java\` en GitHub.
-2. Entra en **Actions → RobadMine Android APK**.
-3. Descarga el artefacto \`RobadMine-debug-apk\`.
-4. El archivo resultante es \`app-debug.apk\`.
+1. Abre la rama robadmine-java en GitHub.
+2. Entra en Actions → RobadMine Android APK.
+3. Descarga el artefacto RobadMine-debug-apk.
+4. El archivo generado se llama app-debug.apk.
 
-El workflow compila Android y también empaqueta el servidor Java del directorio público.
+El workflow compila Android y valida también el servicio Java del relay público.
 
-## Activar el directorio y relay públicos
+## Desplegar la lista y relay públicos
 
-El servicio está en \`server-directory/\` y se despliega como Docker Web Service usando \`render.yaml\`.
+El servicio está en server-directory/ y se despliega como servicio web Docker mediante render.yaml.
 
-1. En Render, elige **New → Blueprint** y conecta este repositorio.
-2. Selecciona la rama \`robadmine-java\`.
-3. Render detecta \`render.yaml\` y construye el servicio \`robadmine-directory\`.
-4. Copia la URL HTTPS que te asigne Render.
-5. Abre RobadMine → **Ajustes de red** y pega esa URL.
-6. Desde entonces, **Crear servidor público** anuncia el mundo y **Lista de servidores públicos** muestra las salas activas.
+1. En Render, pulsa New → Blueprint y conecta este repositorio.
+2. Selecciona la rama robadmine-java.
+3. Render lee render.yaml y construye robadmine-directory.
+4. Copia la URL HTTPS del servicio en RobadMine → Ajustes de red.
 
-La lista pública y el relay son el mismo servicio. No hace falta instalar Termux ni abrir puertos en el router.
+El relay permite que los teléfonos se conecten mediante solicitudes HTTPS salientes, sin compartir IP privada ni abrir puertos del router. El anfitrión debe mantener RobadMine abierto y conectado. Un reinicio de Render termina las salas activas porque la versión actual guarda las sesiones en memoria.
 
-## Cómo funciona el modo público
+## Alcance real de esta versión
 
-El móvil que crea el servidor ejecuta la simulación del mundo y mantiene abierta la app. El relay HTTPS, alojado públicamente, pasa posiciones de jugadores y cambios de bloques entre dispositivos. La lista solo anuncia salas con anfitrión activo; las salas caducan cuando el anfitrión deja de enviar latidos.
-
-**Importante:** si Android cierra RobadMine o el anfitrión pierde Internet, la partida termina. El servicio de Render guarda las salas en memoria, así que un reinicio o despliegue también cierra las salas activas.
-
-## Alcance actual y cosas que aún no son Minecraft completo
-
-Es una base jugable, no una copia del motor de Mojang. El mundo es finito (48×48), los cerdos son mobs básicos, el inventario todavía no tiene sistema de fabricación, herramientas o armaduras, y la sincronización pública transmite posiciones y cambios de bloques. Aún faltan mundos infinitos por chunks, IA avanzada de animales, iluminación dinámica, sonidos, guardado de mundos en el servidor relay y medidas anti-trampas más completas.
+Esta es una base de juego voxel ampliada, no un reemplazo comercial terminado de Minecraft. El terreno sigue siendo finito, no hay chunks infinitos; la fauna tiene IA de paseo básica, no ecología ni navegación avanzada; los aldeanos tienen rutinas sencillas, no comercio y horarios completos; las sombras son aproximaciones de contacto, no mapas dinámicos de sombras. Todavía faltan fabricación, progresión de cultivos, clima, audio y medidas anti-trampas maduras. El renderizador limita la cantidad de criaturas visibles para conservar el rendimiento en Android.
