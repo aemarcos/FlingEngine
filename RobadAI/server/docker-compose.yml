@@ -1,0 +1,63 @@
+services:
+  api:
+    build: .
+    restart: unless-stopped
+    environment:
+      ROBAD_SECRET: ${ROBAD_SECRET:?Set ROBAD_SECRET in .env}
+      ROBAD_DB_PATH: /data/robad_ai.db
+      OLLAMA_URL: http://ollama:11434
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+    volumes:
+      - robad_data:/data
+    depends_on:
+      - ollama
+    networks:
+      - robad
+
+  mcp:
+    build: .
+    command: ["python", "mcp_server.py"]
+    restart: unless-stopped
+    environment:
+      MCP_PORT: "8001"
+    ports:
+      - "127.0.0.1:8001:8001"
+    networks:
+      - robad
+
+  ollama:
+    image: ollama/ollama:latest
+    restart: unless-stopped
+    volumes:
+      - ollama_data:/root/.ollama
+    expose:
+      - "11434"
+    networks:
+      - robad
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    environment:
+      ROBAD_DOMAIN: ${ROBAD_DOMAIN:-localhost}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - api
+      - mcp
+    networks:
+      - robad
+
+volumes:
+  robad_data:
+  ollama_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  robad:
