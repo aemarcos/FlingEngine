@@ -88,9 +88,12 @@ public final class RelaySession implements AutoCloseable {
         if(data==null)data=new JSONObject();
         if(type.equals("POS")){
             float x=(float)data.optDouble("x",0),y=(float)data.optDouble("y",1),z=(float)data.optDouble("z",0);
+            float yaw=(float)data.optDouble("yaw",0);
             RemotePlayer p=remotes.get(from);
-            if(p==null)remotes.put(from,new RemotePlayer(name,x,y,z));
-            else{p.x=x;p.y=y;p.z=z;}
+            if(p==null){
+                p=new RemotePlayer(name,x,y,z);
+                remotes.put(from,p);
+            }else p.updatePosition(x,y,z,yaw);
         }else if(type.equals("BLOCK")){
             int x=data.optInt("x"),y=data.optInt("y"),z=data.optInt("z"),block=data.optInt("type",-1);
             if(block<0)world.removeBlock(x,y,z);else world.setBlock(x,y,z,block);

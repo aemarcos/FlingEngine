@@ -56,7 +56,7 @@ public final class MobEntity {
         float step=Math.min(distance,speed*dt);
         float nx=x+dx/distance*step,nz=z+dz/distance*step;
         float oldFloor=world.groundHeight(x,z),newFloor=world.groundHeight(nx,nz);
-        int block=world.getBlock(Math.round(nx),Math.round(newFloor)-1,Math.round(nz));
+        int block=world.getBlock((int)Math.floor(nx),(int)Math.floor(newFloor)-1,(int)Math.floor(nz));
         if(block==GameWorld.WATER || Math.abs(newFloor-oldFloor)>1.1f || world.collidesAt(nx,newFloor,nz)){
             chooseTarget(world);
             return;
@@ -77,7 +77,7 @@ public final class MobEntity {
             float tz=homeZ+(float)Math.cos(angle)*distance;
             if(Math.abs(tx)>29||Math.abs(tz)>29)continue;
             float floor=world.groundHeight(tx,tz);
-            int block=world.getBlock(Math.round(tx),Math.round(floor)-1,Math.round(tz));
+            int block=world.getBlock((int)Math.floor(tx),(int)Math.floor(floor)-1,(int)Math.floor(tz));
             if(block>=0&&block!=GameWorld.WATER){
                 targetX=tx;targetZ=tz;
                 waitSeconds=.25f+random.nextFloat()*2.8f;

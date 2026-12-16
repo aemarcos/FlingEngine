@@ -1,4 +1,4 @@
-# RobadMine Java Edition
+# RobadMine Java Edition 0.4.0
 
 RobadMine es un juego sandbox voxel original para Android, inspirado en juegos de construcción por bloques. No contiene código fuente, texturas, modelos, sonidos ni otros recursos propietarios de Mojang.
 
@@ -50,3 +50,15 @@ El relay permite que los teléfonos se conecten mediante solicitudes HTTPS salie
 ## Alcance real de esta versión
 
 Esta es una base de juego voxel ampliada, no un reemplazo comercial terminado de Minecraft. El terreno sigue siendo finito, no hay chunks infinitos; la fauna tiene IA de paseo básica, no ecología ni navegación avanzada; los aldeanos tienen rutinas sencillas, no comercio y horarios completos; las sombras son aproximaciones de contacto, no mapas dinámicos de sombras. Todavía faltan fabricación, progresión de cultivos, clima, audio y medidas anti-trampas maduras. El renderizador limita la cantidad de criaturas visibles para conservar el rendimiento en Android.
+
+## Controles y correcciones de movimiento (0.4.0)
+
+- Joystick táctil en la esquina inferior izquierda.
+- Saltar, romper y colocar en botones separados en la esquina inferior derecha.
+- Barra rápida subida a la parte superior para no tapar los controles.
+- Colisión del jugador alineada con las coordenadas reales de los bloques, deslizamiento por paredes y escalón automático de un bloque.
+- Recuperación a una casilla despejada si un mundo guardado deja al jugador dentro de bloques.
+- Contorno amarillo alrededor del bloque al que apunta la cámara.
+- Ciclo de caminar y correr impulsado por el movimiento real: balanceo de brazos y piernas, elevación de pies y movimiento ligero del torso.
+- Si el jugador queda bloqueado, la animación se ralentiza en vez de seguir caminando en el sitio.
+- Las posiciones de jugadores remotos incluyen una fase de marcha aproximada calculada a partir del movimiento recibido.

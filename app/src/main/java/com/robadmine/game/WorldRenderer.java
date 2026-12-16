@@ -79,13 +79,14 @@ public final class WorldRenderer implements GLSurfaceView.Renderer {
         GLES20.glUniform1f(uTextured,0f);
         drawSunAndClouds();
         drawShadow(player.x,player.y,player.z,.42f,.30f);
-        drawAvatar(player.x,player.y,player.z,player.bodyYaw,player.walkAmount,player.sprint);
+        drawAvatar(player.x,player.y,player.z,player.bodyYaw,player.walkAmount,player.sprint,
+                player.walkPhase,player.bodyBob);
 
         Map<String,RemotePlayer> others=remotes.get();
         if(others!=null)for(RemotePlayer p:others.values()){
             if(distanceSquared(p.x,p.z,player.x,player.z)<28f*28f){
                 drawShadow(p.x,p.y,p.z,.42f,.30f);
-                drawAvatar(p.x,p.y,p.z,0f,.0f,false);
+                drawAvatar(p.x,p.y,p.z,p.yaw,p.walkAmount,false,p.walkPhase,0f);
             }
         }
 
@@ -93,6 +94,9 @@ public final class WorldRenderer implements GLSurfaceView.Renderer {
         for(MobEntity entity:world.getEntities()){
             if(distanceSquared(entity.x,entity.z,player.x,player.z)>28f*28f)continue;
             drawMob(entity,clock);
+        }
+        if(player.targetBlockValid){
+            drawBlockOutline(player.targetBlockX,player.targetBlockY,player.targetBlockZ);
         }
     }
 
@@ -134,17 +138,47 @@ public final class WorldRenderer implements GLSurfaceView.Renderer {
         GLES20.glDepthMask(true);
     }
 
-    private void drawAvatar(float x,float y,float z,float yaw,float walk,boolean running){
-        float amplitude=(running?.92f:.58f)*Math.min(1f,walk);
-        float phase=(float)(System.currentTimeMillis()*(running?.014:.010));
+    private void drawAvatar(float x,float y,float z,float yaw,float walk,boolean running,float phase,float bob){
+        float amount=Math.max(0f,Math.min(1f,walk));
+        float amplitude=(running?.92f:.68f)*amount;
         float swing=(float)Math.sin(phase)*amplitude;
-        float legLeft=swing,legRight=-swing,armLeft=-swing,armRight=swing;
-        part(x,y,z,yaw,0f,2.18f,0f,.68f,.68f,.68f,0f,0f,0f,.62f,.76f,.98f);
-        part(x,y,z,yaw,0f,1.38f,0f,.86f,.96f,.50f,0f,0f,0f,1f,.66f,.025f);
-        part(x,y,z,yaw,-.58f,1.36f,0f,.34f,.92f,.42f,-.56f,1.78f,armLeft,.62f,.76f,.97f);
-        part(x,y,z,yaw,.58f,1.36f,0f,.34f,.92f,.42f,.56f,1.78f,armRight,.62f,.76f,.97f);
-        part(x,y,z,yaw,-.23f,.47f,0f,.40f,.90f,.45f,-.23f,.90f,legLeft,.39f,.55f,.81f);
-        part(x,y,z,yaw,.23f,.47f,0f,.40f,.90f,.45f,.23f,.90f,legRight,.39f,.55f,.81f);
+        float opposite=-swing;
+        float bodySway=(float)Math.sin(phase)*.035f*amount;
+        float headNod=(float)Math.sin(phase*2f)*.018f*amount;
+        float rootY=y+bob;
+
+        // The whole rig follows a continuous gait phase driven by actual movement.
+        // Legs lift slightly at the front of each stride instead of sliding rigidly.
+        float leftLift=Math.max(0f,(float)Math.sin(phase))*.10f*amount;
+        float rightLift=Math.max(0f,(float)Math.sin(phase+(float)Math.PI))*.10f*amount;
+        part(x,rootY,z,yaw,0f,2.18f,0f,.68f,.68f,.68f,0f,0f,headNod,.62f,.76f,.98f);
+        part(x,rootY,z,yaw,bodySway,1.38f,0f,.86f,.96f,.50f,0f,0f,bodySway,.99f,.65f,.025f);
+        // Opposing arm swing gives the walk cycle a readable full-body rhythm.
+        part(x,rootY,z,yaw,-.58f,1.36f,0f,.34f,.92f,.42f,-.56f,1.78f,swing,.62f,.76f,.97f);
+        part(x,rootY,z,yaw,.58f,1.36f,0f,.34f,.92f,.42f,.56f,1.78f,opposite,.62f,.76f,.97f);
+        part(x,rootY+leftLift,z,yaw,-.23f,.47f,0f,.40f,.90f,.45f,-.23f,.90f,swing,.39f,.55f,.81f);
+        part(x,rootY+rightLift,z,yaw,.23f,.47f,0f,.40f,.90f,.45f,.23f,.90f,opposite,.39f,.55f,.81f);
+    }
+
+    private void drawBlockOutline(int x,int y,int z){
+        float e=.006f,x0=x-e,x1=x+1f+e,y0=y-e,y1=y+1f+e,z0=z-e,z1=z+1f+e;
+        float[][] corners={
+            {x0,y0,z0},{x1,y0,z0},{x1,y0,z1},{x0,y0,z1},
+            {x0,y1,z0},{x1,y1,z0},{x1,y1,z1},{x0,y1,z1}
+        };
+        int[][] edges={{0,1},{1,2},{2,3},{3,0},{4,5},{5,6},{6,7},{7,4},{0,4},{1,5},{2,6},{3,7}};
+        float[] data=new float[edges.length*2*6];int k=0;
+        for(int[] edge:edges)for(int index:edge){
+            float[] p=corners[index];
+            data[k++]=p[0];data[k++]=p[1];data[k++]=p[2];
+            data[k++]=0f;data[k++]=0f;data[k++]=1f;
+        }
+        GLES20.glUniform1f(uTextured,0f);
+        GLES20.glUniform4f(uColor,1f,.72f,.08f,1f);
+        GLES20.glLineWidth(3f);
+        FloatBuffer buffer=toBuffer(data);bind(buffer);
+        GLES20.glDrawArrays(GLES20.GL_LINES,0,edges.length*2);
+        GLES20.glLineWidth(1f);
     }
 
     private void drawMob(MobEntity m,long clock){

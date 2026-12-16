@@ -49,25 +49,57 @@ public final class GameWorld {
     }
     public synchronized void clear(){blocks.clear();entities.clear();revision++;}
 
+    /** Returns the top walkable surface under the player's cell, using voxel coordinates. */
     public float groundHeight(float x,float z){
-        int gx=Math.round(x),gz=Math.round(z);
+        int gx=(int)Math.floor(x),gz=(int)Math.floor(z);
         int base=terrainHeight(gx,gz);
-        return base+1f;
+        int top=base;
+        // A placed block one cell above the natural surface is a legitimate step.
+        int above=getBlock(gx,base+1,gz);
+        if(isSolid(above)&&above!=LOG&&above!=LEAVES)top=base+1;
+        return top+1f;
+    }
+
+    public boolean isSolid(int type){
+        return type>=0&&type!=WATER;
     }
 
     public void tickEntities(float deltaSeconds){
         for(MobEntity entity:entities)entity.tick(this,deltaSeconds);
     }
 
+    /** Axis-aligned player capsule approximation: 0.58 wide and 1.76 high. */
     public boolean collidesAt(float x,float feetY,float z){
-        int minX=(int)Math.floor(x-.28f),maxX=(int)Math.floor(x+.28f);
-        int minZ=(int)Math.floor(z-.28f),maxZ=(int)Math.floor(z+.28f);
-        int minY=(int)Math.floor(feetY+.06f),maxY=(int)Math.floor(feetY+1.78f);
+        final float radius=.29f;
+        int minX=(int)Math.floor(x-radius+.001f),maxX=(int)Math.floor(x+radius-.001f);
+        int minZ=(int)Math.floor(z-radius+.001f),maxZ=(int)Math.floor(z+radius-.001f);
+        int minY=(int)Math.floor(feetY+.08f),maxY=(int)Math.floor(feetY+1.74f);
         for(int bx=minX;bx<=maxX;bx++)for(int bz=minZ;bz<=maxZ;bz++)for(int by=minY;by<=maxY;by++){
-            int type=getBlock(bx,by,bz);
-            if(type>=0&&type!=WATER)return true;
+            if(isSolid(getBlock(bx,by,bz)))return true;
         }
         return false;
+    }
+
+    /** Finds an unblocked cell near a trapped player and returns {centerX, feetY, centerZ}. */
+    public float[] findSafePosition(float nearX,float nearZ){
+        int originX=(int)Math.floor(nearX),originZ=(int)Math.floor(nearZ);
+        for(int radius=0;radius<=7;radius++){
+            for(int dx=-radius;dx<=radius;dx++)for(int dz=-radius;dz<=radius;dz++){
+                if(radius>0&&Math.abs(dx)!=radius&&Math.abs(dz)!=radius)continue;
+                float x=originX+dx+.5f,z=originZ+dz+.5f;
+                float floor=groundHeight(x,z);
+                if(!collidesAt(x,floor,z))return new float[]{x,floor,z};
+            }
+        }
+        return null;
+    }
+
+    public boolean intersectsPlayer(float blockX,float blockY,float blockZ,float playerX,float feetY,float playerZ){
+        float minX=blockX,maxX=blockX+1f,minZ=blockZ,maxZ=blockZ+1f;
+        float pMinX=playerX-.29f,pMaxX=playerX+.29f,pMinZ=playerZ-.29f,pMaxZ=playerZ+.29f;
+        float pMinY=feetY+.08f,pMaxY=feetY+1.74f;
+        return pMaxX>minX&&pMinX<maxX&&pMaxZ>minZ&&pMinZ<maxZ&&
+                pMaxY>blockY&&pMinY<blockY+1f;
     }
 
     private double hash(int x,int z){
@@ -171,16 +203,18 @@ public final class GameWorld {
     private void generateVillage(int[][] heights,int[][] biomes,Random random){
         int centerH=heights[WORLD_RADIUS][WORLD_RADIUS];
         if(centerH<0)return;
-        // Stone/gravel paths from the village square to five homes.
-        for(int x=-9;x<=9;x++)for(int z=-2;z<=2;z++){
-            if(Math.abs(x)>8)continue;
-            blocks.put(key(x,centerH,z),COBBLE);
+        // Roads follow each column's real terrain height instead of floating at one shared Y.
+        for(int x=-9;x<=9;x++)for(int z=-2;z<=2;z++)putVillageRoad(x,z);
+        for(int z=-9;z<=9;z++)for(int x=-2;x<=2;x++)putVillageRoad(x,z);
+        int[][] homes={{-8,-8},{8,-8},{-8,8},{8,8},{0,-13}};
+        // Connect every front door to the village crossroad.
+        for(int[] home:homes){
+            int hx=home[0],hz=home[1];
+            int doorZ=hz-4;
+            int step=doorZ<0?1:-1;
+            for(int z=doorZ;z!=0;z+=step)putVillageRoad(hx,z);
+            for(int x=hx;x!=0;x+=x<0?1:-1)putVillageRoad(x,0);
         }
-        for(int z=-9;z<=9;z++)for(int x=-2;x<=2;x++){
-            if(Math.abs(z)>8)continue;
-            blocks.put(key(x,centerH,z),COBBLE);
-        }
-        int[][] homes={{-7,-7},{7,-7},{-7,7},{7,7},{0,-11}};
         String[] jobs={"Granjero","Bibliotecario","Herrero","Aldeano","Cartógrafo"};
         for(int i=0;i<homes.length;i++){
             int hx=homes[i][0],hz=homes[i][1],floor=heights[hx+WORLD_RADIUS][hz+WORLD_RADIUS];
@@ -188,6 +222,18 @@ public final class GameWorld {
             buildHouse(hx,hz,floor,i);
         }
         spawnVillagers(centerH);
+    }
+
+    private void putVillageRoad(int x,int z){
+        int y=terrainHeight(x,z);
+        // Replace the surface block at its own height; the road never floats over hills.
+        blocks.put(key(x,y,z),COBBLE);
+        if(getBlock(x,y+1,z)==WATER)blocks.remove(key(x,y+1,z));
+        // Clear low tree trunks and leaves from the walking surface of village roads.
+        for(int level=1;level<=3;level++){
+            int type=getBlock(x,y+level,z);
+            if(type==LOG||type==LEAVES)blocks.remove(key(x,y+level,z));
+        }
     }
 
     private void buildHouse(int x,int z,int y,int style){
@@ -212,9 +258,9 @@ public final class GameWorld {
         for(int dz=-2;dz<=2;dz++)for(int dx=-2;dx<=2;dx++){
             if(Math.abs(dx)+Math.abs(dz)<4)blocks.put(key(x+dx,y+5+Math.abs(dx)/2+Math.abs(dz)/2,z+dz),roof);
         }
-        // A warm-lit looking floor pattern and simple hearth.
-        blocks.put(key(x,y+1,z),BRICK);
-        blocks.put(key(x+1,y+1,z+1),COBBLE);
+        // A simple hearth stays against the rear wall, leaving the doorway and center clear.
+        blocks.put(key(x,y+1,z+2),BRICK);
+        blocks.put(key(x+1,y+1,z+2),COBBLE);
     }
 
     private void spawnWildlife(Random random,int[][] heights,int[][] biomes){

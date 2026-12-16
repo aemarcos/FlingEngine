@@ -3,6 +3,8 @@ package com.robadmine.game;
 import android.app.*;
 import android.os.*;
 import android.graphics.Color;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
 import android.view.*;
@@ -34,31 +36,69 @@ public final class GameActivity extends Activity {
         @Override public void run(){
             if(isFinishing())return;
             long now=System.currentTimeMillis();
-            float dt=lastTick==0?1f:Math.min(2.6f,(now-lastTick)/16.6667f);lastTick=now;
-            float forward=(player.forward?1:0)-(player.back?1:0);
-            float strafe=(player.right?1:0)-(player.left?1:0);
+            float dt=lastTick==0?1f:Math.max(.25f,Math.min(2.6f,(now-lastTick)/16.6667f));
+            lastTick=now;
+
+            // Recover from old saves or accidental overlaps before applying controls.
+            if(world.collidesAt(player.x,player.y,player.z))recoverStuckPlayer();
+
+            float forward=player.moveY,strafe=player.moveX;
             float mag=(float)Math.sqrt(forward*forward+strafe*strafe);
-            if(mag>0){forward/=mag;strafe/=mag;}
+            if(mag>1f){forward/=mag;strafe/=mag;}
             float sin=(float)Math.sin(player.cameraYaw),cos=(float)Math.cos(player.cameraYaw);
             float moveX=sin*forward+cos*strafe;
             float moveZ=cos*forward-sin*strafe;
-            float speed=player.sprint?.145f:.083f;
-            float nextX=Math.max(-30.2f,Math.min(30.2f,player.x+moveX*speed*dt));
-            float nextZ=Math.max(-30.2f,Math.min(30.2f,player.z+moveZ*speed*dt));
-            if(!world.collidesAt(nextX,player.y,player.z))player.x=nextX;
-            if(!world.collidesAt(player.x,player.y,nextZ))player.z=nextZ;
-            player.walkAmount=mag>0?.95f:0f;
-            world.tickEntities(.016f*dt);
-            if(mag>0)player.bodyYaw=(float)Math.atan2(moveX,moveZ);
+            float speed=player.sprint?.105f:.065f;
+            float oldX=player.x,oldZ=player.z;
+            float nextX=Math.max(-31.2f,Math.min(31.2f,player.x+moveX*speed*dt));
+            float nextZ=Math.max(-31.2f,Math.min(31.2f,player.z+moveZ*speed*dt));
 
-            player.velocityY-=.0125f*dt;
-            player.y+=player.velocityY*dt;
-            if(player.velocityY>0&&world.collidesAt(player.x,player.y,player.z)){
-                player.y-=player.velocityY*dt;player.velocityY=0f;
+            // Resolve axes separately for wall sliding; allow a one-block step-up.
+            if(!world.collidesAt(nextX,player.y,player.z)){
+                player.x=nextX;
+            }else{
+                float step=world.groundHeight(nextX,player.z);
+                if(step>=player.y&&step-player.y<=1.01f&&!world.collidesAt(nextX,step,player.z)){
+                    player.x=nextX;player.y=step;player.velocityY=0f;
+                }
             }
+            if(!world.collidesAt(player.x,player.y,nextZ)){
+                player.z=nextZ;
+            }else{
+                float step=world.groundHeight(player.x,nextZ);
+                if(step>=player.y&&step-player.y<=1.01f&&!world.collidesAt(player.x,step,nextZ)){
+                    player.z=nextZ;player.y=step;player.velocityY=0f;
+                }
+            }
+            if(world.collidesAt(player.x,player.y,player.z))recoverStuckPlayer();
+
             float floor=world.groundHeight(player.x,player.z);
-            if(player.y<=floor){player.y=floor;player.velocityY=0;player.grounded=true;}
-            else player.grounded=false;
+            player.velocityY-=.0125f*dt;
+            float nextY=player.y+player.velocityY*dt;
+            if(player.velocityY>0f&&world.collidesAt(player.x,nextY,player.z)){
+                player.velocityY=0f;
+            }else if(player.velocityY<0f&&nextY<=floor){
+                player.y=floor;player.velocityY=0f;player.grounded=true;
+            }else{
+                player.y=nextY;player.grounded=false;
+            }
+            if(player.y<floor){
+                player.y=floor;player.velocityY=0f;player.grounded=true;
+            }
+
+            float travelled=(float)Math.sqrt((player.x-oldX)*(player.x-oldX)+(player.z-oldZ)*(player.z-oldZ));
+            float targetWalk=travelled>.0004f?Math.min(1f,travelled/(speed*Math.max(.25f,dt))):0f;
+            player.walkAmount+=(targetWalk-player.walkAmount)*Math.min(1f,.34f*dt);
+            if(travelled>.0004f){
+                player.bodyYaw=(float)Math.atan2(player.x-oldX,player.z-oldZ);
+                player.walkPhase+=dt*(player.sprint?.245f:.185f);
+            }
+            player.idlePhase+=dt*.035f;
+            player.bodyBob=(float)Math.abs(Math.sin(player.walkPhase*2f))*.045f*player.walkAmount+
+                    (float)Math.sin(player.idlePhase)*.012f*(1f-player.walkAmount);
+
+            world.tickEntities(.016f*dt);
+            updateTargetBlock();
 
             if(relay!=null&&now-lastNetworkSend>160){
                 relay.sendPosition(player.x,player.y,player.z,player.bodyYaw);
@@ -69,6 +109,26 @@ public final class GameActivity extends Activity {
         }
     };
 
+    private void recoverStuckPlayer(){
+        float[] safe=world.findSafePosition(player.x,player.z);
+        if(safe!=null){
+            player.x=safe[0];player.y=safe[1];player.z=safe[2];
+            player.velocityY=0f;player.grounded=true;
+        }else{
+            player.y=Math.max(player.y,world.groundHeight(player.x,player.z));
+            player.velocityY=.12f;player.grounded=false;
+        }
+    }
+
+    private void updateTargetBlock(){
+        int[] hit=raycast();
+        player.targetBlockValid=hit!=null;
+        if(hit!=null){
+            player.targetBlockX=hit[0];
+            player.targetBlockY=hit[1];
+            player.targetBlockZ=hit[2];
+        }
+    }
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -83,7 +143,9 @@ public final class GameActivity extends Activity {
         directoryUrl=DirectoryApi.getUrl(this);
         boolean createNew=getIntent().getBooleanExtra("newWorld",false);
         world=new GameWorld(this,worldName,worldSeed,createNew||isHost||isClient);
-        player.y=world.groundHeight(0,0);
+        float[] spawn=world.findSafePosition(.5f,.5f);
+        if(spawn!=null){player.x=spawn[0];player.y=spawn[1];player.z=spawn[2];}
+        else{player.x=.5f;player.z=.5f;player.y=world.groundHeight(player.x,player.z);}
         inventory=new Inventory(this);
         buildGameUi();
         connectPublicServer();
@@ -111,33 +173,82 @@ public final class GameActivity extends Activity {
         ex.setMargins(0,dp(8),dp(8),0);root.addView(exit,ex);exit.setOnClickListener(v->finish());
 
         Button inv=button("MOCHILA",0xff1c5e88);
-        FrameLayout.LayoutParams ip=new FrameLayout.LayoutParams(dp(90),dp(42),Gravity.TOP|Gravity.END);
+        FrameLayout.LayoutParams ip=new FrameLayout.LayoutParams(dp(90),dp(40),Gravity.TOP|Gravity.END);
         ip.setMargins(0,dp(55),dp(8),0);root.addView(inv,ip);inv.setOnClickListener(v->showInventory());
 
-        sprintButton=button("CORRER: NO",0xff596d80);
-        FrameLayout.LayoutParams runp=new FrameLayout.LayoutParams(dp(104),dp(42),Gravity.TOP|Gravity.END);
-        runp.setMargins(0,dp(102),dp(8),0);root.addView(sprintButton,runp);
-        sprintButton.setOnClickListener(v->{player.sprint=!player.sprint;sprintButton.setText(player.sprint?"CORRER: SÍ":"CORRER: NO");});
+        sprintButton=button("CORRER",0xff596d80);
+        FrameLayout.LayoutParams runp=new FrameLayout.LayoutParams(dp(90),dp(40),Gravity.TOP|Gravity.END);
+        runp.setMargins(0,dp(101),dp(8),0);root.addView(sprintButton,runp);
+        sprintButton.setOnClickListener(v->{player.sprint=!player.sprint;sprintButton.setText(player.sprint?"CORRIENDO":"CORRER");});
 
+        // Compact hotbar at the upper edge of the play area, clear of the joystick.
         hotbar=new LinearLayout(this);hotbar.setOrientation(LinearLayout.HORIZONTAL);hotbar.setGravity(Gravity.CENTER);
         hotbar.setPadding(dp(2),dp(3),dp(2),dp(3));hotbar.setBackground(round(0xaa173e55,12));
-        FrameLayout.LayoutParams hp=new FrameLayout.LayoutParams(-1,dp(43),Gravity.BOTTOM);
-        hp.setMargins(dp(6),0,dp(6),dp(64));root.addView(hotbar,hp);refreshHotbar();
+        FrameLayout.LayoutParams hp=new FrameLayout.LayoutParams(-1,dp(42),Gravity.TOP);
+        hp.setMargins(dp(8),dp(58),dp(110),0);root.addView(hotbar,hp);refreshHotbar();
 
-        LinearLayout controls=new LinearLayout(this);controls.setGravity(Gravity.CENTER);
-        controls.setOrientation(LinearLayout.HORIZONTAL);controls.setPadding(dp(3),dp(4),dp(3),dp(4));
-        controls.setBackgroundColor(0x66304456);
-        FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(-1,dp(58),Gravity.BOTTOM);root.addView(controls,cp);
-        addMoveControl(controls,"◀",()->player.left=true,()->player.left=false);
-        addMoveControl(controls,"▲",()->player.forward=true,()->player.forward=false);
-        addMoveControl(controls,"▼",()->player.back=true,()->player.back=false);
-        addMoveControl(controls,"▶",()->player.right=true,()->player.right=false);
-        addActionControl(controls,"SALTAR",0xff16995d,()->jump());
-        addActionControl(controls,"ROMPER",0xff526d7d,()->mineBlock());
-        addActionControl(controls,"PONER",0xffa57525,()->placeBlock());
+        JoystickView joystick=new JoystickView(this);
+        FrameLayout.LayoutParams jp=new FrameLayout.LayoutParams(dp(128),dp(128),Gravity.BOTTOM|Gravity.START);
+        jp.setMargins(dp(14),0,0,dp(16));root.addView(joystick,jp);
+        joystick.setListener((x,y)->{player.moveX=x;player.moveY=y;});
+
+        Button jump=button("SALTAR",0xff159b61);
+        FrameLayout.LayoutParams jumpP=new FrameLayout.LayoutParams(dp(70),dp(70),Gravity.BOTTOM|Gravity.END);
+        jumpP.setMargins(0,0,dp(14),dp(18));root.addView(jump,jumpP);
+        jump.setOnClickListener(v->jump());
+
+        Button mine=button("ROMPER",0xff526d7d);
+        FrameLayout.LayoutParams mineP=new FrameLayout.LayoutParams(dp(70),dp(54),Gravity.BOTTOM|Gravity.END);
+        mineP.setMargins(0,0,dp(14),dp(98));root.addView(mine,mineP);
+        mine.setOnClickListener(v->mineBlock());
+
+        Button place=button("PONER",0xffa57525);
+        FrameLayout.LayoutParams placeP=new FrameLayout.LayoutParams(dp(70),dp(54),Gravity.BOTTOM|Gravity.END);
+        placeP.setMargins(0,0,dp(92),dp(98));root.addView(place,placeP);
+        place.setOnClickListener(v->placeBlock());
+
         setContentView(root);
     }
 
+    private static final class JoystickView extends View {
+        interface Listener { void onMove(float x,float y); }
+        private final Paint paint=new Paint(Paint.ANTI_ALIAS_FLAG);
+        private Listener listener;
+        private float axisX,axisY;
+        private float centerX,centerY,radius;
+        JoystickView(android.content.Context context){super(context);setLayerType(View.LAYER_TYPE_SOFTWARE,null);}
+        void setListener(Listener l){listener=l;}
+        @Override protected void onDraw(Canvas canvas){
+            super.onDraw(canvas);
+            centerX=getWidth()*.5f;centerY=getHeight()*.5f;
+            radius=Math.min(getWidth(),getHeight())*.43f;
+            paint.setColor(0x55304050);canvas.drawCircle(centerX,centerY,radius,paint);
+            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dpStatic(2));paint.setColor(0x99ffffff);
+            canvas.drawCircle(centerX,centerY,radius,paint);
+            paint.setStyle(Paint.Style.FILL);paint.setColor(0x99d9efff);
+            canvas.drawCircle(centerX+axisX*radius*.66f,centerY+axisY*radius*.66f,radius*.34f,paint);
+            paint.setStyle(Paint.Style.STROKE);paint.setStrokeWidth(dpStatic(1));paint.setColor(0xddffffff);
+            canvas.drawCircle(centerX+axisX*radius*.66f,centerY+axisY*radius*.66f,radius*.34f,paint);
+            paint.setStyle(Paint.Style.FILL);
+        }
+        private float dpStatic(float v){return v*getResources().getDisplayMetrics().density;}
+        @Override public boolean onTouchEvent(MotionEvent event){
+            if(radius<=0){centerX=getWidth()*.5f;centerY=getHeight()*.5f;radius=Math.min(getWidth(),getHeight())*.43f;}
+            if(event.getActionMasked()==MotionEvent.ACTION_UP||event.getActionMasked()==MotionEvent.ACTION_CANCEL){
+                axisX=axisY=0f;if(listener!=null)listener.onMove(0f,0f);invalidate();return true;
+            }
+            if(event.getActionMasked()==MotionEvent.ACTION_DOWN||event.getActionMasked()==MotionEvent.ACTION_MOVE){
+                float dx=(event.getX()-centerX)/Math.max(1f,radius);
+                float dy=(event.getY()-centerY)/Math.max(1f,radius);
+                float length=(float)Math.sqrt(dx*dx+dy*dy);
+                if(length>1f){dx/=length;dy/=length;}
+                axisX=dx;axisY=dy;
+                if(listener!=null)listener.onMove(axisX,-axisY);
+                invalidate();return true;
+            }
+            return true;
+        }
+    }
     private boolean cameraTouch(MotionEvent event){
         switch(event.getActionMasked()){
             case MotionEvent.ACTION_DOWN:
@@ -188,7 +299,10 @@ public final class GameActivity extends Activity {
         });
     }
 
-    private void jump(){if(player.grounded){player.velocityY=.235f;player.grounded=false;}}
+    private void jump(){
+        if(world.collidesAt(player.x,player.y,player.z))recoverStuckPlayer();
+        if(player.grounded){player.velocityY=.235f;player.grounded=false;}
+    }
     private int[] raycast(){
         float yaw=player.cameraYaw,pitch=player.cameraPitch;
         float cp=(float)Math.cos(pitch),dx=(float)Math.sin(yaw)*cp,dy=(float)Math.sin(pitch),dz=(float)Math.cos(yaw)*cp;
@@ -214,8 +328,10 @@ public final class GameActivity extends Activity {
         if(block<0||inventory.getCount(inventory.getSelected())<=0){toast("Selecciona un bloque en la mochila.");return;}
         int[] hit=raycast();if(hit==null){toast("Mira hacia una superficie para colocar un bloque.");return;}
         int x=hit[3],y=hit[4],z=hit[5];
-        if((int)Math.floor(player.x)==x&&(int)Math.floor(player.z)==z&&y>player.y-1&&y<player.y+2){toast("No puedes colocar un bloque dentro de ti.");return;}
         if(world.hasBlock(x,y,z)){toast("Ese espacio está ocupado.");return;}
+        if(world.intersectsPlayer(x,y,z,player.x,player.y,player.z)){
+            toast("No puedes colocar un bloque dentro de tu personaje.");return;
+        }
         if(!inventory.consumeSelected())return;
         world.setBlock(x,y,z,block);world.save();
         if(relay!=null)relay.sendBlock(x,y,z,block);
