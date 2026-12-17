@@ -94,7 +94,7 @@ diff -ruN rnr_original_review/rnr-trunk/android/README.md rnr_android_review/rnr
 diff -ruN rnr_original_review/rnr-trunk/android/app/build.gradle rnr_android_review/rnr-trunk/android/app/build.gradle
 --- rnr_original_review/rnr-trunk/android/app/build.gradle	1970-01-01 00:00:00.000000000 +0000
 +++ rnr_android_review/rnr-trunk/android/app/build.gradle	2026-12-17 02:55:23.000000000 +0000
-@@ -0,0 +1,54 @@
+@@ -0,0 +1,55 @@
 +plugins {
 +    id 'com.android.application'
 +}
@@ -123,7 +123,8 @@ diff -ruN rnr_original_review/rnr-trunk/android/app/build.gradle rnr_android_rev
 +                          '-DCOMPILE_STUDIO=OFF',
 +                          '-DCOMPILE_SERVER=OFF',
 +                          '-DCOMPILE_UTEST=OFF',
-+                          "-DCMAKE_PREFIX_PATH=${rootProject.projectDir}/.deps/vcpkg_installed/arm64-android;${rootProject.projectDir}/.deps/ogre"
++                          "-DCMAKE_PREFIX_PATH=${rootProject.projectDir}/.deps/vcpkg_installed/arm64-android;${rootProject.projectDir}/.deps/ogre",
++                          "-DBoost_DIR=${rootProject.projectDir}/.deps/vcpkg_installed/arm64-android/share/boost"
 +                targets 'RNRMobile'
 +            }
 +        }
