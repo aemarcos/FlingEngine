@@ -32,6 +32,8 @@ jobs:
           patch --batch --forward --dry-run -p2 -d "$RUNNER_TEMP/rnr" < "$RUNNER_TEMP/rnr-android.patch"
           patch --batch --forward -p2 -d "$RUNNER_TEMP/rnr" < "$RUNNER_TEMP/rnr-android.patch"
           test -f "$RUNNER_TEMP/rnr/android/app/build.gradle"
+          grep -q -- '-DBoost_DIR=${rootProject.projectDir}/.deps/vcpkg_installed/arm64-android/share/boost' "$RUNNER_TEMP/rnr/android/app/build.gradle"
+          grep -q -- 'share/boost/BoostConfig.cmake' "$RUNNER_TEMP/rnr/android/build-deps.sh"
           test -f "$RUNNER_TEMP/rnr/Projects/Client/Android/CMakeLists.txt"
           grep -q "find_package(Boost CONFIG REQUIRED)" "$RUNNER_TEMP/rnr/CMakeLists.txt"
           grep -q -- "-DOGRE_BUILD_COMPONENT_JAVA:BOOL=OFF" "$RUNNER_TEMP/rnr/android/build-deps.sh"
