@@ -108,7 +108,7 @@
 diff -ruN rnr_original_review/rnr-trunk/android/build-deps.sh rnr_android_review/rnr-trunk/android/build-deps.sh
 --- rnr_original_review/rnr-trunk/android/build-deps.sh	1970-01-01 00:00:00.000000000 +0000
 +++ rnr_android_review/rnr-trunk/android/build-deps.sh	2026-12-17 02:54:06.000000000 +0000
-@@ -0,0 +1,93 @@
+@@ -0,0 +1,96 @@
 +#!/usr/bin/env bash
 +set -euo pipefail
 +
@@ -145,7 +145,10 @@ diff -ruN rnr_original_review/rnr-trunk/android/build-deps.sh rnr_android_review
 +fi
 +
 +cmake -S "$OGRE_SRC" -B "$OGRE_BUILD" \
-+  -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
++  -DCMAKE_TOOLCHAIN_FILE="$VCPKG_DIR/scripts/buildsystems/vcpkg.cmake" \
++  -DVCPKG_CHAINLOAD_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
++  -DVCPKG_TARGET_TRIPLET=arm64-android \
++  -DVCPKG_INSTALLED_DIR="$DEPS_DIR/vcpkg_installed" \
 +  -DCMAKE_INSTALL_PREFIX="$OGRE_INSTALL" \
 +  -DCMAKE_BUILD_TYPE=Release \
 +  -DANDROID_ABI=arm64-v8a \
