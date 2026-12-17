@@ -108,7 +108,7 @@
 diff -ruN rnr_original_review/rnr-trunk/android/build-deps.sh rnr_android_review/rnr-trunk/android/build-deps.sh
 --- rnr_original_review/rnr-trunk/android/build-deps.sh	1970-01-01 00:00:00.000000000 +0000
 +++ rnr_android_review/rnr-trunk/android/build-deps.sh	2026-12-17 02:54:06.000000000 +0000
-@@ -0,0 +1,96 @@
+@@ -0,0 +1,100 @@
 +#!/usr/bin/env bash
 +set -euo pipefail
 +
@@ -138,6 +138,11 @@ diff -ruN rnr_original_review/rnr-trunk/android/build-deps.sh rnr_android_review
 +  --triplet arm64-android \
 +  --x-manifest-root="$ANDROID_DIR" \
 +  --x-install-root="$DEPS_DIR/vcpkg_installed"
++
++if [[ ! -f "$VCPKG_INSTALL/share/boost/BoostConfig.cmake" ]]; then
++  echo "ERROR: vcpkg installed Boost without share/boost/BoostConfig.cmake." >&2
++  exit 1
++fi
 +
 +if [[ ! -d "$OGRE_SRC/.git" ]]; then
 +  rm -rf "$OGRE_SRC"
