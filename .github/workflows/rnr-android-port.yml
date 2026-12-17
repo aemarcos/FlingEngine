@@ -1,0 +1,83 @@
+name: Build RNR Android port
+
+on:
+  push:
+    branches:
+      - rnr-android-port
+    paths:
+      - "rnr-android-port/patches/**"
+      - ".github/workflows/rnr-android-port.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-arm64:
+    name: Patch and build Android ARM64 APK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+
+    steps:
+      - name: Check out adapter branch
+        uses: actions/checkout@v4
+
+      - name: Download original RNR source
+        run: |
+          git clone --depth 1 --branch trunk https://github.com/lrre-foss/rnr.git "$RUNNER_TEMP/rnr"
+
+      - name: Validate and apply Android port
+        run: |
+          cat rnr-android-port/patches/part-*.patch > "$RUNNER_TEMP/rnr-android.patch"
+          patch --batch --forward --dry-run -p2 -d "$RUNNER_TEMP/rnr" < "$RUNNER_TEMP/rnr-android.patch"
+          patch --batch --forward -p2 -d "$RUNNER_TEMP/rnr" < "$RUNNER_TEMP/rnr-android.patch"
+          test -f "$RUNNER_TEMP/rnr/android/app/build.gradle"
+          test -f "$RUNNER_TEMP/rnr/Projects/Client/Android/CMakeLists.txt"
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK, NDK and CMake
+        run: |
+          sdkmanager --install \
+            "platforms;android-35" \
+            "build-tools;35.0.0" \
+            "cmake;3.22.1" \
+            "ndk;27.2.12479018"
+          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.7"
+
+      - name: Install native build tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build pkg-config zip unzip curl git
+
+      - name: Build native dependencies for Android
+        env:
+          CMAKE_BUILD_PARALLEL_LEVEL: "2"
+        run: |
+          cd "$RUNNER_TEMP/rnr"
+          chmod +x android/build-deps.sh android/prepare-assets.sh
+          android/build-deps.sh
+
+      - name: Assemble Android APK
+        run: |
+          gradle -p "$RUNNER_TEMP/rnr/android" :app:assembleDebug --no-daemon
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: rnr-android-debug-apk
+          path: \${{ runner.temp }}/rnr/android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
