@@ -1,0 +1,260 @@
+diff -ruN rnr_original_review/rnr-trunk/.github/workflows/rnr-android.yml rnr_android_review/rnr-trunk/.github/workflows/rnr-android.yml
+--- rnr_original_review/rnr-trunk/.github/workflows/rnr-android.yml	1970-01-01 00:00:00.000000000 +0000
++++ rnr_android_review/rnr-trunk/.github/workflows/rnr-android.yml	2026-12-17 02:56:38.000000000 +0000
+@@ -0,0 +1,72 @@
++name: RNR Android
++
++on:
++  workflow_dispatch:
++  push:
++    paths:
++      - 'CMakeLists.txt'
++      - 'CMake/**'
++      - 'Projects/**'
++      - 'Dependencies/**'
++      - 'Content/RNR/**'
++      - 'android/**'
++      - '.github/workflows/rnr-android.yml'
++
++permissions:
++  contents: read
++
++jobs:
++  android-arm64:
++    runs-on: ubuntu-24.04
++    timeout-minutes: 180
++    steps:
++      - name: Check out source and Luau submodule
++        uses: actions/checkout@v4
++        with:
++          submodules: recursive
++
++      - name: Set up Java
++        uses: actions/setup-java@v4
++        with:
++          distribution: temurin
++          java-version: '17'
++
++      - name: Set up Android SDK
++        uses: android-actions/setup-android@v4
++
++      - name: Install SDK, NDK, and CMake packages
++        run: |
++          sdkmanager --install \
++            "platforms;android-35" \
++            "build-tools;35.0.0" \
++            "cmake;3.22.1" \
++            "ndk;27.2.12479018"
++          echo "ANDROID_NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> "$GITHUB_ENV"
++
++      - name: Set up Gradle
++        uses: gradle/actions/setup-gradle@v4
++        with:
++          gradle-version: '8.7'
++
++      - name: Install native build tools
++        run: |
++          sudo apt-get update
++          sudo apt-get install -y build-essential cmake ninja-build pkg-config zip unzip curl git
++
++      - name: Prepare Android native dependencies
++        env:
++          CMAKE_BUILD_PARALLEL_LEVEL: '2'
++        run: |
++          test -d "$ANDROID_NDK_HOME"
++          android/build-deps.sh
++
++      - name: Build debug APK
++        run: gradle -p android :app:assembleDebug --no-daemon
++
++      - name: Upload APK
++        uses: actions/upload-artifact@v4
++        with:
++          name: rnr-android-debug-apk
++          path: android/app/build/outputs/apk/debug/app-debug.apk
++          if-no-files-found: error
++          retention-days: 14
+diff -ruN rnr_original_review/rnr-trunk/.gitignore rnr_android_review/rnr-trunk/.gitignore
+--- rnr_original_review/rnr-trunk/.gitignore	2024-09-02 08:42:46.000000000 +0000
++++ rnr_android_review/rnr-trunk/.gitignore	2026-12-17 02:53:18.000000000 +0000
+@@ -13,4 +13,9 @@
+ Disassembly
+ .vscode
+ *.log
+-Content/Roblox
+\ No newline at end of file
++Content/Roblox
++# Android cross-build outputs
++/android/.deps/
++/android/.gradle/
++/android/app/build/
++/android/local.properties
+diff -ruN rnr_original_review/rnr-trunk/CMakeLists.txt rnr_android_review/rnr-trunk/CMakeLists.txt
+--- rnr_original_review/rnr-trunk/CMakeLists.txt	2024-09-02 08:42:46.000000000 +0000
++++ rnr_android_review/rnr-trunk/CMakeLists.txt	2026-12-17 02:53:18.000000000 +0000
+@@ -10,6 +10,7 @@
+ option(COMPILE_STUDIO "Compile the RNR studio" ON)
+ option(COMPILE_SERVER "Compile the RNR server" ON)
+ option(COMPILE_UTEST "Compile the RNR UTest system" ON)
++option(RNR_BUILD_ANDROID "Build the Android native player" OFF)
+ 
+ set(DEPENDENCIES_DIR ${CMAKE_SOURCE_DIR}/Dependencies)
+ set(CMAKE_INSTALL_PREFIX ${CMAKE_BINARY_DIR}/dist)
+diff -ruN rnr_original_review/rnr-trunk/Projects/Client/Android/CMakeLists.txt rnr_android_review/rnr-trunk/Projects/Client/Android/CMakeLists.txt
+--- rnr_original_review/rnr-trunk/Projects/Client/Android/CMakeLists.txt	1970-01-01 00:00:00.000000000 +0000
++++ rnr_android_review/rnr-trunk/Projects/Client/Android/CMakeLists.txt	2026-12-17 02:53:18.000000000 +0000
+@@ -0,0 +1,24 @@
++add_library(RNRMobile SHARED
++    Source/RNRMobileNative.cpp
++)
++
++target_include_directories(RNRMobile PRIVATE
++    ${CMAKE_SOURCE_DIR}/Projects/Engine/Header
++)
++
++target_link_libraries(RNRMobile PRIVATE
++    Engine
++    OgreBites
++    android
++    log
++    EGL
++    GLESv2
++)
++
++target_compile_features(RNRMobile PRIVATE cxx_std_20)
++target_compile_options(RNRMobile PRIVATE -fexceptions -frtti)
++set_target_properties(RNRMobile PROPERTIES
++    OUTPUT_NAME "RNRMobile"
++    CXX_VISIBILITY_PRESET hidden
++    VISIBILITY_INLINES_HIDDEN YES
++)
+diff -ruN rnr_original_review/rnr-trunk/Projects/Client/Android/Source/RNRMobileNative.cpp rnr_android_review/rnr-trunk/Projects/Client/Android/Source/RNRMobileNative.cpp
+--- rnr_original_review/rnr-trunk/Projects/Client/Android/Source/RNRMobileNative.cpp	1970-01-01 00:00:00.000000000 +0000
++++ rnr_android_review/rnr-trunk/Projects/Client/Android/Source/RNRMobileNative.cpp	2026-12-17 02:57:37.000000000 +0000
+@@ -0,0 +1,241 @@
++#include <jni.h>
++#include <android/asset_manager_jni.h>
++#include <android/native_window_jni.h>
++#include <android/log.h>
++
++#include <OgreApplicationContext.h>
++#include <Ogre.h>
++
++#include <App/InputManager.hpp>
++#include <App/V8/World/World.hpp>
++#include <App/V8/DataModel/PartInstance.hpp>
++#include <App/V8/DataModel/Camera.hpp>
++#include <Network/Players.hpp>
++#include <Network/Player.hpp>
++
++#include <algorithm>
++#include <chrono>
++#include <memory>
++#include <string>
++
++#define RNR_LOGI(...) __android_log_print(ANDROID_LOG_INFO,  "RNRMobile", __VA_ARGS__)
++#define RNR_LOGE(...) __android_log_print(ANDROID_LOG_ERROR, "RNRMobile", __VA_ARGS__)
++
++namespace
++{
++    std::unique_ptr<OgreBites::ApplicationContextAndroid> g_app;
++    std::unique_ptr<RNR::World> g_world;
++    std::unique_ptr<RNR::IInputManager> g_input;
++    Ogre::SceneManager* g_scene = nullptr;
++    Ogre::Camera* g_renderCamera = nullptr;
++    Ogre::SceneNode* g_cameraNode = nullptr;
++    ANativeWindow* g_nativeWindow = nullptr;
++    std::chrono::steady_clock::time_point g_lastFrame;
++    bool g_paused = false;
++
++    void releaseRuntime()
++    {
++        g_paused = true;
++        g_input.reset();
++        g_world.reset(); // Stops and joins RNR's physics thread before OGRE is shut down.
++        g_scene = nullptr;
++        g_renderCamera = nullptr;
++        g_cameraNode = nullptr;
++        if (g_app)
++        {
++            try { g_app->shutdown(); }
++            catch (...) { RNR_LOGE("Exception while shutting down OGRE"); }
++            g_app.reset();
++        }
++        if (g_nativeWindow)
++        {
++            ANativeWindow_release(g_nativeWindow);
++            g_nativeWindow = nullptr;
++        }
++    }
++
++    void createStarterWorld()
++    {
++        // A small local test scene makes the Android port observable without a server.
++        auto* floor = new RNR::PartInstance();
++        floor->setName("Baseplate");
++        floor->setSize(Ogre::Vector3(64.0f, 1.0f, 64.0f));
++        floor->getCFrame().setPosition(Ogre::Vector3(0.0f, -0.5f, 0.0f));
++        floor->setAnchored(true);
++        floor->setParent(g_world->getWorkspace());
++
++        auto* players = static_cast<RNR::Players*>(g_world->getDatamodel()->getService("Players"));
++        if (players)
++        {
++            RNR::Player* localPlayer = players->createLocalPlayer(1);
++            if (localPlayer)
++                localPlayer->loadCharacter();
++        }
++
++        RNR::Camera* camera = g_world->getWorkspace()->getCurrentCamera();
++        if (camera)
++        {
++            RNR::CoordinateFrame frame;
++            frame.setPosition(Ogre::Vector3(7.0f, 5.0f, 8.0f));
++            frame.lookAt(Ogre::Vector3(0.0f, 1.0f, 0.0f));
++            camera->setCFrame(frame);
++        }
++        g_world->getRunService()->run();
++    }
++
++    bool startRuntime(JNIEnv* env, jobject assetManager, jobject surface)
++    {
++        releaseRuntime();
++
++        AAssetManager* nativeAssets = AAssetManager_fromJava(env, assetManager);
++        g_nativeWindow = ANativeWindow_fromSurface(env, surface);
++        if (!nativeAssets || !g_nativeWindow)
++        {
++            RNR_LOGE("Could not obtain Android assets or native window");
++            releaseRuntime();
++            return false;
++        }
++
++        try
++        {
++            g_app = std::make_unique<OgreBites::ApplicationContextAndroid>("RNR");
++            g_app->initAppForAndroid(nativeAssets, g_nativeWindow);
++
++            g_scene = g_app->getRoot()->createSceneManager();
++            g_scene->setAmbientLight(Ogre::ColourValue(0.75f, 0.75f, 0.75f));
++
++            g_renderCamera = g_scene->createCamera("RNRMobileCamera");
++            g_renderCamera->setNearClipDistance(0.1f);
++            g_renderCamera->setFarClipDistance(1000.0f);
++            g_renderCamera->setAutoAspectRatio(true);
++            g_renderCamera->setFOVy(Ogre::Degree(70.0f));
++
++            g_cameraNode = g_scene->getRootSceneNode()->createChildSceneNode("RNRMobileCameraNode");
++            g_cameraNode->attachObject(g_renderCamera);
++            g_app->getRenderWindow()->addViewport(g_renderCamera);
++
++            g_world = std::make_unique<RNR::World>(g_app->getRoot(), g_scene, true);
++            g_input = std::make_unique<RNR::IInputManager>();
++            g_input->setWorld(g_world.get());
++            g_world->setInputManager(g_input.get());
++
++            createStarterWorld();
++            g_lastFrame = std::chrono::steady_clock::now();
++            g_paused = false;
++            RNR_LOGI("RNR Android runtime initialized");
++            return true;
