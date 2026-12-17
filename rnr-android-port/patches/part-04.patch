@@ -1,14 +1,14 @@
 +            return true;
 +        });
-
++
 +        surfaceView.setOnTouchListener((view, event) -> {
 +            float x = event.getX();
 +            float y = event.getY();
 +            int action = event.getActionMasked();
-
++
 +            // The right 60% of the screen is the camera-look area.
 +            if (x < view.getWidth() * 0.40f) return true;
-
++
 +            if (action == MotionEvent.ACTION_DOWN) {
 +                draggingCamera = true;
 +                lastTouchX = x;
@@ -29,26 +29,26 @@
 +            }
 +            return true;
 +        });
-
++
 +        setContentView(layout);
 +    }
-
++
 +    private int dp(float value) {
 +        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
 +    }
-
++
 +    @Override
 +    public void surfaceCreated(SurfaceHolder holder) {
 +        Surface surface = holder.getSurface();
 +        runtimeStarted = nativeStart(getAssets(), surface);
 +        if (runtimeStarted) startRenderLoop();
 +    }
-
++
 +    @Override
 +    public void surfaceChanged(SurfaceHolder holder, int format, int width, int height) {
 +        // OGRE receives the current native surface dimensions from Android.
 +    }
-
++
 +    @Override
 +    public void surfaceDestroyed(SurfaceHolder holder) {
 +        stopRenderLoop();
@@ -58,7 +58,7 @@
 +            runtimeStarted = false;
 +        }
 +    }
-
++
 +    private void startRenderLoop() {
 +        stopRenderLoop();
 +        if (!runtimeStarted) return;
@@ -66,18 +66,18 @@
 +        renderLoopActive = true;
 +        handler.post(renderLoop);
 +    }
-
++
 +    private void stopRenderLoop() {
 +        renderLoopActive = false;
 +        handler.removeCallbacks(renderLoop);
 +    }
-
++
 +    @Override
 +    protected void onResume() {
 +        super.onResume();
 +        if (runtimeStarted) startRenderLoop();
 +    }
-
++
 +    @Override
 +    protected void onPause() {
 +        stopRenderLoop();
@@ -87,7 +87,7 @@
 +        }
 +        super.onPause();
 +    }
-
++
 +    @Override
 +    protected void onDestroy() {
 +        stopRenderLoop();
@@ -97,7 +97,7 @@
 +        }
 +        super.onDestroy();
 +    }
-
++
 +    public static native boolean nativeStart(android.content.res.AssetManager assets, Surface surface);
 +    public static native void nativeRender();
 +    public static native void nativeSetMove(boolean enabled);
@@ -111,7 +111,7 @@ diff -ruN rnr_original_review/rnr-trunk/android/build-deps.sh rnr_android_review
 @@ -0,0 +1,79 @@
 +#!/usr/bin/env bash
 +set -euo pipefail
-
++
 +ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 +ANDROID_DIR="$ROOT/android"
 +DEPS_DIR="$ANDROID_DIR/.deps"
@@ -120,12 +120,12 @@ diff -ruN rnr_original_review/rnr-trunk/android/build-deps.sh rnr_android_review
 +OGRE_SRC="$DEPS_DIR/ogre-1.12.13"
 +OGRE_BUILD="$DEPS_DIR/ogre-build"
 +OGRE_INSTALL="$DEPS_DIR/ogre"
-
++
 +if [[ -z "${ANDROID_NDK_HOME:-}" || ! -d "$ANDROID_NDK_HOME" ]]; then
 +  echo "ERROR: define ANDROID_NDK_HOME with your Android NDK folder." >&2
 +  exit 1
 +fi
-
++
 +if [[ ! -x "$VCPKG_DIR/vcpkg" ]]; then
 +  mkdir -p "$DEPS_DIR"
 +  if [[ ! -d "$VCPKG_DIR/.git" ]]; then
@@ -133,17 +133,17 @@ diff -ruN rnr_original_review/rnr-trunk/android/build-deps.sh rnr_android_review
 +  fi
 +  "$VCPKG_DIR/bootstrap-vcpkg.sh" -disableMetrics
 +fi
-
++
 +"$VCPKG_DIR/vcpkg" install \
 +  --triplet arm64-android \
 +  --x-manifest-root="$ANDROID_DIR" \
 +  --x-install-root="$DEPS_DIR/vcpkg_installed"
-
++
 +if [[ ! -d "$OGRE_SRC/.git" ]]; then
 +  rm -rf "$OGRE_SRC"
 +  git clone --depth 1 --branch v1.12.13 https://github.com/OGRECave/ogre.git "$OGRE_SRC"
 +fi
-
++
 +cmake -S "$OGRE_SRC" -B "$OGRE_BUILD" \
 +  -DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
 +  -DCMAKE_INSTALL_PREFIX="$OGRE_INSTALL" \
@@ -167,23 +167,23 @@ diff -ruN rnr_original_review/rnr-trunk/android/build-deps.sh rnr_android_review
 +  -DOGRE_BUILD_TOOLS=OFF \
 +  -DOGRE_BUILD_DEPENDENCIES=OFF \
 +  -DOGRE_BUILD_PLUGIN_FREEIMAGE=OFF
-
++
 +cmake --build "$OGRE_BUILD" --config Release --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-2}"
 +cmake --install "$OGRE_BUILD" --config Release
-
++
 +mkdir -p "$ANDROID_DIR/app/src/main/assets/shaders"
 +if [[ -d "$OGRE_SRC/Media/RTShaderLib" ]]; then
 +  cp -a "$OGRE_SRC/Media/RTShaderLib/." "$ANDROID_DIR/app/src/main/assets/shaders/"
 +fi
-
++
 +# The RNR submodule is absent from ZIP downloads, so fetch it when necessary.
 +if [[ ! -f "$ROOT/Dependencies/Luau/CMakeLists.txt" ]]; then
 +  rm -rf "$ROOT/Dependencies/Luau"
 +  git clone --depth 1 https://github.com/luau-lang/luau.git "$ROOT/Dependencies/Luau"
 +fi
-
++
 +"$ANDROID_DIR/prepare-assets.sh"
-
++
 +echo
 +echo "Android dependencies prepared. Open $ANDROID_DIR in Android Studio and build the app."
 +echo "OGRE installed at: $OGRE_INSTALL"
@@ -209,26 +209,26 @@ diff -ruN rnr_original_review/rnr-trunk/android/prepare-assets.sh rnr_android_re
 @@ -0,0 +1,23 @@
 +#!/usr/bin/env bash
 +set -euo pipefail
-
++
 +ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 +ASSETS="$ROOT/android/app/src/main/assets"
-
++
 +if [[ ! -d "$ROOT/Content/RNR" ]]; then
 +  echo "ERROR: Content/RNR is missing from this RNR source tree." >&2
 +  exit 1
 +fi
-
++
 +mkdir -p "$ASSETS/content"
 +cp -a "$ROOT/Content/RNR/." "$ASSETS/content/"
-
++
 +if [[ ! -d "$ASSETS/shaders" || -z "$(find "$ASSETS/shaders" -mindepth 1 -maxdepth 1 -print -quit 2>/dev/null)" ]]; then
 +  echo "WARNING: OGRE RTShaderLib assets are not installed yet. Run android/build-deps.sh first." >&2
 +fi
-
++
 +if [[ ! -f "$ROOT/Dependencies/Luau/CMakeLists.txt" ]]; then
 +  echo "WARNING: Dependencies/Luau is missing. android/build-deps.sh will fetch it." >&2
 +fi
-
++
 +echo "RNR Android assets prepared in $ASSETS"
 diff -ruN rnr_original_review/rnr-trunk/android/settings.gradle rnr_android_review/rnr-trunk/android/settings.gradle
 --- rnr_original_review/rnr-trunk/android/settings.gradle	1970-01-01 00:00:00.000000000 +0000
@@ -265,3 +265,4 @@ diff -ruN rnr_original_review/rnr-trunk/android/vcpkg.json rnr_android_review/rn
 +    "zlib"
 +  ]
 +}
++
