@@ -33,9 +33,9 @@ jobs:
           patch --batch --forward -p2 -d "$RUNNER_TEMP/rnr" < "$RUNNER_TEMP/rnr-android.patch"
           test -f "$RUNNER_TEMP/rnr/android/app/build.gradle"
           test -f "$RUNNER_TEMP/rnr/Projects/Client/Android/CMakeLists.txt"
-          grep -q -- "-DOGRE_BUILD_COMPONENT_JAVA=OFF" "$RUNNER_TEMP/rnr/android/build-deps.sh"
-          grep -q -- "-DOGRE_BUILD_COMPONENT_OVERLAY_IMGUI=OFF" "$RUNNER_TEMP/rnr/android/build-deps.sh"
-          grep -q -- "-DOGRE_BUILD_PLUGIN_DOT_SCENE=OFF" "$RUNNER_TEMP/rnr/android/build-deps.sh"
+          grep -q -- "-DOGRE_BUILD_COMPONENT_JAVA:BOOL=OFF" "$RUNNER_TEMP/rnr/android/build-deps.sh"
+          grep -q -- "-DOGRE_BUILD_COMPONENT_OVERLAY_IMGUI:BOOL=OFF" "$RUNNER_TEMP/rnr/android/build-deps.sh"
+          grep -q -- "-DOGRE_BUILD_PLUGIN_DOT_SCENE:BOOL=OFF" "$RUNNER_TEMP/rnr/android/build-deps.sh"
 
       - name: Set up Java 17
         uses: actions/setup-java@v4
