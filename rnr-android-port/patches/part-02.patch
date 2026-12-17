@@ -1,0 +1,183 @@
++        }
++        catch (const Ogre::Exception& e)
++        {
++            RNR_LOGE("OGRE initialization failed: %s", e.getFullDescription().c_str());
++        }
++        catch (const std::exception& e)
++        {
++            RNR_LOGE("RNR initialization failed: %s", e.what());
++        }
++        catch (...)
++        {
++            RNR_LOGE("Unknown initialization failure");
++        }
++
++        releaseRuntime();
++        return false;
++    }
++}
++
++extern "C"
++{
++JNIEXPORT jboolean JNICALL
++Java_com_aemarcos_rnr_MainActivity_nativeStart(JNIEnv* env, jclass, jobject assets, jobject surface)
++{
++    return startRuntime(env, assets, surface) ? JNI_TRUE : JNI_FALSE;
++}
++
++JNIEXPORT void JNICALL
++Java_com_aemarcos_rnr_MainActivity_nativeRender(JNIEnv*, jclass)
++{
++    if (!g_app || !g_world || g_paused)
++        return;
++
++    const auto now = std::chrono::steady_clock::now();
++    const float delta = std::clamp(
++        std::chrono::duration<float>(now - g_lastFrame).count(), 0.001f, 0.05f);
++    g_lastFrame = now;
++
++    try
++    {
++        g_app->pollEvents();
++        g_world->preRender(delta);
++
++        if (g_cameraNode && g_world->getWorkspace()->getCurrentCamera())
++        {
++            const RNR::CoordinateFrame& frame = g_world->getWorkspace()->getCurrentCamera()->getCFrame();
++            g_cameraNode->setPosition(frame.getPosition());
++            g_cameraNode->setOrientation(Ogre::Quaternion(frame.getRotation()));
++        }
++
++        g_app->getRoot()->renderOneFrame();
++    }
++    catch (const Ogre::Exception& e)
++    {
++        RNR_LOGE("Render error: %s", e.getFullDescription().c_str());
++        g_paused = true;
++    }
++    catch (const std::exception& e)
++    {
++        RNR_LOGE("Frame error: %s", e.what());
++        g_paused = true;
++    }
++}
++
++JNIEXPORT void JNICALL
++Java_com_aemarcos_rnr_MainActivity_nativeSetMove(JNIEnv*, jclass, jboolean enabled)
++{
++    if (!g_input)
++        return;
++    if (enabled)
++        g_input->keyDown('W');
++    else
++        g_input->keyUp('W');
++}
++
++JNIEXPORT void JNICALL
++Java_com_aemarcos_rnr_MainActivity_nativeLook(JNIEnv*, jclass, jfloat dx, jfloat dy)
++{
++    if (!g_input || !g_world)
++        return;
++
++    const float frameDelta = std::max(g_world->getLastDelta(), 0.001f);
++    constexpr float radiansPerPixel = 0.006f;
++    g_input->mouseSecondaryState(true);
++    g_input->mouseMoveRelative((dx * radiansPerPixel) / frameDelta,
++                               (dy * radiansPerPixel) / frameDelta);
++    g_input->mouseSecondaryState(false);
++}
++
++JNIEXPORT void JNICALL
++Java_com_aemarcos_rnr_MainActivity_nativePause(JNIEnv*, jclass, jboolean paused)
++{
++    g_paused = paused == JNI_TRUE;
++    if (g_world)
++    {
++        if (g_paused)
++        {
++            if (g_input)
++                g_input->keyUp('W');
++            g_world->getRunService()->pause();
++        }
++        else
++        {
++            g_world->getRunService()->unpause();
++            g_lastFrame = std::chrono::steady_clock::now();
++        }
++    }
++}
++
++JNIEXPORT void JNICALL
++Java_com_aemarcos_rnr_MainActivity_nativeStop(JNIEnv*, jclass)
++{
++    releaseRuntime();
++}
++}
+diff -ruN rnr_original_review/rnr-trunk/Projects/Client/CMakeLists.txt rnr_android_review/rnr-trunk/Projects/Client/CMakeLists.txt
+--- rnr_original_review/rnr-trunk/Projects/Client/CMakeLists.txt	2024-09-02 08:42:46.000000000 +0000
++++ rnr_android_review/rnr-trunk/Projects/Client/CMakeLists.txt	2026-12-17 03:25:36.119105369 +0000
+@@ -1,4 +1,12 @@
+ include_directories(${CMAKE_BINARY_DIR})
++
++# The Android player is a JNI/OGRE application and does not use the desktop Qt widgets.
++if(ANDROID AND RNR_BUILD_ANDROID)
++    set(COMPILE_PLAYER OFF CACHE BOOL "Compile the desktop RNR player" FORCE)
++    set(COMPILE_STUDIO OFF CACHE BOOL "Compile RNR Studio" FORCE)
++    set(COMPILE_SERVER OFF CACHE BOOL "Compile the RNR server" FORCE)
++    set(COMPILE_UTEST OFF CACHE BOOL "Compile the RNR UTest system" FORCE)
++endif()
+ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR})
+ 
+ option(FORCE_ENABLE_VSYNC ON)
+@@ -36,3 +44,8 @@
+ if(COMPILE_SERVER)
+     add_subdirectory(Server)
+ endif()
++
++# Build the native JNI/OGRE mobile client without the desktop Qt widgets.
++if(ANDROID AND RNR_BUILD_ANDROID)
++    add_subdirectory(Android)
++endif()
+diff -ruN rnr_original_review/rnr-trunk/Projects/Engine/Source/App/InputManager.cpp rnr_android_review/rnr-trunk/Projects/Engine/Source/App/InputManager.cpp
+--- rnr_original_review/rnr-trunk/Projects/Engine/Source/App/InputManager.cpp	2024-09-02 08:42:46.000000000 +0000
++++ rnr_android_review/rnr-trunk/Projects/Engine/Source/App/InputManager.cpp	2026-12-17 02:53:34.000000000 +0000
+@@ -7,6 +7,9 @@
+ {
+     IInputManager::IInputManager()
+     {
++        m_world = nullptr;
++        m_mouseDX = 0.0f;
++        m_mouseDY = 0.0f;
+         state.mouse_primary = false;
+         state.mouse_secondary = false;
+         state.mouse_middle = false;
+@@ -41,6 +44,9 @@
++        }
++        else
++        {
++            g_world->getRunService()->unpause();
++            g_lastFrame = std::chrono::steady_clock::now();
++        }
++    }
++}
+diff -ruN rnr_original_review/rnr-trunk/Projects/Engine/Source/App/V8/DataModel/PartInstance.cpp rnr_android_review/rnr-trunk/Projects/Engine/Source/App/V8/DataModel/PartInstance.cpp
+--- rnr_original_review/rnr-trunk/Projects/Engine/Source/App/V8/DataModel/PartInstance.cpp	2024-09-02 08:42:46.000000000 +0000
++++ rnr_android_review/rnr-trunk/Projects/Engine/Source/App/V8/DataModel/PartInstance.cpp	2026-12-17 02:55:23.000000000 +0000
+@@ -41,6 +41,9 @@
+         m_color = Ogre::Vector4(0.63, 0.64, 0.63, 1.0);
+         m_transparency = 0.0;
+         m_reflectance = 0.0;
++        m_anchored = false;
++        m_brickColor = 194;
++        m_position = Ogre::Vector3::ZERO;
+         
+         for(int i = 0; i < __NORM_COUNT; i++)
+         {
+@@ -41,6 +41,7 @@
++        m_anchored = false;
++        m_brickColor = 194;
++        m_position = Ogre::Vector3::ZERO;
++        
++        for(int i = 0; i < __NORM_COUNT; i++)
++        {
+***
