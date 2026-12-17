@@ -177,7 +177,7 @@ diff -ruN rnr_original_review/rnr-trunk/Projects/Client/Android/Source/RNRMobile
 +        g_cameraNode = nullptr;
 +        if (g_app)
 +        {
-+            try { g_app->shutdown(); }
++            try { g_app->closeApp(); }
 +            catch (...) { RNR_LOGE("Exception while shutting down OGRE"); }
 +            g_app.reset();
 +        }

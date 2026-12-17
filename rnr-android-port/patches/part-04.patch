@@ -108,7 +108,7 @@
 diff -ruN rnr_original_review/rnr-trunk/android/build-deps.sh rnr_android_review/rnr-trunk/android/build-deps.sh
 --- rnr_original_review/rnr-trunk/android/build-deps.sh	1970-01-01 00:00:00.000000000 +0000
 +++ rnr_android_review/rnr-trunk/android/build-deps.sh	2026-12-17 02:54:06.000000000 +0000
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,88 @@
 +#!/usr/bin/env bash
 +set -euo pipefail
 +
@@ -156,7 +156,6 @@ diff -ruN rnr_original_review/rnr-trunk/android/build-deps.sh rnr_android_review
 +  -DOGRE_BUILD_RENDERSYSTEM_GLES2=ON \
 +  -DOGRE_BUILD_RENDERSYSTEM_GL=OFF \
 +  -DOGRE_BUILD_RENDERSYSTEM_GL3PLUS=OFF \
-+  -DOGRE_BUILD_RENDERSYSTEM_GLES=OFF \
 +  -DOGRE_BUILD_COMPONENT_BITES=ON \
 +  -DOGRE_BUILD_COMPONENT_OVERLAY=ON \
 +  -DOGRE_BUILD_COMPONENT_RTSHADERSYSTEM=ON \
