@@ -1,0 +1,261 @@
+         m_lastDelta = timestep;
+         if(m_runService && m_runService->getRunning() && !m_runService->getPaused())
+             m_ngine->updateTreeRender();
+diff -ruN rnr_original_review/rnr-trunk/Projects/Engine/Source/Network/Player.cpp rnr_android_review/rnr-trunk/Projects/Engine/Source/Network/Player.cpp
+--- rnr_original_review/rnr-trunk/Projects/Engine/Source/Network/Player.cpp	2024-09-02 08:42:46.000000000 +0000
++++ rnr_android_review/rnr-trunk/Projects/Engine/Source/Network/Player.cpp	2026-12-17 02:56:11.000000000 +0000
+@@ -51,10 +51,13 @@
+ 
+         Humanoid *character_humanoid = new Humanoid();
+         character_humanoid->setParent(m_character);
+-        m_character->makeJoints();
+-        character_humanoid->buildJoints();
+ 
++        // Parent the complete model into Workspace first. This propagates the
++        // World to its descendants and runs Humanoid::lateInit(), which creates
++        // the Bullet ghost object and character controller used by buildJoints.
+         m_character->setParent(world->getWorkspace());
++        m_character->makeJoints();
++        character_humanoid->buildJoints();
+ 
+         Camera *player_camera = world->getWorkspace()->getCurrentCamera();
+         player_camera->setCFrame(CoordinateFrame());
+diff -ruN rnr_original_review/rnr-trunk/android/README.md rnr_android_review/rnr-trunk/android/README.md
+--- rnr_original_review/rnr-trunk/android/README.md	1970-01-01 00:00:00.000000000 +0000
++++ rnr_android_review/rnr-trunk/android/README.md	2026-12-17 02:57:37.000000000 +0000
+@@ -0,0 +1,67 @@
++# RNR Android (experimental native port)
++
++This folder adds an Android ARM64 client shell for the RNR source tree. It uses
++Android's `SurfaceView`/JNI and OGRE's Android application context; it does not
++attempt to embed the desktop Qt Player or Studio.
++
++## Current scope
++
++- Native Android target: `RNRMobile` (`arm64-v8a`, Android 9 / API 28+).
++- OGRE GLES2 renderer, with ordinary `Ogre::Entity` objects on Android instead
++  of the desktop hardware-instancing path.
++- Local test scene: baseplate, one local R6-like test character, an **AVANZAR**
++  touch button, and drag-to-look camera control.
++- Existing RNR world and Bullet physics are reused.
++
++This is an **experimental source port**, not a verified release APK. The source
++archive did not include built Android libraries, the Luau submodule contents,
++or a configured Android SDK/NDK. The build workflow below prepares these
++components. A successful CI build and a device test are still required before
++calling it compatible with a particular phone.
++
++## Build with GitHub Actions
++
++1. Push this source tree to a GitHub repository, keeping the new
++   `.github/workflows/rnr-android.yml` file.
++2. Open **Actions → RNR Android → Run workflow**.
++3. When the build finishes, open its run and download the
++   `rnr-android-debug-apk` artifact.
++4. Install `app-debug.apk` on an ARM64 Android device (Android 9 or newer).
++
++The first build downloads and compiles vcpkg dependencies, Luau, and OGRE for
++Android. It is therefore significantly heavier than a normal Gradle build.
++
++## Build locally on Linux
++
++Requirements: Android SDK Platform 35, Android NDK `27.2.12479018`, CMake
++`3.22.1`, Ninja, Git, Java 17, Gradle 8.7, and enough free disk space to build
++OGRE and the native dependencies.
++
++From the repository root:
++
++```bash
++export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/27.2.12479018"
++chmod +x android/build-deps.sh android/prepare-assets.sh
++android/build-deps.sh
++cd android
++gradle :app:assembleDebug
++```
++
++APK output:
++
++```text
++android/app/build/outputs/apk/debug/app-debug.apk
++```
++
++## Known limitations
++
++- The Android shell is a local runtime test, not a complete multiplayer client.
++- RNR's current Humanoid is a Bullet kinematic character controller with a
++  ghost collider. Its collision mask excludes other character colliders, and
++  the torso is anchored. **There is no classic 2014 player-to-player Fling in
++  this source.**
++- Bullet is used for world-part physics, but this is not Roblox's retired
++  Spring Physics solver. The Android port does not change that fact.
++- The Android target has not been compiled or run on a physical device in this
++  environment. Treat build errors and device-specific GLES2 issues as open
++  until the workflow and a real-device smoke test pass.
+diff -ruN rnr_original_review/rnr-trunk/android/app/build.gradle rnr_android_review/rnr-trunk/android/app/build.gradle
+--- rnr_original_review/rnr-trunk/android/app/build.gradle	1970-01-01 00:00:00.000000000 +0000
++++ rnr_android_review/rnr-trunk/android/app/build.gradle	2026-12-17 02:55:23.000000000 +0000
+@@ -0,0 +1,54 @@
++plugins {
++    id 'com.android.application'
++}
++
++android {
++    namespace 'com.aemarcos.rnr'
++    compileSdk 35
++    ndkVersion '27.2.12479018'
++
++    defaultConfig {
++        applicationId 'com.aemarcos.rnr'
++        minSdk 28
++        targetSdk 35
++        versionCode 1
++        versionName '0.1.0-android-port'
++
++        ndk {
++            abiFilters 'arm64-v8a'
++        }
++
++        externalNativeBuild {
++            cmake {
++                cppFlags '-std=c++20 -fexceptions -frtti'
++                arguments '-DRNR_BUILD_ANDROID=ON',
++                          '-DCOMPILE_PLAYER=OFF',
++                          '-DCOMPILE_STUDIO=OFF',
++                          '-DCOMPILE_SERVER=OFF',
++                          '-DCOMPILE_UTEST=OFF',
++                          "-DCMAKE_PREFIX_PATH=${rootProject.projectDir}/.deps/vcpkg_installed/arm64-android;${rootProject.projectDir}/.deps/ogre"
++                targets 'RNRMobile'
++            }
++        }
++    }
++
++    externalNativeBuild {
++        cmake {
++            // From android/app, two levels up is the RNR repository root.
++            path file('../../CMakeLists.txt')
++            version '3.22.1'
++        }
++    }
++
++    sourceSets {
++        main {
++            assets.srcDirs = ['src/main/assets']
++        }
++    }
++
++    packaging {
++        jniLibs {
++            useLegacyPackaging = true
++        }
++    }
++}
+diff -ruN rnr_original_review/rnr-trunk/android/app/src/main/AndroidManifest.xml rnr_android_review/rnr-trunk/android/app/src/main/AndroidManifest.xml
+--- rnr_original_review/rnr-trunk/android/app/src/main/AndroidManifest.xml	1970-01-01 00:00:00.000000000 +0000
++++ rnr_android_review/rnr-trunk/android/app/src/main/AndroidManifest.xml	2026-12-17 02:53:34.000000000 +0000
+@@ -0,0 +1,20 @@
++<?xml version="1.0" encoding="utf-8"?>
++<manifest xmlns:android="http://schemas.android.com/apk/res/android">
++    <uses-feature android:glEsVersion="0x00020000" android:required="true" />
++    <application
++        android:allowBackup="false"
++        android:label="RNR Classic"
++        android:theme="@android:style/Theme.Material.Light.NoActionBar"
++        android:usesCleartextTraffic="false">
++        <activity
++            android:name=".MainActivity"
++            android:configChanges="orientation|screenSize|keyboardHidden"
++            android:exported="true"
++            android:screenOrientation="sensorLandscape">
++            <intent-filter>
++                <action android:name="android.intent.action.MAIN" />
++                <category android:name="android.intent.category.LAUNCHER" />
++            </intent-filter>
++        </activity>
++    </application>
++</manifest>
+diff -ruN rnr_original_review/rnr-trunk/android/app/src/main/assets/resources.cfg rnr_android_review/rnr-trunk/android/app/src/main/assets/resources.cfg
+--- rnr_original_review/rnr-trunk/android/app/src/main/assets/resources.cfg	1970-01-01 00:00:00.000000000 +0000
++++ rnr_android_review/rnr-trunk/android/app/src/main/assets/resources.cfg	2026-12-17 02:54:06.000000000 +0000
+@@ -0,0 +1,5 @@
++[General]
++APKFileSystem=content
++
++[Internal]
++APKFileSystem=shaders
+diff -ruN rnr_original_review/rnr-trunk/android/app/src/main/java/com/aemarcos/rnr/MainActivity.java rnr_android_review/rnr-trunk/android/app/src/main/java/com/aemarcos/rnr/MainActivity.java
+--- rnr_original_review/rnr-trunk/android/app/src/main/java/com/aemarcos/rnr/MainActivity.java	1970-01-01 00:00:00.000000000 +0000
++++ rnr_android_review/rnr-trunk/android/app/src/main/java/com/aemarcos/rnr/MainActivity.java	2026-12-17 02:53:34.000000000 +0000
+@@ -0,0 +1,179 @@
++package com.aemarcos.rnr;
++
++import android.app.Activity;
++import android.os.Bundle;
++import android.os.Handler;
++import android.view.Gravity;
++import android.view.MotionEvent;
++import android.view.Surface;
++import android.view.SurfaceHolder;
++import android.view.SurfaceView;
++import android.view.View;
++import android.widget.Button;
++import android.widget.FrameLayout;
++
++public final class MainActivity extends Activity implements SurfaceHolder.Callback {
++    static {
++        System.loadLibrary("RNRMobile");
++    }
++
++    private final Handler handler = new Handler();
++    private SurfaceView surfaceView;
++    private boolean runtimeStarted = false;
++    private boolean renderLoopActive = false;
++    private boolean draggingCamera = false;
++    private float lastTouchX;
++    private float lastTouchY;
++
++    private final Runnable renderLoop = new Runnable() {
++        @Override
++        public void run() {
++            if (!renderLoopActive || !runtimeStarted) return;
++            nativeRender();
++            handler.postDelayed(this, 16L);
++        }
++    };
++
++    @Override
++    protected void onCreate(Bundle savedInstanceState) {
++        super.onCreate(savedInstanceState);
++        getWindow().getDecorView().setSystemUiVisibility(
++                View.SYSTEM_UI_FLAG_FULLSCREEN
++                | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
++                | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
++                | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
++                | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
++                | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
++
++        FrameLayout layout = new FrameLayout(this);
++        surfaceView = new SurfaceView(this);
++        surfaceView.getHolder().addCallback(this);
++        layout.addView(surfaceView, new FrameLayout.LayoutParams(
++                FrameLayout.LayoutParams.MATCH_PARENT,
++                FrameLayout.LayoutParams.MATCH_PARENT));
++
++        Button forward = new Button(this);
++        forward.setText("AVANZAR");
++        forward.setAllCaps(false);
++        FrameLayout.LayoutParams controls = new FrameLayout.LayoutParams(
++                dp(132), dp(64), Gravity.BOTTOM | Gravity.LEFT);
++        controls.setMargins(dp(20), 0, 0, dp(22));
++        layout.addView(forward, controls);
++        forward.setOnTouchListener((view, event) -> {
++            int action = event.getActionMasked();
++            if (action == MotionEvent.ACTION_DOWN) {
++                if (runtimeStarted) nativeSetMove(true);
++                return true;
++            }
++            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
++                if (runtimeStarted) nativeSetMove(false);
++                view.performClick();
++                return true;
++            }
++
