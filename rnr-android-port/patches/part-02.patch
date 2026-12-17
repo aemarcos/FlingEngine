@@ -151,15 +151,6 @@ diff -ruN rnr_original_review/rnr-trunk/Projects/Engine/Source/App/InputManager.
          state.mouse_primary = false;
          state.mouse_secondary = false;
          state.mouse_middle = false;
-@@ -41,6 +44,9 @@
-+        }
-+        else
-+        {
-+            g_world->getRunService()->unpause();
-+            g_lastFrame = std::chrono::steady_clock::now();
-+        }
-+    }
-+}
 diff -ruN rnr_original_review/rnr-trunk/Projects/Engine/Source/App/V8/DataModel/PartInstance.cpp rnr_android_review/rnr-trunk/Projects/Engine/Source/App/V8/DataModel/PartInstance.cpp
 --- rnr_original_review/rnr-trunk/Projects/Engine/Source/App/V8/DataModel/PartInstance.cpp	2024-09-02 08:42:46.000000000 +0000
 +++ rnr_android_review/rnr-trunk/Projects/Engine/Source/App/V8/DataModel/PartInstance.cpp	2026-12-17 02:55:23.000000000 +0000
@@ -173,11 +164,97 @@ diff -ruN rnr_original_review/rnr-trunk/Projects/Engine/Source/App/V8/DataModel/
          
          for(int i = 0; i < __NORM_COUNT; i++)
          {
-@@ -41,6 +41,7 @@
-+        m_anchored = false;
-+        m_brickColor = 194;
-+        m_position = Ogre::Vector3::ZERO;
-+        
-+        for(int i = 0; i < __NORM_COUNT; i++)
-+        {
-***
+diff -ruN rnr_original_review/rnr-trunk/Projects/Engine/Source/App/V8/DataModel/Workspace.cpp rnr_android_review/rnr-trunk/Projects/Engine/Source/App/V8/DataModel/Workspace.cpp
+--- rnr_original_review/rnr-trunk/Projects/Engine/Source/App/V8/DataModel/Workspace.cpp	2024-09-02 08:42:46.000000000 +0000
++++ rnr_android_review/rnr-trunk/Projects/Engine/Source/App/V8/DataModel/Workspace.cpp	2026-12-17 02:56:11.000000000 +0000
+@@ -9,7 +9,13 @@
+     Workspace::Workspace() : ModelInstance()
+     {
+         setName("Workspace");
++#if defined(__ANDROID__)
++        // Use ordinary Ogre::Entity objects on mobile; GLES2 does not guarantee
++        // the desktop hardware-instancing path used by the original client.
++        m_batchMode = BATCH_DONT;
++#else
+         m_batchMode = BATCH_INSTANCED;
++#endif
+     }
+ 
+     void Workspace::lateInit()
+@@ -37,6 +43,10 @@
+ 
+     void Workspace::onDescendantAdded(Instance* childAdded)
+     {
++        // Forward to DataModel first so every descendant receives its World and
++        // lateInit() before Workspace creates render and physics objects.
++        ModelInstance::onDescendantAdded(childAdded);
++
+         PartInstance* part = dynamic_cast<PartInstance*>(childAdded);
+         if(part)
+         {
+@@ -110,7 +120,8 @@
+             }
+             world->getComPlicitNgine()->deletePhysicsPart(part);
+         }
+-        m_geomDirty = true;        
++        m_geomDirty = true;
++        ModelInstance::onDescendantRemoved(childRemoved);
+     }
+ 
+     Camera* Workspace::getCurrentCamera() const
+diff -ruN rnr_original_review/rnr-trunk/Projects/Engine/Source/App/V8/World/ComPlicitNgine.cpp rnr_android_review/rnr-trunk/Projects/Engine/Source/App/V8/World/ComPlicitNgine.cpp
+--- rnr_original_review/rnr-trunk/Projects/Engine/Source/App/V8/World/ComPlicitNgine.cpp	2024-09-02 08:42:46.000000000 +0000
++++ rnr_android_review/rnr-trunk/Projects/Engine/Source/App/V8/World/ComPlicitNgine.cpp	2026-12-17 02:55:23.000000000 +0000
+@@ -7,8 +7,8 @@
+ {
+     void ComPlicitNgine::thread()
+     {
+-        float delta;
+-        float time;
++        float delta = 0.0f;
++        float time = 0.0f;
+         while(m_world->getPhysicsShouldBeRunningPleaseStopIfItIsStillRunning())
+         {
+             delta = m_physicsTimer->getMicroseconds() / 1000000.0;
+@@ -39,7 +39,11 @@
+     ComPlicitNgine::ComPlicitNgine(World* world)
+     {
+         m_physicsTimer = new Ogre::Timer();
+-        m_physicsTime = 0.0;
++        m_lastPhysicsDelta = 0.0f;
++        m_physicsTime = 0.0f;
++        m_physicsTicks = 0;
++        m_sleepingObjects = 0;
++        m_activeObjects = 0;
+         m_dynamicsWorld = world->getDynamicsWorld();
+         m_world = world;
+ 
+diff -ruN rnr_original_review/rnr-trunk/Projects/Engine/Source/App/V8/World/World.cpp rnr_android_review/rnr-trunk/Projects/Engine/Source/App/V8/World/World.cpp
+--- rnr_original_review/rnr-trunk/Projects/Engine/Source/App/V8/World/World.cpp	2024-09-02 08:42:46.000000000 +0000
++++ rnr_android_review/rnr-trunk/Projects/Engine/Source/App/V8/World/World.cpp	2026-12-17 02:55:23.000000000 +0000
+@@ -49,6 +49,7 @@
+     }
+ 
+     World::World(Ogre::Root* ogre, Ogre::SceneManager* ogreSceneManager, bool hasRender)
++        : m_tmb(nullptr), m_lastDelta(0.0f), m_maxLoadProgress(0), m_loadProgress(0)
+     {
+         globalInit();
+         m_sceneHasRender = hasRender;
+@@ -82,8 +83,10 @@
+         m_runPhysics = true;
+         m_ngine = new ComPlicitNgine(this);
+ 
++#if !defined(__ANDROID__)
+         if(hasRender)
+             m_tmb = new TopMenuBar(this);
++#endif
+ 
+         Camera* start_cam = new Camera();
+         start_cam->setParent(m_workspace);
+@@ -228,7 +231,8 @@
+         Lua::ScriptContext* scriptctxt = dynamic_cast<Lua::ScriptContext*>(m_datamodel->findFirstChildOfType("ScriptContext"));
+         if(scriptctxt && m_runService && m_runService->getRunning() && !m_runService->getPaused())
+             scriptctxt->update();
+-        m_tmb->frame();
++        if(m_tmb)
++            m_tmb->frame();
