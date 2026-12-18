@@ -108,7 +108,7 @@
 diff -ruN rnr_original_review/rnr-trunk/android/build-deps.sh rnr_android_review/rnr-trunk/android/build-deps.sh
 --- rnr_original_review/rnr-trunk/android/build-deps.sh	1970-01-01 00:00:00.000000000 +0000
 +++ rnr_android_review/rnr-trunk/android/build-deps.sh	2026-12-17 02:54:06.000000000 +0000
-@@ -0,0 +1,108 @@
+@@ -0,0 +1,109 @@
 +#!/usr/bin/env bash
 +set -euo pipefail
 +
@@ -145,7 +145,7 @@ diff -ruN rnr_original_review/rnr-trunk/android/build-deps.sh rnr_android_review
 +fi
 +
 +BOOST_HEADERS_CONFIG_DIR="$VCPKG_INSTALL/share/boost_headers"
-+BOOST_HEADERS_CONFIG="$(find "$BOOST_HEADERS_CONFIG_DIR" -maxdepth 1 -type f \\
++BOOST_HEADERS_CONFIG="$(find "$BOOST_HEADERS_CONFIG_DIR" -maxdepth 1 -type f \
 +  \( -name "boost_headers-config.cmake" -o -name "boost_headersConfig.cmake" \) -print -quit 2>/dev/null || true)"
 +if [[ -z "$BOOST_HEADERS_CONFIG" ]]; then
 +  echo "ERROR: vcpkg did not install boost_headers CMake config in $BOOST_HEADERS_CONFIG_DIR." >&2
