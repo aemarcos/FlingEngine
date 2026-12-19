@@ -4111,7 +4111,9 @@ app.post('/api/catalog/models', (req, res) => {
   const filename = `${id}.glb`;
   fs.writeFileSync(path.join(CATALOG_MODEL_DIR, filename), decoded.buffer, { flag: 'wx' });
   const item = {
-    id, name, owner: session.username, assetType: 'model3d', modelFilename: filename,
+    id, name, owner: session.username, assetType: 'model3d',
+    category: req.body?.category === 'hairstyle' ? 'hairstyle' : 'accessory',
+    modelFilename: filename,
     modelMime: 'model/gltf-binary', placement: normalizePlacement(req.body?.placement),
     price: normalizeCreatorAssetPrice(req.body?.price), sales: 0, createdAt: new Date().toISOString()
   };
