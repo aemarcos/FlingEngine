@@ -16,7 +16,8 @@ class NetClient {
 public:
     ~NetClient() { disconnect(); }
 
-    bool connectToServer(const std::string& host, int port, std::string& errorOut);
+    bool connectToServer(const std::string& host, int port, std::string& errorOut,
+                          const std::atomic<bool>* cancelFlag = nullptr);
     void disconnect();
 
     bool isConnected() const { return connected_; }
