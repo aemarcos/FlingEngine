@@ -333,12 +333,12 @@ public class GameNativeActivity extends NativeActivity {
     private void renderGameChat() {
         if (chatTranscript == null) return;
         if (chatLines.isEmpty()) {
-            chatTranscript.setText("Todavía no hay mensajes.\\nSé el primero en saludar.");
+            chatTranscript.setText("Todavía no hay mensajes.\nSé el primero en saludar.");
             return;
         }
         StringBuilder transcript = new StringBuilder();
         for (String line : chatLines) {
-            if (transcript.length() > 0) transcript.append("\\n\\n");
+            if (transcript.length() > 0) transcript.append("\n\n");
             transcript.append(line);
         }
         chatTranscript.setText(transcript.toString());
@@ -744,4 +744,5 @@ public class GameNativeActivity extends NativeActivity {
                 });
             }
         });
-    }}
+    }
+}
