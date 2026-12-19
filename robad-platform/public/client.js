@@ -541,6 +541,11 @@ function makeAvatarPreviewModel() {
   group.userData.headPivot = headPivot;
   group.userData.rightArm = armPivots[1].children[0];
   group.userData.rigPivots = { headPivot, torsoPivot, armPivots, legPivots };
+  group.userData.previewCustomAvatarId = '';
+  group.userData.previewCustomAvatarToken = 0;
+  group.userData.previewCustomAvatarObject = null;
+  group.userData.previewCustomAvatarMixer = null;
+  group.userData.previewCustomAvatarPending = false;
   return group;
 }
 
@@ -652,6 +657,7 @@ async function unequipCustomAvatar() {
       await setAvatarCustomCharacter(localAvatar, null);
       await setAvatarAnimationPack(localAvatar, null);
     }
+    void refreshAvatarPreviewCustomBody();
     updateAvatarBodyControls();
     renderCatalog();
     showToast('Cuerpo 3D desequipado. Tu personaje clásico de Robad está activo.');
@@ -682,6 +688,7 @@ function updateAvatarPreviewAppearance() {
   }
   avatarPreviewGroup.scale.setScalar(avatarScale || 1);
   setAvatarPreviewFace(currentProfileFaceUrl());
+  void refreshAvatarPreviewCustomBody();
   if (avatarPreviewHeld) {
     avatarPreviewGroup.remove(avatarPreviewHeld);
     avatarPreviewHeld.traverse((object) => { object.geometry?.dispose(); object.material?.dispose(); });
@@ -704,6 +711,75 @@ function updateAvatarPreviewAppearance() {
     avatarPreviewHeld = group;
   }
   refreshAvatarPreviewAccessory();
+}
+
+/**
+ * The avatar editor's preview starts with a procedural 3D R6 body. If a
+ * creator GLB is equipped, show that same fitted 3D character in the preview
+ * instead of leaving the player looking at the old classic placeholder.
+ */
+async function refreshAvatarPreviewCustomBody() {
+  const group = avatarPreviewGroup;
+  if (!group) return;
+  const item = catalogItemsAll.find((entry) =>
+    entry.id === localUser?.equippedAvatarId &&
+    entry.assetType === 'avatar3d' &&
+    entry.modelUrl
+  ) || null;
+  const wantedId = item?.id || '';
+  if (group.userData.previewCustomAvatarId === wantedId) return;
+
+  const token = (group.userData.previewCustomAvatarToken || 0) + 1;
+  group.userData.previewCustomAvatarToken = token;
+  group.userData.previewCustomAvatarId = wantedId;
+  group.userData.previewCustomAvatarPending = Boolean(item);
+
+  const rig = group.userData.rigPivots;
+  const classicParts = [
+    rig?.headPivot, rig?.torsoPivot,
+    ...(rig?.armPivots || []), ...(rig?.legPivots || [])
+  ].filter(Boolean);
+  const oldModel = group.userData.previewCustomAvatarObject;
+  if (oldModel?.parent) oldModel.parent.remove(oldModel);
+  group.userData.previewCustomAvatarObject = null;
+  group.userData.previewCustomAvatarMixer?.stopAllAction?.();
+  group.userData.previewCustomAvatarMixer = null;
+  classicParts.forEach((part) => { part.visible = !item; });
+
+  if (!item) {
+    group.userData.previewCustomAvatarPending = false;
+    return;
+  }
+
+  try {
+    const gltf = await catalogGltfTemplate(item);
+    if (token !== group.userData.previewCustomAvatarToken || group !== avatarPreviewGroup) return;
+    const model = fitCustomAvatarToRobad(cloneSkeleton(gltf.scene), item.id);
+    model.name = `robad-avatar-editor-preview-${item.id}`;
+    model.traverse((node) => {
+      if (!node.isMesh) return;
+      node.castShadow = graphicsQuality !== 'low';
+      node.receiveShadow = graphicsQuality === 'high' || graphicsQuality === 'realistic';
+      node.frustumCulled = false;
+    });
+    group.add(model);
+    group.userData.previewCustomAvatarObject = model;
+    if (Array.isArray(gltf.animations) && gltf.animations.length) {
+      const mixer = new THREE.AnimationMixer(model);
+      const idleClip = gltf.animations.find((clip) => /idle|standing|breath/i.test(clip.name)) || gltf.animations[0];
+      mixer.clipAction(idleClip).play();
+      group.userData.previewCustomAvatarMixer = mixer;
+    }
+    group.userData.previewCustomAvatarPending = false;
+    if (graphicsQuality === 'realistic') model.traverse((node) => { if (node.isMesh) setMeshRealism(node); });
+  } catch (error) {
+    if (token !== group.userData.previewCustomAvatarToken) return;
+    group.userData.previewCustomAvatarPending = false;
+    classicParts.forEach((part) => { part.visible = true; });
+    const status = $('avatarBodyStatus');
+    if (status) status.textContent = 'No se pudo cargar el GLB guardado. Comprueba el archivo 3D en tu catálogo.';
+    console.warn('[Robad Avatar] No se pudo mostrar el GLB en el editor:', error);
+  }
 }
 
 function catalogGltfTemplate(item) {
@@ -1221,6 +1297,7 @@ async function refreshAvatarPreviewAccessory() {
 function renderAvatarPreviews() {
   if (!avatarPreviewScene || !avatarPreviewGroup || performance.now() - lastPreviewRenderAt < 65) return;
   lastPreviewRenderAt = performance.now();
+  avatarPreviewGroup.userData.previewCustomAvatarMixer?.update?.(1 / 15);
   updateFaceOverlay(avatarPreviewFaceOverlay, lastPreviewRenderAt);
   avatarPreviewGroup.rotation.y = avatarPreviewYaw;
   updateEmoteEditorPreviewPose();
@@ -7321,6 +7398,7 @@ async function refreshCatalog() {
     updateCoinDisplay();
     syncOwnedCatalogInventory();
     renderCatalog();
+    void refreshAvatarPreviewCustomBody();
     const equippedModel = catalogItemsAll.find((item) => item.id === localUser?.equippedModelId && item.assetType === 'model3d') || null;
     if (localAvatar) setAvatarAccessoryModel(localAvatar, equippedModel);
     if (localUser) localUser.previewModelId = '';
@@ -7719,6 +7797,7 @@ async function equipCatalogAvatar(item) {
   const data = await api('/api/profile', { method: 'PATCH', body: JSON.stringify({ equippedAvatarId: item.id }) });
   localUser = data.user;
   if (localAvatar) await setAvatarCustomCharacter(localAvatar, item);
+  void refreshAvatarPreviewCustomBody();
   updateAvatarBodyControls();
   renderCatalog();
   showToast(`${item.name} equipado como tu personaje.`);
