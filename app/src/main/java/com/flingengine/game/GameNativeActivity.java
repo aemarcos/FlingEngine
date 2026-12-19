@@ -57,6 +57,7 @@ public class GameNativeActivity extends NativeActivity {
     private TextView voiceStatusText;
     private RobadVoiceChat voiceChat;
     private boolean remoteAudioMuted = false;
+    private boolean offlineMode = false;
     private static final int REQUEST_GAME_MICROPHONE = 7301;
     private TextView chatTranscript;
     private EditText gameChatInput;
@@ -113,33 +114,25 @@ public class GameNativeActivity extends NativeActivity {
         hideSystemBars();
         joiningStartedAt = SystemClock.uptimeMillis();
         try { nativeClearAvatarAccessory(); } catch (UnsatisfiedLinkError ignored) { }
+        offlineMode = getIntent().getBooleanExtra("offline_mode", false);
         presenceApiBase = getIntent().getStringExtra("api_base");
         presenceApiToken = getIntent().getStringExtra("api_token");
         presenceGameId = getIntent().getStringExtra("game_id");
         presenceGameTitle = getIntent().getStringExtra("game_title");
         buildOverlay();
         buildJoiningOverlay();
-        if (presenceApiBase != null && presenceApiToken != null
+        if (!offlineMode && presenceApiBase != null && presenceApiToken != null
                 && presenceGameId != null && !presenceGameId.trim().isEmpty()) {
             reportGamePresence(true);
             ui.postDelayed(presenceHeartbeat, 20_000L);
-            voiceChat = new RobadVoiceChat(getApplicationContext(), presenceApiBase,
-                    presenceApiToken, presenceGameId, new RobadVoiceChat.Listener() {
-                @Override public void onVoiceState(String state, boolean active) {
-                    ui.post(() -> updateVoiceUi(state, active));
-                }
-                @Override public void onVoiceError(String error) {
-                    ui.post(() -> {
-                        updateVoiceUi(error, false);
-                        Log.w("RobadVoice", error);
-                    });
-                }
-            });
-            voiceChat.connect();
-            requestMicrophonePermissionForGame();
+            // Do not start WebRTC/Socket.IO while the native renderer is booting.
+            // Voice is initialized only when the player explicitly taps MIC/AUDIO.
+            updateVoiceUi("Chat de voz disponible · pulsa MIC para conectar", false);
             loadEquippedAvatarAccessory();
         } else {
-            updateVoiceUi("Inicia sesión en Robad para usar la voz.", false);
+            updateVoiceUi(offlineMode
+                    ? "Modo offline · chat de voz desactivado"
+                    : "Inicia sesión en Robad para usar la voz.", false);
         }
 
         BitmapFactory.Options faceOptions = new BitmapFactory.Options();
@@ -273,19 +266,47 @@ public class GameNativeActivity extends NativeActivity {
         }
     }
 
+    private void ensureVoiceChat() {
+        if (offlineMode || voiceChat != null || presenceApiBase == null
+                || presenceApiToken == null || presenceGameId == null || presenceGameId.trim().isEmpty()) return;
+        voiceChat = new RobadVoiceChat(getApplicationContext(), presenceApiBase,
+                presenceApiToken, presenceGameId, new RobadVoiceChat.Listener() {
+            @Override public void onVoiceState(String state, boolean active) {
+                ui.post(() -> updateVoiceUi(state, active));
+            }
+            @Override public void onVoiceError(String error) {
+                ui.post(() -> {
+                    updateVoiceUi(error, false);
+                    Log.w("RobadVoice", error);
+                });
+            }
+        });
+        voiceChat.connect();
+        voiceChat.setRemoteAudioMuted(remoteAudioMuted);
+    }
+
     private void toggleGameMicrophone() {
-        if (voiceChat == null) {
-            updateVoiceUi("Inicia sesión para usar el chat de voz.", false);
+        if (offlineMode) {
+            updateVoiceUi("El chat de voz requiere conexión a Robad.", false);
             return;
         }
-        if (voiceChat.isMicrophoneEnabled()) {
+        if (voiceChat != null && voiceChat.isMicrophoneEnabled()) {
             voiceChat.setMicrophoneEnabled(false);
             updateVoiceUi("Micrófono silenciado", false);
+            return;
+        }
+        if (presenceApiBase == null || presenceApiToken == null || presenceGameId == null) {
+            updateVoiceUi("Inicia sesión en Robad para usar el chat de voz.", false);
             return;
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQUEST_GAME_MICROPHONE);
             updateVoiceUi("Permite el micrófono y vuelve a tocar MIC.", false);
+            return;
+        }
+        ensureVoiceChat();
+        if (voiceChat == null) {
+            updateVoiceUi("No se pudo iniciar el chat de voz.", false);
             return;
         }
         voiceChat.setMicrophoneEnabled(true);
@@ -294,6 +315,7 @@ public class GameNativeActivity extends NativeActivity {
 
     private void toggleRemoteGameAudio() {
         remoteAudioMuted = !remoteAudioMuted;
+        if (!offlineMode) ensureVoiceChat();
         if (voiceChat != null) voiceChat.setRemoteAudioMuted(remoteAudioMuted);
         if (remoteAudioToggleButton != null) {
             remoteAudioToggleButton.setText(remoteAudioMuted ? "AUDIO OFF" : "AUDIO ON");
@@ -783,7 +805,7 @@ public class GameNativeActivity extends NativeActivity {
     public void onGameReady() {
         ui.post(() -> {
             if (joiningOverlay == null || joinReadyAnimationStarted) return;
-            if (!gameStartReported) {
+            if (!offlineMode && !gameStartReported) {
                 gameStartReported = true;
                 gameStartedAtElapsed = SystemClock.elapsedRealtime();
                 reportGameStarted();
