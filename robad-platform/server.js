@@ -7089,7 +7089,11 @@ io.on('connection', (socket) => {
 
 nativePhysics.start().then(() => nativePhysics.healthCheck()).then(() => {
   console.log('[Motor físico] Núcleo Spring Physics nativo C++17 activo.');
-  server.listen(PORT, '0.0.0.0', () => {
+  const bindHost = String(process.env.AEMARCOS_BIND_HOST || '0.0.0.0').trim();
+  if (bindHost !== '0.0.0.0' && bindHost !== '127.0.0.1') {
+    throw new Error('AEMARCOS_BIND_HOST solo permite 0.0.0.0 o 127.0.0.1.');
+  }
+  server.listen(PORT, bindHost, () => {
     console.log(`Robad 2014 Security v1.9.113 está listo en http://aema.localhost:${PORT}`);
     console.log(`[Supervisor] ${SERVER_SUPERVISED ? 'activo; reinicio web disponible' : 'no detectado; inicia con el script supervisor para reiniciar desde el navegador'}.`);
     console.log('[Moderación IA] Automática y activa; cuenta AEmarcos y juegos oficiales protegidos; Shorts excluido.');
