@@ -10,6 +10,8 @@ const read = (relative) => fs.readFileSync(path.join(root, relative), 'utf8');
 const server = read('robad-platform/server.js');
 const activity = read('app/src/main/java/com/flingengine/game/MainActivity.java');
 const game = read('app/src/main/java/com/flingengine/game/GameNativeActivity.java');
+const friendsActivity = read('app/src/main/java/com/flingengine/game/FriendsActivity.java');
+const chatIcon = read('app/src/main/res/drawable/robad_chat_icon.xml');
 const manifest = read('app/src/main/AndroidManifest.xml');
 const assets = read('app/src/main/res/values/robad_assets.xml');
 
@@ -99,6 +101,14 @@ assert.match(manifest, /android\.permission\.POST_NOTIFICATIONS/,
   'Android notification permission must remain declared');
 assert.match(assets, /name="robad_sad_cloud_base64"/,
   'The uploaded recovery cloud must be bundled as an Android resource');
+assert.match(friendsActivity, /R\.drawable\.robad_chat_icon/,
+  'Each friend card must display the new chat icon');
+assert.match(friendsActivity, /Abrir chat con \" \+ username/,
+  'The chat icon must describe the friend conversation to accessibility services');
+assert.match(friendsActivity, /chat\.setOnClickListener\(v -> openChat\(username\)\)/,
+  'Tapping the friend chat icon must open that direct conversation');
+assert.match(chatIcon, /strokeColor="#FFFFB82E"/,
+  'The chat icon must use the transparent golden line-art supplied by the user');
 const encodedCloud = assets.match(/<string name="robad_sad_cloud_base64"[^>]*>([A-Za-z0-9+/=]+)<\/string>/);
 assert.ok(encodedCloud && Buffer.from(encodedCloud[1], 'base64').length > 4000,
   'The supplied cloud image must be present as valid image data');
