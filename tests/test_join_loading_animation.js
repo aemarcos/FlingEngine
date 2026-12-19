@@ -26,15 +26,20 @@ assert.match(css, /@keyframes robad-loading-square-spin/, 'Web square must have 
 assert.match(css, /animation:\s*robad-loading-square-spin/, 'Web square must run its rotation animation');
 assert.match(client, /Uniéndote a \$\{gameName\}/, 'Web loader must name the selected experience');
 assert.match(native, /joiningOverlay\.setBackgroundColor\(0xFF0C111A\)/, 'Native loader must use the dark full-screen reference style');
-assert.match(native, /ObjectAnimator\.ofFloat\(joiningThumbnail, View\.ROTATION_Y, 0f, 360f\)/, 'Native loader must smoothly rotate the selected game thumbnail in 3D');
-assert.match(native, /joiningThumbnailSpin\.setDuration\(2200L\)/, 'Game thumbnail rotation must be gradual rather than abrupt');
-assert.match(native, /setInterpolator\(new AccelerateDecelerateInterpolator\(\)\)/, 'Game thumbnail rotation must ease in and out');
-assert.match(native, /setRepeatCount\(ValueAnimator\.INFINITE\)/, 'Game thumbnail must keep rotating while the game joins');
-assert.match(native, /joiningLabel\.setText\("Joining server"\)/, 'Native loader must show the Joining server caption');
+assert.match(native, /View backCard = new View\(this\)/, 'Native loader must create a layered thumbnail stack');
+assert.match(native, /View middleCard = new View\(this\)/, 'Native loader must create a second outlined thumbnail layer');
+assert.match(native, /joiningThumbnail\.setRotation\(-9f\)/, 'Game thumbnail must start with the tilted card pose');
+assert.match(native, /ObjectAnimator\.ofFloat\(joiningThumbnail, View\.ROTATION_Y, -9f, 9f\)/, 'Game thumbnail must rock gently in 3D instead of spinning through a full turn');
+assert.match(native, /joiningThumbnailSpin\.setDuration\(1900L\)/, '3D thumbnail rocking must be gradual');
+assert.match(native, /setInterpolator\(new AccelerateDecelerateInterpolator\(\)\)/, 'Thumbnail rocking must ease in and out');
+assert.match(native, /setRepeatCount\(ValueAnimator\.INFINITE\)/, 'Thumbnail motion must continue while joining');
+assert.match(native, /setRepeatMode\(ValueAnimator\.REVERSE\)/, 'Thumbnail motion must reverse smoothly at both ends');
+assert.match(native, /waitingServerText\.setText\("Joining server"\)/, 'Native loader must show Joining server at the bottom');
+assert.match(native, /Gravity\.BOTTOM \| Gravity\.CENTER_HORIZONTAL/, 'Joining caption must stay near the bottom edge');
+assert.match(native, /ViewGroup\.LayoutParams\.MATCH_PARENT, dp\(2\), Gravity\.BOTTOM/, 'Native progress bar must be a thin bottom-edge line');
 assert.match(native, /stopJoinThumbnailAnimation\(\)/, 'The thumbnail animation must stop when loading ends');
-assert.doesNotMatch(native, /JoinCornerLogoView|joiningCornerLogo|drawCube|cubeCenterX|new Path\(\)/, 'The old logo/cube loader must not remain');
+assert.doesNotMatch(native, /JoinCornerLogoView|joiningCornerLogo|rotationY, 0f, 360f|drawCube|cubeCenterX|new Path\(\)/, 'The old logo/full-spin loader must not remain');
 assert.match(native, /public void onGameLoadingStatus\(String status\)/, 'Native loading progress must be shown on the join card');
-assert.match(native, /Waiting for the server to respond/, 'The join card must show the server wait message');
 assert.match(native, /public void onGameServerResponded\(\)/, 'The waiting message must fade after server acknowledgement');
 assert.match(native, /\.setDuration\(480L\)/, 'The waiting message must fade out instead of disappearing abruptly');
 assert.match(native, /joiningDialog = new Dialog\(this\)/, 'Native join UI must use a separate window above the NativeActivity surface');
@@ -44,6 +49,8 @@ assert.match(native, /class JoinProgressView/, 'Native loader must retain its an
 assert.match(native, /joiningStages/, 'Native loader must show loading stages');
 assert.match(native, /getIntExtra\("game_thumbnail_res"/, 'Native loader must retain the game thumbnail');
 assert.match(native, /getStringExtra\("game_title"/, 'Native loader must retain the game title');
+assert.match(native, /reportGamePresence\(true\)/, 'Native game must publish its live game presence');
+assert.match(native, /\/api\/me\/presence/, 'Native game presence must reach the authenticated Robad API');
 assert.match(native, /reportGamePresence\(true\)/, 'Native game must publish its live game presence');
 assert.match(native, /\/api\/me\/presence/, 'Native game presence must reach the authenticated Robad API');
 
