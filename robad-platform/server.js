@@ -206,6 +206,10 @@ for (const [storedKey, value] of Object.entries(persistedSessionEntries)) {
 
 const CLASSIC_SCRIPT = fs.readFileSync(path.join(ROOT, 'scripts', 'classic_animations.lua'), 'utf8');
 const rooms = new Map();
+// Presence reported by native Android clients. Entries expire automatically
+// when the client is killed or loses connectivity.
+const nativeGamePresence = new Map();
+const NATIVE_PRESENCE_TTL_MS = 45_000;
 const roomWorlds = new Map();
 const runtimeChunkCaches = new Map();
 const lastLuaRun = new Map();
@@ -315,6 +319,17 @@ function serializeGroup(group, username = '') {
 
 function getLiveFriendPresence(username, serverUrl = '') {
   const wanted = String(username || '').toLowerCase();
+  const nativePresence = nativeGamePresence.get(wanted);
+  if (nativePresence && nativePresence.expiresAt > Date.now()) {
+    return {
+      online: true,
+      playingGameId: nativePresence.gameId,
+      playingGameTitle: nativePresence.gameTitle || getGame(nativePresence.gameId)?.title || 'Partida',
+      playingServerUrl: nativePresence.serverUrl || serverUrl
+    };
+  }
+  if (nativePresence) nativeGamePresence.delete(wanted);
+
   for (const [gameId, room] of rooms) {
     for (const player of room.values()) {
       if (String(player.accountName || '').toLowerCase() !== wanted) continue;
@@ -3515,6 +3530,34 @@ app.patch('/api/profile', (req, res) => {
 });
 
 function normalizeUsernameKey(value) { return cleanText(value, 16).toLowerCase(); }
+
+// Native Android reports its current experience while playing. The entry is
+// tied to the authenticated account and expires if heartbeat requests stop.
+app.post('/api/me/presence', (req, res) => {
+  const session = accountFromRequest(req);
+  if (!session) return res.status(401).json({ error: 'Inicia sesión para compartir tu actividad.' });
+
+  const usernameKey = session.username.toLowerCase();
+  const gameId = cleanText(req.body?.gameId, 100);
+  if (!gameId) {
+    nativeGamePresence.delete(usernameKey);
+    res.set('Cache-Control', 'no-store');
+    return res.json({ online: false });
+  }
+  if (!/^[A-Za-z0-9._-]{1,100}$/.test(gameId)) {
+    return res.status(400).json({ error: 'El identificador del juego no es válido.' });
+  }
+
+  const title = cleanText(req.body?.gameTitle, 64) || getGame(gameId)?.title || 'Partida';
+  nativeGamePresence.set(usernameKey, {
+    gameId,
+    gameTitle: title,
+    serverUrl: getLocalPublicOrigin(req),
+    expiresAt: Date.now() + NATIVE_PRESENCE_TTL_MS
+  });
+  res.set('Cache-Control', 'no-store');
+  return res.json({ online: true, playingGameId: gameId, playingGameTitle: title });
+});
 
 app.get('/api/friends', async (req, res) => {
   const session = accountFromRequest(req);
