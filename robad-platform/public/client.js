@@ -1004,6 +1004,11 @@ async function setAvatarAccessoryModel(avatar, item) {
     const placement = item.placement || {};
     const anchor = accessoryAnchorForAvatar(avatar, placement);
     anchor.add(normalizedCatalogModel(template, placement));
+    anchor.rotation.set(
+      THREE.MathUtils.degToRad(Number(placement.rx) || 0),
+      THREE.MathUtils.degToRad(Number(placement.ry) || 0),
+      THREE.MathUtils.degToRad(Number(placement.rz) || 0)
+    );
     anchor.visible = !avatar.customCharacterObject;
     avatar.equippedModelObject = anchor;
     avatar.equippedHandSide = placement.attachment === 'left-hand' ? 'left' : (placement.attachment === 'right-hand' ? 'right' : '');
@@ -1288,6 +1293,11 @@ async function refreshAvatarPreviewAccessory() {
       waist: [0, 1.48, 0], 'left-hand': [-1.2, 1.55, 0], 'right-hand': [1.2, 1.55, 0]
     }[placement.attachment || 'head'] || [0, 3.95, 0];
     preview.position.set(position[0] + (Number(placement.x) || 0), position[1] + (Number(placement.y) || 0), position[2] + (Number(placement.z) || 0));
+    preview.rotation.set(
+      THREE.MathUtils.degToRad(Number(placement.rx) || 0),
+      THREE.MathUtils.degToRad(Number(placement.ry) || 0),
+      THREE.MathUtils.degToRad(Number(placement.rz) || 0)
+    );
     preview.add(normalizedCatalogModel(template, placement));
     avatarPreviewGroup.add(preview);
     avatarPreviewAccessory = preview;
@@ -7638,7 +7648,7 @@ function renderCatalog() {
     const typeLabel = item.assetType === 'emote' ? `Emote animado · ${(Number(item.duration) || 2).toFixed(1)} s`
       : item.assetType === 'avatar3d' ? 'Avatar 3D completo'
       : item.assetType === 'animationPack' ? `Paquete de animaciones · ${Number(item.animationCount) || 0} clips`
-      : item.assetType === 'model3d' ? 'Accesorio 3D GLB' : 'Objeto clásico';
+      : item.assetType === 'model3d' ? (item.category === 'hairstyle' ? 'Peinado 3D GLB' : 'Accesorio 3D GLB') : 'Objeto clásico';
     meta.textContent = `${typeLabel} · Por ${item.owner} · ${itemPriceLabel} · ${item.sales || 0} ventas`;
     const actions = document.createElement('div');
     actions.className = 'catalog-card-actions';
@@ -7896,11 +7906,15 @@ async function publishCatalog3dModel() {
       scale: Number($('catalog3dScale').value),
       x: Number($('catalog3dX').value),
       y: Number($('catalog3dY').value),
-      z: Number($('catalog3dZ').value)
+      z: Number($('catalog3dZ').value),
+      rx: Number($('catalog3dRx').value),
+      ry: Number($('catalog3dRy').value),
+      rz: Number($('catalog3dRz').value)
     };
+    const category = $('catalog3dCategory').value;
     const result = await api('/api/catalog/models', {
       method: 'POST',
-      body: JSON.stringify({ name: $('catalog3dName').value.trim(), modelData, placement, price: readCreatorCatalogPrice($('catalog3dPrice')) })
+      body: JSON.stringify({ name: $('catalog3dName').value.trim(), modelData, placement, category, price: readCreatorCatalogPrice($('catalog3dPrice')) })
     });
     $('catalog3dName').value = '';
     $('catalog3dFile').value = '';
