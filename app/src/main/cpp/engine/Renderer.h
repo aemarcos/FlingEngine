@@ -16,7 +16,7 @@ namespace fling {
 
 class Renderer {
 public:
-    bool init(ANativeWindow* window);
+    bool init(ANativeWindow* window, int graphicsQuality = 1);
     void shutdown();
     void resize(ANativeWindow* window);
     const std::string& lastError() const { return lastError_; }
@@ -29,6 +29,7 @@ private:
     EGLSurface surface_ = EGL_NO_SURFACE;
     EGLContext context_ = EGL_NO_CONTEXT;
     int width_ = 0, height_ = 0;
+    int graphicsQuality_ = 1;
     std::string lastError_;
 
     Shader shader_;
