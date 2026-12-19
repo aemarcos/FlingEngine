@@ -90,8 +90,8 @@ public final class RobadStudioActivity extends Activity {
                     final String target = initialView.replaceAll("[^a-z]", "");
                     initialView = "";
                     view.postDelayed(() -> view.evaluateJavascript(
-                            "(function(){var b=document.querySelector('.rail-button[data-view=\\\"" +
-                                    target + "\\\"]');if(b)b.click();})()", null), 450L);
+                            "(function(){var b=document.querySelector('.rail-button[data-view=\"" +
+                                    target + "\"]');if(b)b.click();})()", null), 450L);
                 }
             }
 
