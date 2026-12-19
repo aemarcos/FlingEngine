@@ -6,9 +6,11 @@
 #include <cstring>
 #include <mutex>
 #include <algorithm>
+#include <cmath>
 #include <utility>
 #include "NetClient.h"
 #include "../engine/FaceTextureBridge.h"
+#include "../engine/AvatarAccessoryBridge.h"
 
 namespace fling {
 namespace {
@@ -32,6 +34,37 @@ bool consumeNoobFaceTexture(std::vector<uint8_t>& rgba, int& width, int& height)
     width = g_faceTextureWidth;
     height = g_faceTextureHeight;
     g_faceTextureWidth = g_faceTextureHeight = 0;
+    return true;
+}
+
+namespace {
+std::mutex g_avatarAccessoryMutex;
+std::vector<float> g_avatarAccessoryVertices;
+std::vector<uint32_t> g_avatarAccessoryIndices;
+std::array<float, 8> g_avatarAccessoryPlacement{};
+bool g_avatarAccessoryPending = false;
+}
+
+void publishAvatarAccessoryMesh(std::vector<float> vertices,
+                                std::vector<uint32_t> indices,
+                                const std::array<float, 8>& placement) {
+    std::lock_guard<std::mutex> lock(g_avatarAccessoryMutex);
+    g_avatarAccessoryVertices = std::move(vertices);
+    g_avatarAccessoryIndices = std::move(indices);
+    g_avatarAccessoryPlacement = placement;
+    g_avatarAccessoryPending = true;
+}
+
+bool consumeAvatarAccessoryMesh(std::vector<float>& vertices,
+                                std::vector<uint32_t>& indices,
+                                std::array<float, 8>& placement) {
+    std::lock_guard<std::mutex> lock(g_avatarAccessoryMutex);
+    if (!g_avatarAccessoryPending) return false;
+    vertices.swap(g_avatarAccessoryVertices);
+    indices.swap(g_avatarAccessoryIndices);
+    placement = g_avatarAccessoryPlacement;
+    g_avatarAccessoryPlacement = {};
+    g_avatarAccessoryPending = false;
     return true;
 }
 
@@ -63,6 +96,50 @@ Java_com_flingengine_game_GameNativeActivity_nativeSetFaceBitmap(JNIEnv* env, jc
     }
     AndroidBitmap_unlockPixels(env, bitmap);
     fling::publishNoobFaceTexture(std::move(rgba), static_cast<int>(info.width), static_cast<int>(info.height));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_flingengine_game_GameNativeActivity_nativeSetAvatarAccessory(
+        JNIEnv* env, jclass, jfloatArray jVertices, jintArray jIndices, jfloatArray jPlacement) {
+    constexpr jsize MAX_VERTICES = 120000;
+    constexpr jsize MAX_INDICES = 360000;
+    if (!jVertices || !jIndices || !jPlacement) return;
+    const jsize vertexCount = env->GetArrayLength(jVertices);
+    const jsize indexCount = env->GetArrayLength(jIndices);
+    const jsize placementCount = env->GetArrayLength(jPlacement);
+    if (vertexCount < 18 || vertexCount % 6 != 0 ||
+        vertexCount > MAX_VERTICES * 6 || indexCount < 3 ||
+        indexCount > MAX_INDICES || indexCount % 3 != 0 || placementCount != 8) return;
+
+    std::vector<float> vertices(static_cast<size_t>(vertexCount));
+    std::vector<jint> rawIndices(static_cast<size_t>(indexCount));
+    std::array<float, 8> placement{};
+    env->GetFloatArrayRegion(jVertices, 0, vertexCount, vertices.data());
+    env->GetIntArrayRegion(jIndices, 0, indexCount, rawIndices.data());
+    env->GetFloatArrayRegion(jPlacement, 0, placementCount, placement.data());
+    if (env->ExceptionCheck()) { env->ExceptionClear(); return; }
+
+    std::vector<uint32_t> indices;
+    indices.reserve(rawIndices.size());
+    const uint32_t vertexTotal = static_cast<uint32_t>(vertexCount / 6);
+    for (jint index : rawIndices) {
+        if (index < 0 || static_cast<uint32_t>(index) >= vertexTotal) return;
+        indices.push_back(static_cast<uint32_t>(index));
+    }
+    for (float value : vertices) if (!std::isfinite(value)) return;
+    for (float value : placement) if (!std::isfinite(value)) return;
+    placement[0] = std::max(0.f, std::min(5.f, placement[0]));
+    placement[1] = std::max(0.1f, std::min(2.5f, placement[1]));
+    for (size_t i = 2; i < placement.size(); ++i) {
+        const float bound = i < 5 ? 1.5f : 180.f;
+        placement[i] = std::max(-bound, std::min(bound, placement[i]));
+    }
+    fling::publishAvatarAccessoryMesh(std::move(vertices), std::move(indices), placement);
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_flingengine_game_GameNativeActivity_nativeClearAvatarAccessory(JNIEnv*, jclass) {
+    fling::publishAvatarAccessoryMesh({}, {}, {});
 }
 
 extern "C" JNIEXPORT void JNICALL

@@ -10,6 +10,8 @@ const read = (relative) => fs.readFileSync(path.join(root, relative), 'utf8');
 const server = read('robad-platform/server.js');
 const activity = read('app/src/main/java/com/flingengine/game/MainActivity.java');
 const game = read('app/src/main/java/com/flingengine/game/GameNativeActivity.java');
+const friendsActivity = read('app/src/main/java/com/flingengine/game/FriendsActivity.java');
+const chatIcon = read('app/src/main/res/drawable/robad_chat_icon.xml');
 const manifest = read('app/src/main/AndroidManifest.xml');
 const assets = read('app/src/main/res/values/robad_assets.xml');
 
@@ -25,6 +27,10 @@ assert.match(server, /expiresAt: Date\.now\(\) \+ NATIVE_PRESENCE_TTL_MS/,
   'Presence updates must refresh their expiry time');
 assert.match(server, /playingGameId: nativePresence\.gameId/,
   'Friend results must include the native game ID');
+assert.match(server, /const game = getGame\(gameId\)/,
+  'Native presence must resolve to a published experience');
+assert.match(server, /if \(!game\) return res\.status\(404\)/,
+  'The server must reject missing or unpublished game IDs');
 
 assert.match(game, /presenceHeartbeat/,
   'Native game activity must heartbeat while a player is in an experience');
@@ -55,6 +61,16 @@ assert.match(activity, /R\.string\.robad_sad_cloud_base64/,
   'Outage screen must use the supplied sad cloud illustration');
 assert.match(activity, /private final Runnable friendPresencePoll/,
   'Main activity must poll friend presence while the app is running');
+assert.match(activity, /friendPresenceConsecutiveFailures >= 2/,
+  'The outage page must appear after repeated friend API failures');
+assert.match(activity, /private final Runnable apiSyncRetry/,
+  'The native account must retry REST synchronization after an outage');
+assert.match(activity, /handler\.postDelayed\(apiSyncRetry, 10_000L\)/,
+  'REST login retries must continue without requiring account recreation');
+assert.match(activity, /outageScreenVisible && connected && socketAuthenticated/,
+  'The home page must return only after the native session is still authenticated');
+assert.match(activity, /apiSyncGeneration/,
+  'A stale login attempt must not overwrite the currently selected account session');
 assert.match(activity, /FRIEND_PRESENCE_INTERVAL_MS = 15_000L/,
   'Friend activity must be checked regularly');
 assert.match(activity, /showFriendJoinedNotification\(username, gameId/,
@@ -85,6 +101,14 @@ assert.match(manifest, /android\.permission\.POST_NOTIFICATIONS/,
   'Android notification permission must remain declared');
 assert.match(assets, /name="robad_sad_cloud_base64"/,
   'The uploaded recovery cloud must be bundled as an Android resource');
+assert.match(friendsActivity, /R\.drawable\.robad_chat_icon/,
+  'Each friend card must display the new chat icon');
+assert.match(friendsActivity, /Abrir chat con \" \+ username/,
+  'The chat icon must describe the friend conversation to accessibility services');
+assert.match(friendsActivity, /chat\.setOnClickListener\(v -> openChat\(username\)\)/,
+  'Tapping the friend chat icon must open that direct conversation');
+assert.match(chatIcon, /strokeColor="#FFFFB82E"/,
+  'The chat icon must use the transparent golden line-art supplied by the user');
 const encodedCloud = assets.match(/<string name="robad_sad_cloud_base64"[^>]*>([A-Za-z0-9+/=]+)<\/string>/);
 assert.ok(encodedCloud && Buffer.from(encodedCloud[1], 'base64').length > 4000,
   'The supplied cloud image must be present as valid image data');

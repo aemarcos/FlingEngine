@@ -135,7 +135,10 @@ function normalizePlacement(value = {}) {
     scale: number(value.scale, 0.75, 0.15, 2.5),
     x: number(value.x, 0, -1.5, 1.5),
     y: number(value.y, 0, -1.5, 1.5),
-    z: number(value.z, 0, -1.5, 1.5)
+    z: number(value.z, 0, -1.5, 1.5),
+    rx: number(value.rx, 0, -180, 180),
+    ry: number(value.ry, 0, -180, 180),
+    rz: number(value.rz, 0, -180, 180)
   };
 }
 

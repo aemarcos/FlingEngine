@@ -18,7 +18,7 @@
   </script>
   <script src="/socket.io/socket.io.js"></script>
   <script src="/pwa.js" defer></script>
-  <script type="module" src="/client-v1.9.113.js?v=1.9.113-default-avatar-balance-jump"></script>
+  <script type="module" src="/client-v1.9.113.js?v=1.9.114-native-services-hair-voice"></script>
 </head>
 <body>
   <div id="game-root">
@@ -29,7 +29,7 @@
       <div class="top-center"><span class="online-dot"></span><span id="roomTitle">Robad Baseplate</span><span class="top-divider">|</span><span id="onlineCount">1 en línea</span></div>
       <div class="account-area">
         <button class="small-button" id="installAppButton" type="button" hidden>Instalar</button>
-        <button class="top-icon-button social-chat-trigger" id="chatComposeButton" type="button" title="Mensajes con amigos" aria-label="Abrir mensajes"><img src="/icons/chat-social.png" alt=""></button>
+        <button class="top-icon-button social-chat-trigger" id="chatComposeButton" type="button" title="Mensajes con amigos" aria-label="Abrir mensajes"><img src="/icons/robad-chat-icon.svg" alt=""></button>
         <canvas id="profileMiniCanvas" data-system-service="avatar profile" class="profile-mini-avatar" width="52" height="52" aria-label="Avatar 3D"></canvas>
         <span id="userLabel" data-system-service="profile">Invitado</span>
         <span id="coinBalance" class="coin-balance" hidden>0 ACoins</span>
@@ -143,6 +143,7 @@
         <section class="catalog-publish-box">
           <h3>SUBIR Y PUBLICAR UN MODELO 3D (GLB)</h3>
           <label>Nombre del modelo<input id="catalog3dName" maxlength="32" placeholder="Mi accesorio 3D"></label>
+          <label>Tipo de artículo<select id="catalog3dCategory"><option value="hairstyle">Peinado 3D</option><option value="accessory">Accesorio 3D</option></select></label>
           <label>Archivo de modelo 3D GLB (máximo 8 MB)<input id="catalog3dFile" type="file" accept="model/gltf-binary,.glb"></label>
           <label>Precio (Robad Coins)<input id="catalog3dPrice" type="number" min="0" max="100000" step="1" value="140"></label>
           <div class="catalog-publish-row model-placement-row">
@@ -153,6 +154,11 @@
             <label>Posición X<input id="catalog3dX" type="number" min="-1.5" max="1.5" step="0.05" value="0"></label>
             <label>Posición Y<input id="catalog3dY" type="number" min="-1.5" max="1.5" step="0.05" value="0"></label>
             <label>Posición Z<input id="catalog3dZ" type="number" min="-1.5" max="1.5" step="0.05" value="0"></label>
+          </div>
+          <div class="catalog-publish-row model-offset-row">
+            <label>Rotación X<input id="catalog3dRx" type="number" min="-180" max="180" step="5" value="0"></label>
+            <label>Rotación Y<input id="catalog3dRy" type="number" min="-180" max="180" step="5" value="0"></label>
+            <label>Rotación Z<input id="catalog3dRz" type="number" min="-180" max="180" step="5" value="0"></label>
           </div>
           <p class="small-note">Elige dónde se coloca en el avatar y ajusta tamaño y posición antes de publicar. Los modelos GLB se normalizan para evitar que aparezcan enormes o lejos del personaje. Todos pueden probarlos y exportarlos.</p>
           <button type="button" class="classic-action wide" id="publishCatalog3dModel">PUBLICAR MODELO 3D</button>
@@ -461,7 +467,7 @@ end</textarea>
     <div id="trailerOverlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-label="Tráiler del juego"><section class="trailer-modal"><div class="overlay-heading"><b id="trailerTitle">TRÁILER</b><button type="button" id="closeTrailerButton">×</button></div><div id="trailerMedia" class="trailer-media"></div></section></div>
     <div class="game-controls">
       <button id="leaveGameButton" class="control-pill leave-game-control" title="Salir de la partida"><span>⌂</span><span>SALIR</span></button>
-      <button id="chatVisibilityButton" class="control-pill game-chat-control" type="button" title="Abrir el chat de la partida" aria-label="Abrir el chat de la partida" aria-expanded="false"><span>▤</span><span>CHAT</span></button>
+      <button id="chatVisibilityButton" class="control-pill game-chat-control" type="button" title="Abrir el chat de la partida" aria-label="Abrir el chat de la partida" aria-expanded="false"><img src="/icons/robad-chat-icon.svg" alt=""><span>CHAT</span></button>
       <button id="shiftButton" class="control-pill" title="Shift Lock"><span class="crosshair">⊕</span><span>SHIFT LOCK</span></button>
       <button id="sitButton" class="control-pill" title="Sentarse"><span>▱</span><span>SENTAR</span></button>
       <button id="emoteButton" class="control-pill" title="Emote clásico"><span>✦</span><span>EMOTE</span></button>

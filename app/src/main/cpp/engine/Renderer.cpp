@@ -1,5 +1,6 @@
 #include "Renderer.h"
 #include "FaceTextureBridge.h"
+#include "AvatarAccessoryBridge.h"
 #include <android/log.h>
 #include <cmath>
 #include <algorithm>
@@ -438,6 +439,83 @@ void Renderer::uploadNoobFaceTexture() {
     glBindTexture(GL_TEXTURE_2D, 0);
 }
 
+void Renderer::uploadAvatarAccessoryMesh() {
+    std::vector<float> vertices;
+    std::vector<uint32_t> indices;
+    std::array<float, 8> placement{};
+    if (!consumeAvatarAccessoryMesh(vertices, indices, placement)) return;
+
+    if (avatarAccessoryEbo_) glDeleteBuffers(1, &avatarAccessoryEbo_);
+    if (avatarAccessoryVbo_) glDeleteBuffers(1, &avatarAccessoryVbo_);
+    if (avatarAccessoryVao_) glDeleteVertexArrays(1, &avatarAccessoryVao_);
+    avatarAccessoryEbo_ = avatarAccessoryVbo_ = avatarAccessoryVao_ = 0;
+    avatarAccessoryIndexCount_ = 0;
+    avatarAccessoryPlacement_ = placement;
+
+    if (vertices.size() < 18 || vertices.size() % 6 != 0 ||
+        indices.size() < 3 || indices.size() % 3 != 0 ||
+        vertices.size() / 6 > 120000 || indices.size() > 360000) {
+        avatarAccessoryPlacement_ = {};
+        return;
+    }
+
+    const size_t vertexCount = vertices.size() / 6;
+    for (uint32_t index : indices) {
+        if (index >= vertexCount) {
+            avatarAccessoryPlacement_ = {};
+            return;
+        }
+    }
+
+    glGenVertexArrays(1, &avatarAccessoryVao_);
+    glGenBuffers(1, &avatarAccessoryVbo_);
+    glGenBuffers(1, &avatarAccessoryEbo_);
+    glBindVertexArray(avatarAccessoryVao_);
+    glBindBuffer(GL_ARRAY_BUFFER, avatarAccessoryVbo_);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size() * sizeof(float)),
+                 vertices.data(), GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, avatarAccessoryEbo_);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(indices.size() * sizeof(uint32_t)),
+                 indices.data(), GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), nullptr);
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float),
+                          reinterpret_cast<void*>(3 * sizeof(float)));
+    glBindVertexArray(0);
+    avatarAccessoryIndexCount_ = static_cast<GLsizei>(indices.size());
+}
+
+void Renderer::drawAvatarAccessory(const Mat4& root, const Vec3& headCenter) {
+    if (!avatarAccessoryVao_ || avatarAccessoryIndexCount_ <= 0) return;
+    const int attachment = static_cast<int>(avatarAccessoryPlacement_[0]);
+    Vec3 anchor{0.f, headCenter.y + 0.30f, 0.f};
+    switch (attachment) {
+        case 1: anchor = {0.f, 0.10f, -0.20f}; break; // back
+        case 2: anchor = {0.f, 0.10f, 0.20f}; break;  // torso
+        case 3: anchor = {0.f, -0.30f, 0.f}; break;   // waist
+        case 4: anchor = {-0.50f, -0.18f, 0.f}; break; // left hand
+        case 5: anchor = {0.50f, -0.18f, 0.f}; break;  // right hand
+        default: break; // head
+    }
+    anchor.x += avatarAccessoryPlacement_[2];
+    anchor.y += avatarAccessoryPlacement_[3];
+    anchor.z += avatarAccessoryPlacement_[4];
+
+    constexpr float degreesToRadians = 0.01745329251994329577f;
+    Mat4 model = Mat4::multiply(root, Mat4::translation(anchor));
+    model = Mat4::multiply(model, Mat4::rotation({1.f, 0.f, 0.f}, avatarAccessoryPlacement_[5] * degreesToRadians));
+    model = Mat4::multiply(model, Mat4::rotation({0.f, 1.f, 0.f}, avatarAccessoryPlacement_[6] * degreesToRadians));
+    model = Mat4::multiply(model, Mat4::rotation({0.f, 0.f, 1.f}, avatarAccessoryPlacement_[7] * degreesToRadians));
+    const float scale = std::max(0.1f, std::min(2.5f, avatarAccessoryPlacement_[1]));
+    model = Mat4::multiply(model, scaleMatrix({scale, scale, scale}));
+    shader_.setMat4("uModel", model.m);
+    shader_.setVec3("uColor", 0.22f, 0.13f, 0.075f);
+    glBindVertexArray(avatarAccessoryVao_);
+    glDrawElements(GL_TRIANGLES, avatarAccessoryIndexCount_, GL_UNSIGNED_INT, nullptr);
+    glBindVertexArray(0);
+}
+
 void Renderer::drawFaceDecal(const Mat4& root, const Vec3& headCenter) {
     if (!faceTexture_ || faceProgram_ == 0 || faceVao_ == 0) return;
     Mat4 model = Mat4::multiply(root, Mat4::translation({headCenter.x, headCenter.y, 0.266f}));
@@ -461,7 +539,9 @@ void Renderer::drawFaceDecal(const Mat4& root, const Vec3& headCenter) {
 void Renderer::drawLimb(const Mat4& root, const Vec3& pivot, const Vec3& size,
                         float swingRadians, const Vec3& color) {
     Mat4 model = Mat4::multiply(root, Mat4::translation(pivot));
-    model = Mat4::multiply(model, Mat4::rotation({0.f, 0.f, 1.f}, swingRadians));
+    // The avatar faces +Z. Swing around its local X axis so limbs travel
+    // forward and backward in the character's depth plane, not sideways.
+    model = Mat4::multiply(model, Mat4::rotation({1.f, 0.f, 0.f}, swingRadians));
     model = Mat4::multiply(model, Mat4::translation({0.f, -size.y * 0.5f, 0.f}));
     model = Mat4::multiply(model, scaleMatrix(size));
     shader_.setMat4("uModel", model.m);
@@ -494,10 +574,17 @@ void Renderer::drawAvatar(const Character& character, bool localPlayer) {
         armSwingLeft = -0.48f;
         armSwingRight = 0.36f;
     } else if (character.body.velocity.y > 1.0f && !flinging) {
-        armSwingLeft = -0.48f;
-        armSwingRight = 0.48f;
+        // Jump: both arms reach forward while the legs tuck slightly.
+        armSwingLeft = -0.58f;
+        armSwingRight = -0.58f;
         legSwingLeft = 0.20f;
         legSwingRight = -0.20f;
+    } else if (character.body.velocity.y < -1.0f && !flinging) {
+        // Falling: reach forward with both arms and bend the knees.
+        armSwingLeft = -0.68f;
+        armSwingRight = -0.68f;
+        legSwingLeft = -0.24f;
+        legSwingRight = 0.24f;
     }
 
     drawLimb(root, {-0.43f, 0.34f, 0.f}, {0.24f, 0.68f, 0.29f}, armSwingLeft, character.armColor);
@@ -514,6 +601,7 @@ void Renderer::drawAvatar(const Character& character, bool localPlayer) {
 
     // The exact generated 2D transparent PNG is mapped as a flat face decal.
     drawFaceDecal(root, headCenter);
+    if (localPlayer) drawAvatarAccessory(root, headCenter);
     if (!faceTexture_) {
         const float faceZ = headRadius + 0.006f;
         drawSphere(root, {-0.086f, headCenter.y + 0.048f, faceZ - 0.008f},
@@ -547,6 +635,7 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
     currentView_ = view;
     currentProjection_ = proj;
     uploadNoobFaceTexture();
+    uploadAvatarAccessoryMesh();
     shader_.setMat4("uView", view.m);
     shader_.setMat4("uProj", proj.m);
     const Vec3 cameraPosition = cam.position(character.body.position);
@@ -668,6 +757,9 @@ void Renderer::shutdown() {
         if (uiVbo_) glDeleteBuffers(1, &uiVbo_);
         if (uiProgram_) glDeleteProgram(uiProgram_);
         if (faceTexture_) glDeleteTextures(1, &faceTexture_);
+        if (avatarAccessoryEbo_) glDeleteBuffers(1, &avatarAccessoryEbo_);
+        if (avatarAccessoryVbo_) glDeleteBuffers(1, &avatarAccessoryVbo_);
+        if (avatarAccessoryVao_) glDeleteVertexArrays(1, &avatarAccessoryVao_);
         if (faceVbo_) glDeleteBuffers(1, &faceVbo_);
         if (faceVao_) glDeleteVertexArrays(1, &faceVao_);
         if (faceProgram_) glDeleteProgram(faceProgram_);
@@ -679,6 +771,9 @@ void Renderer::shutdown() {
     }
 
     uiVbo_ = faceVbo_ = faceVao_ = 0;
+    avatarAccessoryVao_ = avatarAccessoryVbo_ = avatarAccessoryEbo_ = 0;
+    avatarAccessoryIndexCount_ = 0;
+    avatarAccessoryPlacement_ = {};
     uiProgram_ = faceProgram_ = faceTexture_ = 0;
     uiColorLoc_ = faceModelLoc_ = faceViewLoc_ = faceProjLoc_ = faceSamplerLoc_ = -1;
     faceTexturePixels_.clear();

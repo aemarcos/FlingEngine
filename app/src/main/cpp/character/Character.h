@@ -93,6 +93,9 @@ public:
 
                 const float horizontalSpeed = std::sqrt(body.velocity.x * body.velocity.x + body.velocity.z * body.velocity.z);
                 gaitBlend_ = approach(gaitBlend_, std::min(1.f, horizontalSpeed / walkSpeed), 11.f * dt);
+                const float runTarget = std::clamp(
+                    (horizontalSpeed - walkSpeed * 0.55f) / (walkSpeed * 0.45f), 0.f, 1.f);
+                runBlend_ = approach(runBlend_, runTarget, 4.5f * dt);
                 if (horizontalSpeed > 0.12f) {
                     // Phase follows travelled distance, so the stride cadence stays
                     // connected to movement speed instead of running in place.
@@ -107,6 +110,7 @@ public:
                 body.velocity.z *= damping;
                 body.orientation.angleRad *= std::exp(-7.f * dt);
                 gaitBlend_ = approach(gaitBlend_, 0.f, 7.f * dt);
+                runBlend_ = approach(runBlend_, 0.f, 7.f * dt);
                 moveInput_ = {};
             }
 
@@ -156,7 +160,8 @@ public:
     Mat4 worldMatrix() const {
         Vec3 visualPosition = body.position;
         if (anim.state() == AnimState::Normal) {
-            const float walkBounce = std::fabs(std::sin(gaitPhase_ * 2.0f)) * 0.042f * gaitBlend_;
+            const float walkBounce = std::fabs(std::sin(gaitPhase_ * 2.0f)) *
+                                     (0.042f + 0.024f * runBlend_) * gaitBlend_;
             const float unevenStep = std::sin(gaitPhase_ * 3.0f + 0.35f) * 0.010f * gaitBlend_;
             visualPosition.y += walkBounce + unevenStep + idleBob() * (1.f - gaitBlend_);
         }
@@ -167,7 +172,7 @@ public:
         } else {
             // Slightly awkward old-school R6 torso sway. Every part shares this
             // same root transform, so no limb or head can drift away from the body.
-            const float forwardLean = -0.052f * gaitBlend_ +
+            const float forwardLean = (-0.052f - 0.055f * runBlend_) * gaitBlend_ +
                                       std::sin(gaitPhase_ * 2.0f) * 0.026f * gaitBlend_;
             const float sideSway = std::sin(gaitPhase_ * 0.93f) * 0.031f * gaitBlend_ +
                                    std::sin(gaitPhase_ * 2.65f + 0.8f) * 0.010f * gaitBlend_ +
@@ -181,12 +186,12 @@ public:
     float walkSwing() const {
         // The old R6 cadence is slightly uneven rather than a modern smooth
         // mocap loop, but it remains anchored to the shared avatar root.
-        return (std::sin(gaitPhase_) * 0.92f +
-                std::sin(gaitPhase_ * 2.05f + 0.45f) * 0.095f) * gaitBlend_;
+        return (std::sin(gaitPhase_) * (0.92f + 0.22f * runBlend_) +
+                std::sin(gaitPhase_ * 2.05f + 0.45f) * (0.095f + 0.025f * runBlend_)) * gaitBlend_;
     }
 
     float classicLimbWobble() const {
-        return (std::sin(gaitPhase_ * 1.7f + 0.9f) * 0.15f * gaitBlend_) +
+        return (std::sin(gaitPhase_ * 1.7f + 0.9f) * (0.15f + 0.035f * runBlend_) * gaitBlend_) +
                (std::sin(idleTime_ * 2.4f) * 0.025f * (1.f - gaitBlend_));
     }
 
@@ -200,6 +205,7 @@ public:
     }
 
     float moveBlend() const { return gaitBlend_; }
+    float runBlend() const { return runBlend_; }
     float yaw() const { return facingYaw; }
 
     void resetToSpawn(const Vec3& spawnPosition) {
@@ -210,7 +216,7 @@ public:
         anim.reset();
         facingYaw = 0.f;
         moveInput_ = {};
-        gaitPhase_ = gaitBlend_ = idleTime_ = 0.f;
+        gaitPhase_ = gaitBlend_ = runBlend_ = idleTime_ = 0.f;
     }
 
     // Remote updates are interpolated so 15 Hz network packets still look smooth
@@ -241,7 +247,9 @@ public:
         facingYaw += yawDelta * blend;
         const bool moving = distance > 0.025f;
         gaitBlend_ = approach(gaitBlend_, moving ? 0.72f : 0.f, 7.f * dt);
-        if (moving) gaitPhase_ += dt * 9.5f;
+        const float remoteRunTarget = moving && distance > 0.22f ? 0.55f : 0.f;
+        runBlend_ = approach(runBlend_, remoteRunTarget, 3.0f * dt);
+        if (moving) gaitPhase_ += dt * (9.5f + 2.0f * runBlend_);
         if (anim.isPhysicsDriven()) {
             body.orientation.integrate(body.angularVelocity, dt);
             body.angularVelocity *= std::exp(-1.8f * dt);
@@ -262,6 +270,7 @@ private:
     Vec3 moveInput_{};
     float gaitPhase_ = 0.f;
     float gaitBlend_ = 0.f;
+    float runBlend_ = 0.f;
     float idleTime_ = 0.f;
     bool remoteInitialized_ = false;
     Vec3 remoteTargetPosition_{};

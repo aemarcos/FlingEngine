@@ -49,7 +49,7 @@ const { normalizePaidObject, settleCreatorPurchase, MAX_CREATOR_OBJECT_PRICE, MI
 const { normalizeAllowedOrigins, isOriginAllowed, sessionTokenDigest, validSessionRecord, createFixedWindowLimiter, clientIpKey } = require('./scripts/security-hardening');
 const { createSessionRecord, publicSession } = require('./scripts/device-sessions');
 const { buildLocalResponse, buildProviderResponse } = require('./scripts/robad-ai');
-const { DEFAULT_SYSTEM_SERVICES, normalizeSystemServices, updateSystemServices } = require('./scripts/system-services');
+const { DEFAULT_SYSTEM_SERVICES, normalizeSystemServices, updateSystemServices, buildServiceStatus } = require('./scripts/system-services');
 const { NATIVE_WORLD_MAX_BLOCKS, serializeNativeCatalog, serializeNativeWorld } = require('./scripts/native-game-sync');
 
 const ROOT = __dirname;
@@ -1038,7 +1038,45 @@ function normalizeAccount(account) {
   if (typeof account.equippedAnimationPackId !== 'string') account.equippedAnimationPackId = '';
   if (typeof account.equippedEmoteId !== 'string') account.equippedEmoteId = '';
   if (!account.equippedModelPlacement || typeof account.equippedModelPlacement !== 'object') account.equippedModelPlacement = normalizePlacement();
+  if (!Array.isArray(account.avatarHistory)) account.avatarHistory = [];
+  account.avatarHistory = account.avatarHistory
+    .filter((entry) => entry && typeof entry === 'object')
+    .slice(-20);
   return account;
+}
+
+function avatarSnapshotForAccount(account, recordedAt = '') {
+  const record = account && typeof account === 'object' ? account : {};
+  const avatar = record.equippedAvatarId
+    ? catalogItems.find((item) => item.id === record.equippedAvatarId && item.assetType === 'avatar3d')
+    : null;
+  const accessory = record.equippedModelId
+    ? catalogItems.find((item) => item.id === record.equippedModelId && item.assetType === 'model3d')
+    : null;
+  return {
+    kind: record.equippedAvatarId ? 'avatar3d' : 'classic3d',
+    name: avatar?.name || (record.equippedAvatarId ? 'Avatar 3D guardado' : 'Avatar clásico 3D de Robad'),
+    avatarId: record.equippedAvatarId || '',
+    accessoryId: record.equippedModelId || '',
+    accessoryName: accessory?.name || '',
+    animationPackId: record.equippedAnimationPackId || '',
+    shirtColor: /^#[0-9a-f]{6}$/i.test(record.shirtColor || '') ? record.shirtColor : '#416e9c',
+    scale: safeNumber(record.avatarScale, 0.8, 1.25, 1),
+    faceId: record.faceId || '',
+    recordedAt: recordedAt || ''
+  };
+}
+
+function avatarSnapshotSignature(snapshot) {
+  return JSON.stringify({
+    kind: snapshot.kind,
+    avatarId: snapshot.avatarId,
+    accessoryId: snapshot.accessoryId,
+    animationPackId: snapshot.animationPackId,
+    shirtColor: snapshot.shirtColor,
+    scale: snapshot.scale,
+    faceId: snapshot.faceId
+  });
 }
 
 // Migrate existing account records before serving rosters or chat; the official badge is stored on the account, not inferred from a display name.
@@ -1048,6 +1086,9 @@ function publicUser(session) {
   const record = normalizeAccount(accountRecord(session) || {});
   return {
     username: session.username,
+    createdAt: typeof record.createdAt === 'string' ? record.createdAt : '',
+    avatarHistory: record.avatarHistory.slice(-20),
+    currentAvatar: avatarSnapshotForAccount(record),
     verified: record.verified === true,
     coins: record.coins,
     friends: record.friends,
@@ -3050,6 +3091,36 @@ app.get('/api/status', (_req, res) => {
   res.json({ name: 'Robad', version: '1.9.113', bootId: BOOT_ID, port: PORT, supervised: SERVER_SUPERVISED, activeShortUploads: activeShortUploadRequests, online: [...rooms.values()].reduce((sum, room) => sum + room.size, 0), moderation: { automated: true, videosExcluded: true }, memory: { rssMb: Math.round(memory.rss / 1048576), heapUsedMb: Math.round(memory.heapUsed / 1048576) }, shuttingDown: serverDraining });
 });
 
+app.get('/api/service-status', (_req, res) => {
+  const canAccessData = (() => {
+    try {
+      fs.accessSync(DATA_DIR, fs.constants.R_OK | fs.constants.W_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+  const hasCatalogFiles = Array.isArray(catalogItems) && fs.existsSync(CATALOG_MODEL_DIR);
+  const listening = Boolean(server.listening) && !serverDraining;
+  const checks = [
+    { id: 'server', name: 'Servidor Robad', available: listening, message: serverDraining ? 'Servidor en proceso de cierre.' : 'API y Socket.IO disponibles.' },
+    { id: 'accounts', name: 'Cuentas y sesiones', available: canAccessData && accounts && typeof accounts === 'object', message: 'Registro, inicio de sesión y sesiones de cuenta.' },
+    { id: 'games', name: 'Mostrar juegos', available: listening && Array.isArray(BUILTIN_GAMES) && Array.isArray(publishedGames), message: 'Lista de experiencias públicas y juegos publicados.' },
+    { id: 'multiplayer', name: 'Multijugador', available: listening && rooms instanceof Map, message: 'Salas y señalización de jugadores del servidor.' },
+    { id: 'chat', name: 'Chat de texto', available: listening && rooms instanceof Map, message: 'Mensajes moderados dentro de las partidas.' },
+    { id: 'voice', name: 'Chat de voz', available: listening && io && typeof io.to === 'function', message: 'Señalización WebRTC entre jugadores de la misma partida; audio directo entre dispositivos.' },
+    { id: 'catalog', name: 'Catálogo 3D', available: Array.isArray(catalogItems) && canAccessData, message: 'Publicación y descarga de modelos GLB de la comunidad.' },
+    { id: 'avatar', name: 'Avatar 3D', available: typeof avatarSnapshotForAccount === 'function' && hasCatalogFiles, message: 'Perfiles, cuerpos 3D y accesorios del avatar.' },
+    { id: 'recap', name: 'Tu año en Robad', available: typeof recordGameJoin === 'function' && typeof recordPlaySession === 'function', message: 'Historial de partidas, fechas y estadísticas de cuenta.' },
+    { id: 'studio', name: 'Robad Studio', available: fs.existsSync(path.join(ROOT, 'public', 'index.html')), message: 'Editor de experiencias y publicación de mundos.' },
+    { id: 'economy', name: 'Robad Coins', available: typeof normalizeCreatorAssetPrice === 'function' && canAccessData, message: 'Saldo, compras y registros de ventas.' },
+    { id: 'profile', name: 'Perfil de jugador', available: typeof publicUser === 'function' && typeof normalizeAccount === 'function', message: 'Datos de perfil y preferencias del jugador.' }
+  ];
+  const snapshot = buildServiceStatus(systemServices, checks);
+  res.set('Cache-Control', 'no-store');
+  res.json(snapshot);
+});
+
 app.get('/api/system-services', (_req, res) => {
   res.set('Cache-Control', 'no-store');
   res.json(systemServices);
@@ -3340,7 +3411,7 @@ app.post('/api/register', (req, res) => {
     if (!ownerKeyValid) return res.status(403).json({ error: 'El nombre AEmarcos está reservado. Configura AEMARCOS_OWNER_REGISTER_KEY para crear la cuenta oficial.' });
   }
   const salt = crypto.randomBytes(16).toString('hex');
-  accounts[key] = { username, salt, hash: createPasswordHash(password, salt), createdAt: new Date().toISOString(), coins: 250, ownedItems: [], salesCoins: 0, shirtColor: '#416e9c', avatarScale: 1, verified: isOwnerName };
+  accounts[key] = { username, salt, hash: createPasswordHash(password, salt), createdAt: new Date().toISOString(), coins: 250, ownedItems: [], salesCoins: 0, shirtColor: '#416e9c', avatarScale: 1, avatarHistory: [], verified: isOwnerName };
   writeJson(ACCOUNTS_FILE, accounts);
   const token = crypto.randomBytes(32).toString('hex');
   storeSessionToken(token, createSessionRecord(req, username, Date.now() + 30 * 24 * 60 * 60 * 1000));
@@ -3437,6 +3508,101 @@ app.get('/api/me/progress', (req, res) => {
   });
 });
 
+app.get('/api/me/year-in-review', (req, res) => {
+  const session = accountFromRequest(req);
+  if (!session) return res.status(401).json({ error: 'Inicia sesión para ver tu año en Robad.' });
+
+  const now = new Date();
+  const requestedYear = req.query.year == null || req.query.year === ''
+    ? now.getUTCFullYear() : Number(req.query.year);
+  if (!Number.isInteger(requestedYear) || requestedYear < 2000 || requestedYear > now.getUTCFullYear()) {
+    return res.status(400).json({ error: 'El año solicitado no es válido.' });
+  }
+
+  const record = normalizeAccount(accountRecord(session));
+  const history = Array.isArray(record.playHistory) ? record.playHistory : [];
+  const yearHistory = history.filter((entry) => {
+    const at = Date.parse(entry.playedAt);
+    return Number.isFinite(at) && new Date(at).getUTCFullYear() === requestedYear;
+  });
+  const visitsByGame = new Map();
+  for (const entry of yearHistory) {
+    const key = String(entry.id);
+    const current = visitsByGame.get(key) || { id: key, title: entry.title || 'Experiencia', plays: 0, lastPlayedAt: '' };
+    current.plays += 1;
+    if (!current.lastPlayedAt || Date.parse(entry.playedAt) > Date.parse(current.lastPlayedAt)) {
+      current.lastPlayedAt = entry.playedAt;
+      current.title = entry.title || current.title;
+    }
+    visitsByGame.set(key, current);
+  }
+
+  const allTimeGames = Object.entries(record.gamePlayCounts || {}).map(([id, plays]) => {
+    const recentTitle = history.find((entry) => entry.id === id)?.title;
+    const game = getGame(id);
+    return {
+      id,
+      title: game?.title || recentTitle || 'Experiencia',
+      plays: Math.max(0, Math.floor(Number(plays) || 0)),
+      lastPlayedAt: history.filter((entry) => entry.id === id).at(-1)?.playedAt || '',
+      available: Boolean(game)
+    };
+  }).filter((entry) => entry.plays > 0)
+    .sort((a, b) => b.plays - a.plays || a.title.localeCompare(b.title, 'es'))
+.slice(0, 500);
+
+  const playedDays = new Set(yearHistory.map((entry) => entry.playedAt.slice(0, 10)));
+  const currentAvatar = avatarSnapshotForAccount(record);
+  const previousAvatar = record.avatarHistory.length
+    ? record.avatarHistory[record.avatarHistory.length - 1] : null;
+  res.set('Cache-Control', 'no-store');
+  return res.json({
+    year: requestedYear,
+    account: {
+      username: session.username,
+      createdAt: record.createdAt || '',
+      firstPlayedAt: record.firstPlayedAt || ''
+    },
+    stats: {
+      totalVisitsAllTime: record.totalGameVisits,
+      visitsThisYear: yearHistory.length,
+      daysPlayedThisYear: playedDays.size,
+      distinctGamesThisYear: visitsByGame.size,
+      trackedHistoryEntries: history.length,
+      historyCoverage: history.length ? 'recorded-since-feature' : 'no-detailed-history'
+    },
+    mostPlayedGame: allTimeGames[0] || null,
+    games: allTimeGames,
+    gamesThisYear: [...visitsByGame.values()].sort((a, b) => b.plays - a.plays),
+    previousAvatar,
+    currentAvatar
+  });
+});
+
+app.post('/api/me/play', (req, res) => {
+  const session = accountFromRequest(req);
+  if (!session) return res.status(401).json({ error: 'Inicia sesión para guardar tu partida.' });
+  const gameId = cleanText(req.body?.gameId, 120);
+  const game = gameId ? getGame(gameId) : null;
+  if (!game) return res.status(404).json({ error: 'No se encontró la experiencia que intentas abrir.' });
+  const record = normalizeAccount(accountRecord(session));
+  const result = recordGameJoin(record, game, false);
+  writeJson(ACCOUNTS_FILE, accounts);
+  res.set('Cache-Control', 'no-store');
+  return res.json({ ok: true, gameId: game.id, firstPlayedAt: record.firstPlayedAt || '', unlocked: result.unlocked });
+});
+
+app.post('/api/me/play-session', (req, res) => {
+  const session = accountFromRequest(req);
+  if (!session) return res.status(401).json({ error: 'Inicia sesión para guardar el tiempo de juego.' });
+  const seconds = safeNumber(req.body?.seconds, 0, 4 * 60 * 60, 0);
+  const record = normalizeAccount(accountRecord(session));
+  const result = recordPlaySession(record, seconds);
+  writeJson(ACCOUNTS_FILE, accounts);
+  res.set('Cache-Control', 'no-store');
+  return res.json({ ok: true, addedSeconds: result.addedSeconds, totalPlaySeconds: record.totalPlaySeconds, unlocked: result.unlocked });
+});
+
 app.get('/api/daily-reward', (req, res) => {
   const session = accountFromRequest(req);
   if (!session) return res.status(401).json({ error: 'Inicia sesión para consultar tu recompensa diaria.' });
@@ -3471,6 +3637,8 @@ app.patch('/api/profile', (req, res) => {
   const session = accountFromRequest(req);
   if (!session) return res.status(401).json({ error: 'Inicia sesión para guardar tu avatar.' });
   const record = normalizeAccount(accountRecord(session));
+  const previousAvatar = avatarSnapshotForAccount(record);
+  const previousAvatarSignature = avatarSnapshotSignature(previousAvatar);
   const color = String(req.body?.shirtColor || '');
   if (/^#[0-9a-f]{6}$/i.test(color)) record.shirtColor = color;
   record.avatarScale = safeNumber(req.body?.avatarScale, 0.8, 1.25, record.avatarScale || 1);
@@ -3525,6 +3693,11 @@ app.patch('/api/profile', (req, res) => {
       }
     }
   }
+  const nextAvatar = avatarSnapshotForAccount(record);
+  if (avatarSnapshotSignature(nextAvatar) !== previousAvatarSignature) {
+    record.avatarHistory.push({ ...previousAvatar, recordedAt: new Date().toISOString() });
+    if (record.avatarHistory.length > 20) record.avatarHistory.splice(0, record.avatarHistory.length - 20);
+  }
   writeJson(ACCOUNTS_FILE, accounts);
   res.json({ user: publicUser(session) });
 });
@@ -3547,8 +3720,10 @@ app.post('/api/me/presence', (req, res) => {
   if (!/^[A-Za-z0-9._-]{1,100}$/.test(gameId)) {
     return res.status(400).json({ error: 'El identificador del juego no es válido.' });
   }
+  const game = getGame(gameId);
+  if (!game) return res.status(404).json({ error: 'La experiencia no existe o ya no está publicada.' });
 
-  const title = cleanText(req.body?.gameTitle, 64) || getGame(gameId)?.title || 'Partida';
+  const title = game.title || 'Partida';
   nativeGamePresence.set(usernameKey, {
     gameId,
     gameTitle: title,
@@ -3936,7 +4111,9 @@ app.post('/api/catalog/models', (req, res) => {
   const filename = `${id}.glb`;
   fs.writeFileSync(path.join(CATALOG_MODEL_DIR, filename), decoded.buffer, { flag: 'wx' });
   const item = {
-    id, name, owner: session.username, assetType: 'model3d', modelFilename: filename,
+    id, name, owner: session.username, assetType: 'model3d',
+    category: req.body?.category === 'hairstyle' ? 'hairstyle' : 'accessory',
+    modelFilename: filename,
     modelMime: 'model/gltf-binary', placement: normalizePlacement(req.body?.placement),
     price: normalizeCreatorAssetPrice(req.body?.price), sales: 0, createdAt: new Date().toISOString()
   };
@@ -5662,6 +5839,103 @@ io.on('connection', (socket) => {
   const game = getGame(gameId) || BUILTIN_GAMES[0];
   const selectedGameId = game.id;
   const roomId = selectedGameId;
+
+  const handleGameVoiceToggle = (enabled) => {
+    const current = socket.data.player;
+    if (!current) return;
+    const wantsVoice = Boolean(enabled);
+    if (wantsVoice && (systemServices.games === false || systemServices.voice === false)) {
+      current.voiceEnabled = false;
+      socket.emit('voice:error', { message: 'El chat de voz está desactivado temporalmente.' });
+      return;
+    }
+    const activeVoicePeers = [...io.sockets.sockets.values()].filter((peerSocket) =>
+      peerSocket.id !== socket.id &&
+      peerSocket.data.roomId === roomId &&
+      peerSocket.data.player?.voiceEnabled === true
+    );
+    if (wantsVoice && !current.voiceEnabled && activeVoicePeers.length >= 15) {
+      socket.emit('voice:error', { message: 'Esta partida alcanzó el límite seguro de participantes de voz.' });
+      return;
+    }
+    current.voiceEnabled = wantsVoice;
+    if (wantsVoice) {
+      socket.to(roomId).emit('voice:peer-ready', { id: socket.id, username: current.name || 'Jugador' });
+      for (const peerSocket of activeVoicePeers) {
+        socket.emit('voice:peer-ready', {
+          id: peerSocket.id,
+          username: peerSocket.data.player?.name || 'Jugador'
+        });
+      }
+    } else {
+      io.to(roomId).emit('voice:peer-left', { id: socket.id });
+    }
+  };
+
+  const handleGameVoiceSignal = (signal) => {
+    const current = socket.data.player;
+    const targetId = cleanText(signal?.to, 64);
+    const targetSocket = io.sockets.sockets.get(targetId);
+    if (!current?.voiceEnabled || !targetSocket ||
+        targetSocket.data.roomId !== roomId ||
+        !targetSocket.data.player?.voiceEnabled) return;
+    const outgoing = { from: socket.id };
+    if (signal?.description && ['offer', 'answer'].includes(signal.description.type)
+        && typeof signal.description.sdp === 'string') {
+      if (signal.description.sdp.length > 16000) return;
+      outgoing.description = {
+        type: signal.description.type,
+        sdp: signal.description.sdp
+      };
+    } else if (signal?.candidate && typeof signal.candidate.candidate === 'string') {
+      if (signal.candidate.candidate.length > 2048) return;
+      outgoing.candidate = {
+        candidate: signal.candidate.candidate,
+        sdpMid: signal.candidate.sdpMid == null ? null : String(signal.candidate.sdpMid).slice(0, 32),
+        sdpMLineIndex: Number.isInteger(signal.candidate.sdpMLineIndex) ? signal.candidate.sdpMLineIndex : null,
+        usernameFragment: signal.candidate.usernameFragment == null ? undefined : String(signal.candidate.usernameFragment).slice(0, 64)
+      };
+    } else {
+      return;
+    }
+    targetSocket.emit('voice:signal', outgoing);
+  };
+
+  // The native Android game has its own C++ movement socket. This second
+  // Socket.IO connection exists only for WebRTC signalling; it is deliberately
+  // excluded from the normal player roster, gameplay callbacks and progress.
+  const voiceOnly = socket.handshake.auth?.voiceOnly === true ||
+    socket.handshake.auth?.voiceOnly === 'true';
+  if (voiceOnly) {
+    const session = socket.data.authSession;
+    const usernameKey = String(session?.username || '').toLowerCase();
+    const accountRecordForVoice = accounts[usernameKey];
+    if (!session || !accountRecordForVoice || deletedUsernames[usernameKey] ||
+        isModerationBlocked(accountRecordForVoice) ||
+        systemServices.games === false) {
+      socket.disconnect(true);
+      return;
+    }
+    socket.data.roomId = roomId;
+    socket.data.game = game;
+    socket.data.voiceOnly = true;
+    socket.data.player = {
+      id: socket.id,
+      name: session.username,
+      accountName: session.username,
+      voiceEnabled: false
+    };
+    socket.join(roomId);
+    socket.on('voice:toggle', handleGameVoiceToggle);
+    socket.on('voice:signal', handleGameVoiceSignal);
+    socket.on('disconnect', () => {
+      if (socket.data.player?.voiceEnabled) {
+        io.to(roomId).emit('voice:peer-left', { id: socket.id });
+      }
+    });
+    return;
+  }
+
   const world = getWorld(game);
 
   if (!rooms.has(roomId)) {
@@ -5984,42 +6258,8 @@ io.on('connection', (socket) => {
   });
   runGameCallback(game, 'onPlayerJoin', [name], roomId).catch(() => {});
 
-  socket.on('voice:toggle', (enabled) => {
-    const current = socket.data.player;
-    if (!current) return;
-    current.voiceEnabled = Boolean(enabled);
-    if (current.voiceEnabled) {
-      socket.to(roomId).emit('voice:peer-ready', { id: socket.id });
-      for (const peer of room.values()) {
-        if (peer.id !== socket.id && peer.voiceEnabled) socket.emit('voice:peer-ready', { id: peer.id });
-      }
-    } else {
-      io.to(roomId).emit('voice:peer-left', { id: socket.id });
-    }
-  });
-
-  socket.on('voice:signal', (signal) => {
-    const current = socket.data.player;
-    const targetId = cleanText(signal?.to, 64);
-    const targetSocket = io.sockets.sockets.get(targetId);
-    if (!current?.voiceEnabled || !targetSocket || targetSocket.data.roomId !== roomId || !targetSocket.data.player?.voiceEnabled) return;
-    const outgoing = { from: socket.id };
-    if (signal?.description && ['offer', 'answer'].includes(signal.description.type) && typeof signal.description.sdp === 'string') {
-      if (signal.description.sdp.length > 16000) return;
-      outgoing.description = { type: signal.description.type, sdp: signal.description.sdp };
-    } else if (signal?.candidate && typeof signal.candidate.candidate === 'string') {
-      if (signal.candidate.candidate.length > 2048) return;
-      outgoing.candidate = {
-        candidate: signal.candidate.candidate,
-        sdpMid: signal.candidate.sdpMid == null ? null : String(signal.candidate.sdpMid).slice(0, 32),
-        sdpMLineIndex: Number.isInteger(signal.candidate.sdpMLineIndex) ? signal.candidate.sdpMLineIndex : null,
-        usernameFragment: signal.candidate.usernameFragment == null ? undefined : String(signal.candidate.usernameFragment).slice(0, 64)
-      };
-    } else {
-      return;
-    }
-    targetSocket.emit('voice:signal', outgoing);
-  });
+  socket.on('voice:toggle', handleGameVoiceToggle);
+  socket.on('voice:signal', handleGameVoiceSignal);
 
   socket.on('player:move', async (data) => {
     const current = socket.data.player;
@@ -6849,7 +7089,11 @@ io.on('connection', (socket) => {
 
 nativePhysics.start().then(() => nativePhysics.healthCheck()).then(() => {
   console.log('[Motor físico] Núcleo Spring Physics nativo C++17 activo.');
-  server.listen(PORT, '0.0.0.0', () => {
+  const bindHost = String(process.env.AEMARCOS_BIND_HOST || '0.0.0.0').trim();
+  if (bindHost !== '0.0.0.0' && bindHost !== '127.0.0.1') {
+    throw new Error('AEMARCOS_BIND_HOST solo permite 0.0.0.0 o 127.0.0.1.');
+  }
+  server.listen(PORT, bindHost, () => {
     console.log(`Robad 2014 Security v1.9.113 está listo en http://aema.localhost:${PORT}`);
     console.log(`[Supervisor] ${SERVER_SUPERVISED ? 'activo; reinicio web disponible' : 'no detectado; inicia con el script supervisor para reiniciar desde el navegador'}.`);
     console.log('[Moderación IA] Automática y activa; cuenta AEmarcos y juegos oficiales protegidos; Shorts excluido.');

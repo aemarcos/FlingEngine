@@ -5,6 +5,7 @@ import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.widget.ImageView;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.view.Gravity;
@@ -105,9 +106,8 @@ public class FriendsActivity extends Activity {
                 String username = person.optString("username", "Jugador");
                 String presence = person.optString("status", "Desconectado");
                 if (person.optString("gameTitle", "").length() > 0) presence = "En " + person.optString("gameTitle");
-                LinearLayout row = personRow(username, presence);
+                LinearLayout row = friendRow(username, presence);
                 row.setOnClickListener(v -> openChat(username));
-                row.setOnLongClickListener(v -> { openChat(username); return true; });
                 addRow(row);
             }
         }
@@ -119,6 +119,38 @@ public class FriendsActivity extends Activity {
         row.setPadding(dp(12), dp(10), dp(12), dp(10)); row.setBackground(panel(0xFF1B1B23));
         TextView name = text(username, 16, Color.WHITE, true); row.addView(name);
         TextView sub = text(secondary, 12, 0xFFB5B5C0, false); sub.setPadding(0, dp(3), 0, 0); row.addView(sub);
+        return row;
+    }
+
+    /** Friend card with the transparent golden chat mark supplied for Robad. */
+    private LinearLayout friendRow(String username, String secondary) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), dp(10), dp(10), dp(10));
+        row.setBackground(panel(0xFF1B1B23));
+
+        LinearLayout labels = new LinearLayout(this);
+        labels.setOrientation(LinearLayout.VERTICAL);
+        TextView name = text(username, 16, Color.WHITE, true);
+        labels.addView(name);
+        TextView sub = text(secondary, 12, 0xFFB5B5C0, false);
+        sub.setPadding(0, dp(3), 0, 0);
+        labels.addView(sub);
+        row.addView(labels, new LinearLayout.LayoutParams(0, -2, 1));
+
+        ImageView chat = new ImageView(this);
+        chat.setImageResource(R.drawable.robad_chat_icon);
+        chat.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        chat.setPadding(dp(8), dp(8), dp(8), dp(8));
+        chat.setContentDescription("Abrir chat con " + username);
+        chat.setBackground(panel(0xFF29251D));
+        chat.setClickable(true);
+        chat.setFocusable(true);
+        chat.setOnClickListener(v -> openChat(username));
+        LinearLayout.LayoutParams chatParams = new LinearLayout.LayoutParams(dp(48), dp(48));
+        chatParams.leftMargin = dp(10);
+        row.addView(chat, chatParams);
         return row;
     }
 

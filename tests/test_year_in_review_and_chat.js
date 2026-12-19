@@ -1,0 +1,99 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = path.resolve(__dirname, '..');
+const read = (relative) => fs.readFileSync(path.join(root, relative), 'utf8');
+
+const server = read('robad-platform/server.js');
+const progression = read('robad-platform/scripts/player-progression.js');
+const index = read('robad-platform/public/index.html');
+const friends = read('app/src/main/java/com/flingengine/game/FriendsActivity.java');
+const main = read('app/src/main/java/com/flingengine/game/MainActivity.java');
+const studio = read('app/src/main/java/com/flingengine/game/RobadStudioActivity.java');
+const yearActivity = read('app/src/main/java/com/flingengine/game/YearInReviewActivity.java');
+const nativeActivity = read('app/src/main/java/com/flingengine/game/GameNativeActivity.java');
+const avatarClient = read('robad-platform/public/client-v1.9.113.js');
+const manifest = read('app/src/main/AndroidManifest.xml');
+const character = read('app/src/main/cpp/character/Character.h');
+const renderer = read('app/src/main/cpp/engine/Renderer.cpp');
+const chatSvg = read('robad-platform/public/icons/robad-chat-icon.svg');
+const chatVector = read('app/src/main/res/drawable/robad_chat_icon.xml');
+
+assert.match(progression, /gamePlayCounts/,
+  'Progression must preserve visit counts per game');
+assert.match(progression, /playHistory/,
+  'Progression must retain timestamped play events');
+assert.match(progression, /firstPlayedAt/,
+  'Progression must preserve the first registered play date');
+assert.match(server, /app\.get\('\/api\/me\/year-in-review'/,
+  'The authenticated account must expose a Year in Review endpoint');
+assert.match(server, /app\.post\('\/api\/me\/play'/,
+  'Native Android game-ready callbacks must be recorded by the platform server');
+assert.match(server, /app\.post\('\/api\/me\/play-session'/,
+  'Native Android gameplay duration must be saved on leaving the game');
+assert.match(server, /avatarSnapshotForAccount/,
+  'The account must retain snapshots of its previous and current avatar');
+assert.match(server, /avatarHistory\.push/,
+  'Changing an avatar must preserve a dated snapshot of the previous one');
+
+assert.match(main, /openYearInReview\(\)/,
+  'The native home screen must expose a Year in Review action');
+assert.match(main, /openAvatarEditor\(\)/,
+  'The native avatar action must open the 3D editor');
+assert.match(main, /YearInReviewActivity\.class/,
+  'The Year in Review action must open the recap screen');
+assert.match(studio, /aemarcos_session=/,
+  'The native Studio WebView must use the current account session');
+assert.match(studio, /initial_view/,
+  'Studio must support opening directly at the selected editor panel');
+assert.match(avatarClient, /async function refreshAvatarPreviewCustomBody\(\)/,
+  'The avatar editor must replace the classic preview with the equipped 3D GLB body');
+assert.match(avatarClient, /fitCustomAvatarToRobad\(cloneSkeleton\(gltf\.scene\), item\.id\)/,
+  'The preview must use the same fitted GLB body pipeline as the live avatar');
+assert.match(avatarClient, /previewCustomAvatarMixer/,
+  'The avatar editor must play a clip when the equipped GLB contains animations');
+assert.match(yearActivity, /mostPlayedGame/,
+  'The recap must show the most-played game');
+assert.match(yearActivity, /previousAvatar/,
+  'The recap must show the last historical avatar snapshot when available');
+assert.match(yearActivity, /currentAvatar/,
+  'The recap must show the currently equipped avatar');
+assert.match(manifest, /android:name="\.YearInReviewActivity"/,
+  'The recap activity must be registered in the Android manifest');
+
+assert.match(index, /\/icons\/robad-chat-icon\.svg/,
+  'The home and web-game chat controls must use the new golden icon');
+assert.doesNotMatch(index, /chat-social\.png/,
+  'The old chat icon must no longer be referenced in the page');
+assert.match(chatSvg, /stroke="#FFB82E"/,
+  'The new web chat symbol must be transparent golden line art');
+assert.match(chatVector, /strokeColor="#FFFFB82E"/,
+  'The native Android chat symbol must match the golden line art');
+assert.match(friends, /R\.drawable\.robad_chat_icon/,
+  'Friend cards must use the new native chat icon');
+assert.match(nativeActivity, /chatHudDialog = new Dialog\(this\)/,
+  'The in-game chat icon must be displayed in a window above the EGL surface');
+assert.match(nativeActivity, /gameChatDialog = new Dialog\(this\)/,
+  'The in-game conversation must use a custom Robad chat panel');
+assert.match(nativeActivity, /CHAT DE ROBAD/,
+  'The in-game chat must display Robad branding');
+assert.match(nativeActivity, /reportGameStarted\(\)/,
+  'The native game must record a session only when the world is ready');
+assert.match(nativeActivity, /reportGamePlaySession\(\)/,
+  'The native game must submit session duration on close');
+
+assert.match(renderer, /Mat4::rotation\(\{1\.f, 0\.f, 0\.f\}, swingRadians\)/,
+  'R6 limbs must swing around the local X axis to move forward and backward');
+assert.doesNotMatch(renderer, /Mat4::rotation\(\{0\.f, 0\.f, 1\.f\}, swingRadians\)/,
+  'The old side-to-side Z-axis limb swing must be removed');
+assert.match(renderer, /character\.body\.velocity\.y < -1\.0f/,
+  'Falling must use a separate reaching-forward pose');
+assert.match(character, /runBlend_/,
+  'The locomotion system must blend a faster run stride');
+
+assert.equal(fs.existsSync(path.join(root, 'robad-platform/public/icons/chat-social.png')), false,
+  'The obsolete web chat bitmap must be removed from the public assets');
+console.log('Year-in-review, 3D avatar entry, custom Robad chat and forward R6 gait checks passed.');

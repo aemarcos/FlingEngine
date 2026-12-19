@@ -2,6 +2,7 @@ package com.flingengine.game;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -15,14 +16,19 @@ import android.content.SharedPreferences;
 import android.net.Uri;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.SystemClock;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.Window;
+import android.view.WindowManager;
 import android.util.Base64;
 import android.util.Log;
 import android.view.View;
@@ -86,9 +92,16 @@ public class MainActivity extends Activity {
     private static final String SUPPORT_CHANNEL = "robad_support_updates";
     private static final String FRIEND_CHANNEL = "robad_friend_activity";
     private static final long FRIEND_PRESENCE_INTERVAL_MS = 15_000L;
+    private static final long PRE_JOIN_DELAY_MS = 4_000L;
+    private Dialog preJoinDialog;
+    private boolean preJoinPending = false;
+    private String preJoinGameId = null;
     private final Map<String, String> lastFriendGameByUsername = new HashMap<>();
     private boolean friendPresencePrimed = false;
+    private int friendPresenceConsecutiveFailures = 0;
     private volatile boolean friendPresencePollInFlight = false;
+    private volatile boolean apiSyncInFlight = false;
+    private volatile long apiSyncGeneration = 0L;
     private boolean authScreenVisible = true;
     private boolean outageScreenVisible = false;
     private final Runnable supportNotificationPoll = new Runnable() {
@@ -111,16 +124,61 @@ public class MainActivity extends Activity {
                         JSONObject result = RobadApiClient.request(base, "/api/friends", "GET", null, token);
                         JSONArray friends = result.optJSONArray("friends");
                         runOnUiThread(() -> {
-                            if (!isFinishing() && apiReady) updateFriendPresence(friends);
+                            if (isFinishing() || !apiReady) return;
+                            friendPresenceConsecutiveFailures = 0;
+                            updateFriendPresence(friends);
+                            if (outageScreenVisible && connected && socketAuthenticated && loggedInUser != null) {
+                                showHomeScreen();
+                            }
                         });
                     } catch (Exception error) {
                         Log.w("RobadFriends", "No se pudo consultar la actividad de amigos", error);
+                        runOnUiThread(() -> {
+                            if (isFinishing()) return;
+                            friendPresenceConsecutiveFailures++;
+                            if (friendPresenceConsecutiveFailures >= 2 && !outageScreenVisible) {
+                                showFatalOutageScreen();
+                            }
+                        });
                     } finally {
                         friendPresencePollInFlight = false;
                     }
                 });
             }
             handler.postDelayed(this, FRIEND_PRESENCE_INTERVAL_MS);
+        }
+    };
+
+    private final Runnable apiSyncRetry = new Runnable() {
+        @Override public void run() {
+            if (isFinishing() || apiReady || apiSyncInFlight || !connected || !socketAuthenticated
+                    || loggedInUser == null || activePassword == null) return;
+            syncRobadApiSession(loggedInUser, activePassword);
+        }
+    };
+
+    private final Runnable finishPreJoinDelay = new Runnable() {
+        @Override public void run() {
+            if (!preJoinPending || isFinishing()) return;
+            String requestedGameId = preJoinGameId;
+            preJoinPending = false;
+            preJoinGameId = null;
+            dismissPreJoinDialog();
+
+            int targetIndex = -1;
+            for (int i = 0; i < games.size(); i++) {
+                if (requestedGameId != null && requestedGameId.equals(games.get(i)[0])) {
+                    targetIndex = i;
+                    break;
+                }
+            }
+            if (targetIndex < 0) {
+                setStatus("El juego seleccionado ya no está disponible.", true);
+                return;
+            }
+            selectedGameIndex = targetIndex;
+            updateAuthControls();
+            launchSelectedGameNow();
         }
     };
 
@@ -325,6 +383,12 @@ public class MainActivity extends Activity {
         pendingPassword = null;
         activePassword = null;
         socketAuthenticated = false;
+        apiSyncGeneration++;
+        apiSyncInFlight = false;
+        handler.removeCallbacks(apiSyncRetry);
+        handler.removeCallbacks(friendPresencePoll);
+        friendPresencePollInFlight = false;
+        friendPresenceConsecutiveFailures = 0;
         apiReady = false;
         apiToken = null;
         apiBase = null;
@@ -522,13 +586,19 @@ public class MainActivity extends Activity {
         TextView quickTitle = label("ACCESOS RÁPIDOS", 16, Color.WHITE, true);
         quickTitle.setPadding(dp(3), dp(16), dp(3), dp(8));
         root.addView(quickTitle);
+        HorizontalScrollView quickScroll = new HorizontalScrollView(this);
+        quickScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout quickRow = new LinearLayout(this);
-        quickRow.setGravity(Gravity.CENTER);
+        quickRow.setGravity(Gravity.CENTER_VERTICAL);
         quickRow.addView(actionTile(R.drawable.play_button_icon, "Juegos", () -> showGames()));
-        quickRow.addView(actionTile(R.drawable.classic_avatar, "Avatar", () -> showAvatar()));
+        quickRow.addView(actionTile(R.drawable.classic_avatar, "Avatar 3D", () -> openAvatarEditor()));
+        quickRow.addView(actionTile(R.drawable.profile_button_icon, "Tu año", () -> openYearInReview()));
+        quickRow.addView(actionTile(R.drawable.profile_button_icon, "Catálogo 3D", () -> openNativeCatalog()));
+        quickRow.addView(actionTile(R.drawable.profile_button_icon, "Servicios", () -> openServiceStatus()));
         quickRow.addView(actionTile(R.drawable.profile_button_icon, "Perfil", () -> showProfile()));
         quickRow.addView(actionTile(R.drawable.settings_button_icon, "Ajustes", () -> showSettings()));
-        root.addView(quickRow);
+        quickScroll.addView(quickRow, new HorizontalScrollView.LayoutParams(-2, -2));
+        root.addView(quickScroll, new LinearLayout.LayoutParams(-1, -2));
 
         LinearLayout studioCard = card();
         studioCard.addView(sectionTitle("CREACIÓN DE JUEGOS"));
@@ -1024,7 +1094,107 @@ public class MainActivity extends Activity {
         updateAuthControls();
     }
 
+    /** Shows the transparent dot loader before opening the native join screen. */
     private void launchSelectedGame() {
+        if (!connected || loggedInUser == null || activePassword == null ||
+                selectedGameIndex < 0 || selectedGameIndex >= games.size()) {
+            setStatus("Conecta el servidor, inicia sesión y selecciona un juego.", true);
+            return;
+        }
+
+        String requestedGameId = games.get(selectedGameIndex)[0];
+        if (preJoinPending && requestedGameId.equals(preJoinGameId)) return;
+
+        handler.removeCallbacks(finishPreJoinDelay);
+        dismissPreJoinDialog();
+        preJoinGameId = requestedGameId;
+        preJoinPending = true;
+        showPreJoinDialog();
+        setStatus("Preparando " + games.get(selectedGameIndex)[1] + "...", false);
+        handler.postDelayed(finishPreJoinDelay, PRE_JOIN_DELAY_MS);
+    }
+
+    private void showPreJoinDialog() {
+        dismissPreJoinDialog();
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setGravity(Gravity.CENTER);
+        content.setBackgroundColor(Color.TRANSPARENT);
+        content.setPadding(dp(8), dp(4), dp(8), dp(4));
+
+        ProgressDotsView dots = new ProgressDotsView(this);
+        dots.setContentDescription("Animación de carga de Robad");
+        content.addView(dots, new LinearLayout.LayoutParams(dp(54), dp(54)));
+
+        TextView caption = label("Preparando juego...", 12, Color.WHITE, true);
+        caption.setGravity(Gravity.CENTER);
+        caption.setShadowLayer(dp(3), 0f, dp(1), 0xCC000000);
+        LinearLayout.LayoutParams captionParams = new LinearLayout.LayoutParams(-1, -2);
+        captionParams.topMargin = dp(3);
+        content.addView(caption, captionParams);
+
+        dialog.setContentView(content);
+        dialog.setCancelable(false);
+        dialog.setCanceledOnTouchOutside(false);
+        preJoinDialog = dialog;
+        dialog.show();
+
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                    | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
+            window.setLayout(dp(124), dp(96));
+            window.setGravity(Gravity.CENTER);
+        }
+    }
+
+    private void dismissPreJoinDialog() {
+        if (preJoinDialog != null) {
+            if (preJoinDialog.isShowing()) preJoinDialog.dismiss();
+            preJoinDialog = null;
+        }
+    }
+
+    /** Twelve translucent dots rotate on a transparent canvas, matching the supplied GIF. */
+    private final class ProgressDotsView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final long startedAt = SystemClock.uptimeMillis();
+        private static final int DOT_COUNT = 12;
+
+        ProgressDotsView(Context context) {
+            super(context);
+            setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float cx = getWidth() * 0.5f;
+            float cy = getHeight() * 0.5f;
+            if (cx <= 0f || cy <= 0f) return;
+
+            float orbit = Math.min(cx, cy) * 0.72f;
+            float dotRadius = dp(2.7f);
+            int activeDot = (int) (((SystemClock.uptimeMillis() - startedAt) / 75L) % DOT_COUNT);
+            paint.setColor(Color.rgb(230, 230, 235));
+            paint.setStyle(Paint.Style.FILL);
+            for (int i = 0; i < DOT_COUNT; i++) {
+                int trail = (activeDot - i + DOT_COUNT) % DOT_COUNT;
+                paint.setAlpha(Math.max(42, 255 - trail * 18));
+                double angle = (Math.PI * 2.0 * i / DOT_COUNT) - (Math.PI / 2.0);
+                float x = cx + (float) Math.cos(angle) * orbit;
+                float y = cy + (float) Math.sin(angle) * orbit;
+                canvas.drawCircle(x, y, dotRadius, paint);
+            }
+            postInvalidateDelayed(24L);
+        }
+    }
+
+    private void launchSelectedGameNow() {
         if (!connected || loggedInUser == null || activePassword == null ||
                 selectedGameIndex < 0 || selectedGameIndex >= games.size()) {
             setStatus("Conecta el servidor, inicia sesión y selecciona un juego.", true);
@@ -1069,6 +1239,9 @@ public class MainActivity extends Activity {
 
     /** Creates/reuses the shared Robad web session after the native TCP server authenticates the player. */
     private void syncRobadApiSession(String username, String password) {
+        if (username == null || password == null || apiSyncInFlight) return;
+        apiSyncInFlight = true;
+        final long syncGeneration = ++apiSyncGeneration;
         apiReady = false;
         apiToken = null;
         apiBase = apiBaseForCurrentHost();
@@ -1093,9 +1266,15 @@ public class MainActivity extends Activity {
                 apiToken = token;
                 JSONObject wallet = RobadApiClient.request(apiBase, "/api/wallet", "GET", null, token);
                 int balance = wallet.optInt("balance", 0);
+                if (syncGeneration != apiSyncGeneration || isFinishing()) return;
                 // Only announce readiness after the account and wallet requests both succeed.
+                apiSyncInFlight = false;
+                friendPresenceConsecutiveFailures = 0;
                 apiReady = true;
+                handler.removeCallbacks(apiSyncRetry);
                 runOnUiThread(() -> {
+                    if (syncGeneration != apiSyncGeneration || isFinishing()) return;
+                    if (outageScreenVisible && connected && socketAuthenticated) showHomeScreen();
                     if (walletBalanceText != null) walletBalanceText.setText("Saldo: " + balance + " Robad Coins");
                     setStatus("Cuenta conectada a Robad. Amigos, chat, tienda y soporte disponibles.", false);
                     updateAuthControls();
@@ -1107,9 +1286,16 @@ public class MainActivity extends Activity {
                     tryAutoLaunchPendingGame();
                 });
             } catch (Exception error) {
+                if (syncGeneration != apiSyncGeneration) return;
+                apiSyncInFlight = false;
                 apiReady = false;
                 apiToken = null;
                 runOnUiThread(() -> {
+                    if (syncGeneration != apiSyncGeneration || isFinishing()) return;
+                    handler.removeCallbacks(apiSyncRetry);
+                    if (connected && socketAuthenticated && loggedInUser != null && activePassword != null) {
+                        handler.postDelayed(apiSyncRetry, 10_000L);
+                    }
                     if (walletBalanceText != null) walletBalanceText.setText("Saldo Robad no disponible");
                     setStatus("La sesión del juego funciona, pero no se pudo sincronizar con Robad: " + error.getMessage(), true);
                     updateAuthControls();
@@ -1218,14 +1404,55 @@ public class MainActivity extends Activity {
         else Toast.makeText(this, "Conecta e inicia sesión para cargar los juegos", Toast.LENGTH_SHORT).show();
     }
 
+    private void openAvatarEditor() {
+        if (!apiReady || apiBase == null || apiToken == null) {
+            requireApiSession();
+            return;
+        }
+        Intent intent = new Intent(this, RobadStudioActivity.class);
+        intent.putExtra("api_base", apiBase);
+        intent.putExtra("api_token", apiToken);
+        intent.putExtra("initial_view", "avatar");
+        startActivity(intent);
+    }
+
+    private void openNativeCatalog() {
+        if (!apiReady || apiBase == null || apiToken == null) {
+            requireApiSession();
+            return;
+        }
+        Intent intent = new Intent(this, CatalogActivity.class);
+        intent.putExtra("api_base", apiBase);
+        intent.putExtra("api_token", apiToken);
+        intent.putExtra("username", loggedInUser);
+        startActivity(intent);
+    }
+
+    private void openServiceStatus() {
+        if (!apiReady || apiBase == null || apiToken == null) {
+            requireApiSession();
+            return;
+        }
+        Intent intent = new Intent(this, ServiceStatusActivity.class);
+        intent.putExtra("api_base", apiBase);
+        intent.putExtra("api_token", apiToken);
+        startActivity(intent);
+    }
+
+    private void openYearInReview() {
+        if (!apiReady || apiBase == null || apiToken == null) {
+            requireApiSession();
+            return;
+        }
+        Intent intent = new Intent(this, YearInReviewActivity.class);
+        intent.putExtra("api_base", apiBase);
+        intent.putExtra("api_token", apiToken);
+        intent.putExtra("api_username", loggedInUser);
+        startActivity(intent);
+    }
+
     private void showAvatar() {
-        ImageView avatar = image(R.drawable.classic_avatar, 220, 220, "Avatar clásico FlingEngine");
-        LinearLayout box = new LinearLayout(this);
-        box.setGravity(Gravity.CENTER);
-        box.setPadding(dp(18), dp(12), dp(18), dp(12));
-        box.addView(avatar);
-        new AlertDialog.Builder(this).setTitle("Avatar clásico").setView(box)
-                .setPositiveButton("Cerrar", null).show();
+        openAvatarEditor();
     }
 
     private void showProfile() {
@@ -1284,6 +1511,10 @@ public class MainActivity extends Activity {
         if (apiReady) {
             handler.removeCallbacks(friendPresencePoll);
             handler.post(friendPresencePoll);
+        } else if (connected && socketAuthenticated && loggedInUser != null && activePassword != null
+                && !apiSyncInFlight) {
+            handler.removeCallbacks(apiSyncRetry);
+            syncRobadApiSession(loggedInUser, activePassword);
         }
         // Returning from a native game may find the home-screen socket closed.
         // Reconnect and authenticate again without asking the player to log in.
@@ -1297,6 +1528,13 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(pollRunnable);
         handler.removeCallbacks(supportNotificationPoll);
         handler.removeCallbacks(friendPresencePoll);
+        handler.removeCallbacks(apiSyncRetry);
+        handler.removeCallbacks(finishPreJoinDelay);
+        preJoinPending = false;
+        preJoinGameId = null;
+        dismissPreJoinDialog();
+        apiSyncGeneration++;
+        apiSyncInFlight = false;
         io.execute(net::nativeDisconnect);
         io.shutdown();
         pendingPassword = null;

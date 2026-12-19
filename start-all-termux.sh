@@ -6,14 +6,38 @@ ROBAD="$ROOT/robad-platform"
 GAME="$ROOT/server"
 WEB_PORT=8081
 GAME_PORT="${1:-7777}"
+PUBLIC_PANEL_MODE="${ROBAD_PUBLIC_PANEL:-0}"
 PID_FILE="$ROOT/.robad-sidecar.pid"
 LOG_FILE="$ROOT/robad-platform-termux.log"
+TUNNEL_LOG_FILE="$ROOT/robad-public-panel-termux.log"
+PUBLIC_PANEL_URL_FILE="$ROOT/robad-public-panel.url"
 OWN_WEB=0
+TUNNEL_PID=""
+TUNNEL_URL=""
 
 fail() {
   echo "ERROR: $1" >&2
   exit 1
 }
+
+cleanup() {
+  if [[ -n "$TUNNEL_PID" ]] && kill -0 "$TUNNEL_PID" 2>/dev/null; then
+    kill "$TUNNEL_PID" 2>/dev/null || true
+    wait "$TUNNEL_PID" 2>/dev/null || true
+  fi
+  rm -f "$PUBLIC_PANEL_URL_FILE"
+  if [[ "$OWN_WEB" == 1 && -f "$PID_FILE" ]]; then
+    local pid
+    pid="$(cat "$PID_FILE" 2>/dev/null || true)"
+    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+      kill "$pid" 2>/dev/null || true
+    fi
+    rm -f "$PID_FILE"
+  fi
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 case "$ROOT/" in
   "$HOME/"*) ;;
@@ -21,6 +45,10 @@ case "$ROOT/" in
 esac
 
 [[ "$GAME_PORT" =~ ^[0-9]+$ ]] && (( GAME_PORT >= 1 && GAME_PORT <= 65535 )) || fail "Puerto TCP no válido: $GAME_PORT"
+[[ "$PUBLIC_PANEL_MODE" == "0" || "$PUBLIC_PANEL_MODE" == "1" ]] || fail "ROBAD_PUBLIC_PANEL solo admite 0 o 1."
+if [[ "$PUBLIC_PANEL_MODE" == "1" ]]; then
+  command -v cloudflared >/dev/null 2>&1 || fail "Falta cloudflared. Instálalo con: pkg install cloudflared -y"
+fi
 [[ -f "$ROBAD/server.js" ]] || fail "No encuentro robad-platform/server.js"
 [[ -f "$GAME/main.cpp" && -f "$GAME/start-server-termux.sh" ]] || fail "No encuentro el servidor C++ en server/"
 
@@ -85,6 +113,9 @@ NODE
 }
 
 if curl -fsS "http://127.0.0.1:$WEB_PORT/api/status" 2>/dev/null | grep -q '"version":"1.9.113"'; then
+  if [[ "$PUBLIC_PANEL_MODE" == "1" ]]; then
+    fail "Robad ya está iniciado. Detén la sesión anterior con CTRL+C y reinicia con ROBAD_PUBLIC_PANEL=1 para que el panel quede limitado a loopback detrás del túnel."
+  fi
   echo "Robad 1.9.113 ya está activo en el puerto $WEB_PORT."
 elif curl -fsS "http://127.0.0.1:$WEB_PORT/" >/dev/null 2>&1; then
   fail "El puerto $WEB_PORT ya lo ocupa otra versión. Detén la sesión anterior de Robad y vuelve a iniciar."
@@ -103,9 +134,15 @@ else
   [[ "$ENGINE_REPLY" == "PONG,SPRING_PHYSICS_CPP,1" ]] || fail "Spring Physics no respondió correctamente: ${ENGINE_REPLY:-sin respuesta}"
 
   echo "=== Iniciando Robad 1.9.113 en el puerto $WEB_PORT ==="
+  WEB_BIND_HOST="0.0.0.0"
+  TRUST_PROXY="0"
+  if [[ "$PUBLIC_PANEL_MODE" == "1" ]]; then
+    WEB_BIND_HOST="127.0.0.1"
+    TRUST_PROXY="1"
+  fi
   (
     cd "$ROBAD"
-    nohup env PORT="$WEB_PORT" node server.js >> "$LOG_FILE" 2>&1 &
+    nohup env PORT="$WEB_PORT" AEMARCOS_BIND_HOST="$WEB_BIND_HOST" AEMARCOS_TRUST_PROXY="$TRUST_PROXY" node server.js >> "$LOG_FILE" 2>&1 &
     echo $! > "$PID_FILE"
   )
   OWN_WEB=1
@@ -127,23 +164,38 @@ fi
 
 validate_native_world_files || fail "Robad no generó correctamente los mundos nativos. No iniciaré el juego con mapas incorrectos."
 
-echo
-echo "Robad Studio: http://127.0.0.1:$WEB_PORT/studio"
-echo "Servidor de juego nativo: puerto TCP $GAME_PORT"
-echo "El servidor está listo. Abre FlingEngine y entra al juego."
-echo "Mantén esta sesión de Termux abierta. CTRL+C detiene los servidores."
-
-cleanup() {
-  if [[ "$OWN_WEB" == 1 && -f "$PID_FILE" ]]; then
-    local pid
-    pid="$(cat "$PID_FILE" 2>/dev/null || true)"
-    if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
-      kill "$pid" 2>/dev/null || true
+if [[ "$PUBLIC_PANEL_MODE" == "1" ]]; then
+  echo "=== Publicando solamente el panel web/API mediante un túnel HTTPS ==="
+  : > "$TUNNEL_LOG_FILE"
+  nohup cloudflared tunnel --url "http://127.0.0.1:$WEB_PORT" >> "$TUNNEL_LOG_FILE" 2>&1 < /dev/null &
+  TUNNEL_PID=$!
+  for _ in $(seq 1 60); do
+    TUNNEL_URL="$(grep -Eo 'https://[A-Za-z0-9-]+\.trycloudflare\.com' "$TUNNEL_LOG_FILE" | head -n 1 || true)"
+    [[ -n "$TUNNEL_URL" ]] && break
+    if ! kill -0 "$TUNNEL_PID" 2>/dev/null; then
+      echo "Cloudflare Tunnel terminó antes de generar el enlace:"
+      tail -n 50 "$TUNNEL_LOG_FILE" || true
+      fail "No se pudo publicar el panel."
     fi
-    rm -f "$PID_FILE"
+    sleep 1
+  done
+  if [[ -z "$TUNNEL_URL" ]]; then
+    tail -n 50 "$TUNNEL_LOG_FILE" || true
+    fail "No apareció un enlace público en 60 segundos."
   fi
-}
-trap cleanup EXIT INT TERM
+  printf '%s\n' "$TUNNEL_URL" > "$PUBLIC_PANEL_URL_FILE"
+  chmod 600 "$PUBLIC_PANEL_URL_FILE"
+  echo
+  echo "Panel web público: $TUNNEL_URL"
+  echo "Robad Studio público: $TUNNEL_URL/studio"
+  echo "El enlace es temporal y deja de funcionar al detener este proceso."
+  echo "AVISO: el puerto TCP nativo $GAME_PORT NO se publica con este enlace."
+else
+  echo
+  echo "Robad Studio local: http://127.0.0.1:$WEB_PORT/studio"
+fi
+echo "Servidor de juego nativo: puerto TCP $GAME_PORT"
+echo "Mantén esta sesión de Termux abierta. CTRL+C detiene los servidores y el túnel."
 
 cd "$ROOT"
 bash "$GAME/start-server-termux.sh" "$GAME_PORT"
