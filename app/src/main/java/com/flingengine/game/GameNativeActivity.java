@@ -35,10 +35,15 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.ArrayDeque;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 /** Native C++ game activity with a full-screen, classic-style join overlay and chat UI. */
@@ -98,6 +103,8 @@ public class GameNativeActivity extends NativeActivity {
 
     private static native void nativeSendChat(String message);
     private static native void nativeSetFaceBitmap(Bitmap bitmap);
+    private static native void nativeSetAvatarAccessory(float[] vertices, int[] indices, float[] placement);
+    private static native void nativeClearAvatarAccessory();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -105,6 +112,7 @@ public class GameNativeActivity extends NativeActivity {
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         hideSystemBars();
         joiningStartedAt = SystemClock.uptimeMillis();
+        try { nativeClearAvatarAccessory(); } catch (UnsatisfiedLinkError ignored) { }
         presenceApiBase = getIntent().getStringExtra("api_base");
         presenceApiToken = getIntent().getStringExtra("api_token");
         presenceGameId = getIntent().getStringExtra("game_id");
@@ -129,6 +137,7 @@ public class GameNativeActivity extends NativeActivity {
             });
             voiceChat.connect();
             requestMicrophonePermissionForGame();
+            loadEquippedAvatarAccessory();
         } else {
             updateVoiceUi("Inicia sesión en Robad para usar la voz.", false);
         }
@@ -608,6 +617,83 @@ public class GameNativeActivity extends NativeActivity {
         joiningThumbnailStack = null;
     }
 
+    private void loadEquippedAvatarAccessory() {
+        if (presenceApiBase == null || presenceApiToken == null) return;
+        final String base = presenceApiBase;
+        final String token = presenceApiToken;
+        try {
+            presenceIo.execute(() -> {
+                try {
+                    JSONObject profile = RobadApiClient.request(base, "/api/me", "GET", null, token);
+                    JSONObject user = profile.optJSONObject("user");
+                    if (user == null || !user.optString("equippedAvatarId", "").isEmpty()) {
+                        nativeClearAvatarAccessory();
+                        return;
+                    }
+                    String equippedId = user.optString("equippedModelId", "");
+                    if (equippedId.isEmpty()) {
+                        nativeClearAvatarAccessory();
+                        return;
+                    }
+
+                    JSONObject catalog = RobadApiClient.request(base, "/api/catalog", "GET", null, token);
+                    JSONArray items = catalog.optJSONArray("items");
+                    String modelUrl = "";
+                    for (int i = 0; items != null && i < items.length(); i++) {
+                        JSONObject item = items.optJSONObject(i);
+                        if (item == null || !equippedId.equals(item.optString("id", "")) ||
+                                !"model3d".equals(item.optString("assetType", ""))) continue;
+                        modelUrl = item.optString("modelUrl", "");
+                        break;
+                    }
+                    if (modelUrl.isEmpty()) {
+                        nativeClearAvatarAccessory();
+                        return;
+                    }
+
+                    byte[] glb = downloadEquippedGlb(base, modelUrl, token);
+                    JSONObject placement = user.optJSONObject("equippedModelPlacement");
+                    RobadGlbMeshLoader.MeshData mesh = RobadGlbMeshLoader.parse(glb, placement);
+                    nativeSetAvatarAccessory(mesh.vertices, mesh.indices, mesh.placement);
+                    Log.i("RobadAvatar", "Accesorio GLB cargado en el motor nativo: " + equippedId);
+                } catch (Exception error) {
+                    try { nativeClearAvatarAccessory(); } catch (UnsatisfiedLinkError ignored) { }
+                    Log.w("RobadAvatar", "No se pudo cargar el accesorio 3D equipado en el motor nativo", error);
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) { }
+    }
+
+    private byte[] downloadEquippedGlb(String baseUrl, String modelPath, String token) throws Exception {
+        String normalizedPath = modelPath.startsWith("/") ? modelPath : "/" + modelPath;
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(baseUrl.replaceAll("/+$", "") + normalizedPath).openConnection();
+            connection.setRequestMethod("GET");
+            connection.setConnectTimeout(8000);
+            connection.setReadTimeout(12000);
+            connection.setUseCaches(true);
+            connection.setRequestProperty("Accept", "model/gltf-binary");
+            if (token != null && !token.isEmpty()) connection.setRequestProperty("Authorization", "Bearer " + token);
+            int status = connection.getResponseCode();
+            if (status < 200 || status >= 300) throw new java.io.IOException("No se pudo descargar el modelo GLB (HTTP " + status + ").");
+            try (InputStream input = connection.getInputStream();
+                 ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                byte[] buffer = new byte[16 * 1024];
+                int total = 0;
+                int count;
+                while ((count = input.read(buffer)) != -1) {
+                    total += count;
+                    if (total > 8 * 1024 * 1024) throw new java.io.IOException("El accesorio supera el límite de 8 MB.");
+                    output.write(buffer, 0, count);
+                }
+                return output.toByteArray();
+            }
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+    }
+
     /** Record the game only once the native world has really reached its ready callback. */
     private void reportGameStarted() {
         if (presenceApiBase == null || presenceApiToken == null || presenceGameId == null) return;
@@ -848,6 +934,7 @@ public class GameNativeActivity extends NativeActivity {
         reportGamePresence(false);
         reportGamePlaySession();
         if (voiceChat != null) voiceChat.close();
+        try { nativeClearAvatarAccessory(); } catch (UnsatisfiedLinkError ignored) { }
         presenceIo.shutdown();
         if (chatHudDialog != null && chatHudDialog.isShowing()) chatHudDialog.dismiss();
         if (gameChatDialog != null && gameChatDialog.isShowing()) gameChatDialog.dismiss();
