@@ -657,6 +657,7 @@ async function unequipCustomAvatar() {
       await setAvatarCustomCharacter(localAvatar, null);
       await setAvatarAnimationPack(localAvatar, null);
     }
+    void refreshAvatarPreviewCustomBody();
     updateAvatarBodyControls();
     renderCatalog();
     showToast('Cuerpo 3D desequipado. Tu personaje clásico de Robad está activo.');
@@ -7797,6 +7798,7 @@ async function equipCatalogAvatar(item) {
   const data = await api('/api/profile', { method: 'PATCH', body: JSON.stringify({ equippedAvatarId: item.id }) });
   localUser = data.user;
   if (localAvatar) await setAvatarCustomCharacter(localAvatar, item);
+  void refreshAvatarPreviewCustomBody();
   updateAvatarBodyControls();
   renderCatalog();
   showToast(`${item.name} equipado como tu personaje.`);
