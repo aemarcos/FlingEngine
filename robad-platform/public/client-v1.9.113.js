@@ -727,8 +727,7 @@ async function refreshAvatarPreviewCustomBody() {
     entry.modelUrl
   ) || null;
   const wantedId = item?.id || '';
-  if (group.userData.previewCustomAvatarId === wantedId &&
-      !group.userData.previewCustomAvatarPending) return;
+  if (group.userData.previewCustomAvatarId === wantedId) return;
 
   const token = (group.userData.previewCustomAvatarToken || 0) + 1;
   group.userData.previewCustomAvatarToken = token;
