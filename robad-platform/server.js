@@ -3547,8 +3547,10 @@ app.post('/api/me/presence', (req, res) => {
   if (!/^[A-Za-z0-9._-]{1,100}$/.test(gameId)) {
     return res.status(400).json({ error: 'El identificador del juego no es válido.' });
   }
+  const game = getGame(gameId);
+  if (!game) return res.status(404).json({ error: 'La experiencia no existe o ya no está publicada.' });
 
-  const title = cleanText(req.body?.gameTitle, 64) || getGame(gameId)?.title || 'Partida';
+  const title = game.title || 'Partida';
   nativeGamePresence.set(usernameKey, {
     gameId,
     gameTitle: title,
