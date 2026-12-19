@@ -19,6 +19,10 @@ public:
 
     bool registerAccount(const std::string& username, const std::string& password, std::string& errorOut) {
         std::lock_guard<std::mutex> lock(mutex_);
+        if (isOfficialRobadName(username)) {
+            errorOut = "username is reserved for the official Robad system profile";
+            return false;
+        }
         if (users_.count(username)) { errorOut = "username already exists"; return false; }
         if (username.empty() || username.find('|') != std::string::npos) {
             errorOut = "invalid username";
@@ -35,12 +39,24 @@ public:
 
     bool checkLogin(const std::string& username, const std::string& password) {
         std::lock_guard<std::mutex> lock(mutex_);
+        if (isOfficialRobadName(username)) return false;
         auto it = users_.find(username);
         if (it == users_.end()) return false;
         return it->second == hashPassword(password, username);
     }
 
 private:
+    static bool isOfficialRobadName(const std::string& username) {
+        if (username.size() != 5) return false;
+        const char expected[] = "robad";
+        for (size_t i = 0; i < username.size(); ++i) {
+            const char ch = username[i] >= 'A' && username[i] <= 'Z'
+                    ? static_cast<char>(username[i] - 'A' + 'a') : username[i];
+            if (ch != expected[i]) return false;
+        }
+        return true;
+    }
+
     static std::string hashPassword(const std::string& password, const std::string& salt) {
         std::hash<std::string> hasher;
         size_t h = hasher(salt + ":fling-salt:" + password);
