@@ -6,6 +6,7 @@
 #include <atomic>
 #include <thread>
 #include <cmath>
+#include <exception>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -714,7 +715,16 @@ void android_main(struct android_app* app) {
         try {
             gs.connectionThread = std::thread([&gs, app, host = extras.serverHost, port = extras.serverPort]() {
                 std::string error;
-                const bool ok = gs.net.connectToServer(host, port, error, &gs.cancelConnection);
+                bool ok = false;
+                try {
+                    ok = gs.net.connectToServer(host, port, error, &gs.cancelConnection);
+                } catch (const std::exception& failure) {
+                    error = std::string("native connect exception: ") + failure.what();
+                    try { gs.net.disconnect(); } catch (...) { }
+                } catch (...) {
+                    error = "unknown native connect exception";
+                    try { gs.net.disconnect(); } catch (...) { }
+                }
                 gs.connectionError = error;
                 gs.connectionSucceeded.store(ok, std::memory_order_release);
                 gs.connectionFinished.store(true, std::memory_order_release);
