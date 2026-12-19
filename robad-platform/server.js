@@ -708,8 +708,9 @@ function setSessionCookie(res, token, req) {
 }
 
 function isProtectedOfficialAccount(username) {
-  // The reserved official identity is protected even if an old data file has lost its verified flag.
-  return String(username || '').trim().toLowerCase() === 'aemarcos';
+  // Both platform identities are reserved and protected from moderation/content removal.
+  const key = String(username || '').trim().toLowerCase();
+  return key === 'aemarcos' || key === 'robad';
 }
 
 function isModerationBlocked(account) {
@@ -722,7 +723,8 @@ function accountFromRequest(req) {
   const session = token ? getSessionByToken(token) : null;
   if (!session || session.expiresAt <= Date.now()) return null;
   const account = accounts[String(session.username || '').toLowerCase()];
-  if (!account || deletedUsernames[String(session.username || '').toLowerCase()] || isModerationBlocked(account)) return null;
+  if (!account || account.systemAccount === true
+      || deletedUsernames[String(session.username || '').toLowerCase()] || isModerationBlocked(account)) return null;
   req.robadSessionDigest = sessionTokenDigest(token);
   const now = Date.now();
   if (!session.sessionId) session.sessionId = crypto.randomBytes(16).toString('hex');
@@ -879,7 +881,8 @@ function moderateSubmittedContent(username, value, context = {}) {
 function officialAdminFromRequest(req) {
   const session = accountFromRequest(req);
   const account = session ? normalizeAccount(accountRecord(session) || {}) : null;
-  if (!session || !isProtectedOfficialAccount(session.username) || account?.verified !== true) return null;
+  if (!session || String(session.username || '').trim().toLowerCase() !== 'aemarcos'
+      || account?.verified !== true) return null;
   return session;
 }
 
@@ -1019,6 +1022,8 @@ function normalizeAccount(account) {
   normalizeProgress(account);
   if (String(account.username || '').toLowerCase() === 'aemarcos' && typeof account.verified !== 'boolean') account.verified = true;
   if (typeof account.verified !== 'boolean') account.verified = false;
+  if (typeof account.systemAccount !== 'boolean') account.systemAccount = false;
+  if (typeof account.displayName !== 'string') account.displayName = String(account.username || '');
   if (!Number.isFinite(account.coins)) account.coins = 250;
   if (!Array.isArray(account.friends)) account.friends = [];
   if (!Array.isArray(account.googlePlayPurchaseHashes)) account.googlePlayPurchaseHashes = [];
@@ -1056,6 +1061,7 @@ function avatarSnapshotForAccount(account, recordedAt = '') {
   return {
     kind: record.equippedAvatarId ? 'avatar3d' : 'classic3d',
     name: avatar?.name || (record.equippedAvatarId ? 'Avatar 3D guardado' : 'Avatar clásico 3D de Robad'),
+    hatId: record.systemAccount === true ? 'robad-red-cap' : '',
     avatarId: record.equippedAvatarId || '',
     accessoryId: record.equippedModelId || '',
     accessoryName: accessory?.name || '',
@@ -1070,6 +1076,7 @@ function avatarSnapshotForAccount(account, recordedAt = '') {
 function avatarSnapshotSignature(snapshot) {
   return JSON.stringify({
     kind: snapshot.kind,
+    hatId: snapshot.hatId || '',
     avatarId: snapshot.avatarId,
     accessoryId: snapshot.accessoryId,
     animationPackId: snapshot.animationPackId,
@@ -1082,10 +1089,36 @@ function avatarSnapshotSignature(snapshot) {
 // Migrate existing account records before serving rosters or chat; the official badge is stored on the account, not inferred from a display name.
 for (const account of Object.values(accounts)) normalizeAccount(account);
 
+// Create the read-only official Robad identity once. It has no password hash,
+// cannot sign in, cannot be registered by players and is never granted admin access.
+if (!accounts.robad) {
+  accounts.robad = normalizeAccount({
+    username: 'robad',
+    displayName: 'Robad',
+    systemAccount: true,
+    verified: true,
+    createdAt: new Date().toISOString(),
+    coins: 140,
+    shirtColor: '#f07824',
+    avatarScale: 1,
+    ownedItems: [],
+    friends: [],
+    avatarHistory: []
+  });
+  writeJson(ACCOUNTS_FILE, accounts);
+} else if (accounts.robad.systemAccount === true) {
+  accounts.robad.verified = true;
+  accounts.robad.displayName = 'Robad';
+  accounts.robad.shirtColor = '#f07824';
+  normalizeAccount(accounts.robad);
+}
+
 function publicUser(session) {
   const record = normalizeAccount(accountRecord(session) || {});
   return {
     username: session.username,
+    displayName: record.displayName || session.username,
+    systemAccount: record.systemAccount === true,
     createdAt: typeof record.createdAt === 'string' ? record.createdAt : '',
     avatarHistory: record.avatarHistory.slice(-20),
     currentAvatar: avatarSnapshotForAccount(record),
@@ -3393,12 +3426,32 @@ app.post('/api/admin/restart', async (req, res) => {
 });
 
 
+app.get('/api/users/robad', (_req, res) => {
+  const record = accounts.robad;
+  if (!record || record.systemAccount !== true) {
+    return res.status(404).json({ error: 'El perfil oficial de Robad no está disponible.' });
+  }
+  res.set('Cache-Control', 'no-store');
+  return res.json({
+    user: {
+      username: 'robad',
+      displayName: 'Robad',
+      verified: true,
+      systemAccount: true,
+      currentAvatar: avatarSnapshotForAccount(record),
+      profileColor: '#f07824',
+      officialHat: 'robad-red-cap'
+    }
+  });
+});
+
 app.post('/api/register', (req, res) => {
   const username = cleanText(req.body?.username, 16);
   const password = String(req.body?.password || '');
   if (!validUsername(username)) return res.status(400).json({ error: 'El usuario debe tener 3-16 letras, números o guion bajo.' });
   if (password.length < 10 || password.length > 72) return res.status(400).json({ error: 'La contraseña nueva debe tener entre 10 y 72 caracteres.' });
   const key = username.toLowerCase();
+  if (key === 'robad') return res.status(403).json({ error: 'El nombre robad está reservado para la cuenta oficial de la plataforma.' });
   if (deletedUsernames[key]) return res.status(403).json({ error: 'Este nombre de usuario fue eliminado permanentemente y no puede volver a registrarse.' });
   if (accounts[key]) return res.status(409).json({ error: 'Ese nombre ya está registrado.' });
   const isOwnerName = key === 'aemarcos';
@@ -3424,6 +3477,7 @@ app.post('/api/login', (req, res) => {
   const username = cleanText(req.body?.username, 16);
   const password = String(req.body?.password || '');
   const account = accounts[username.toLowerCase()];
+  if (account?.systemAccount === true) return res.status(403).json({ error: 'La cuenta oficial Robad es un perfil de sistema y no admite inicio de sesión.' });
   if (deletedUsernames[username.toLowerCase()]) return res.status(403).json({ error: 'Esta cuenta fue eliminada permanentemente.' });
   if (!account || !verifyPassword(password, account)) return res.status(401).json({ error: 'Usuario o contraseña incorrectos.' });
   if (isModerationBlocked(account)) {
