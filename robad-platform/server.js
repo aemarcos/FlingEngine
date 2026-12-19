@@ -1038,7 +1038,45 @@ function normalizeAccount(account) {
   if (typeof account.equippedAnimationPackId !== 'string') account.equippedAnimationPackId = '';
   if (typeof account.equippedEmoteId !== 'string') account.equippedEmoteId = '';
   if (!account.equippedModelPlacement || typeof account.equippedModelPlacement !== 'object') account.equippedModelPlacement = normalizePlacement();
+  if (!Array.isArray(account.avatarHistory)) account.avatarHistory = [];
+  account.avatarHistory = account.avatarHistory
+    .filter((entry) => entry && typeof entry === 'object')
+    .slice(-20);
   return account;
+}
+
+function avatarSnapshotForAccount(account, recordedAt = '') {
+  const record = account && typeof account === 'object' ? account : {};
+  const avatar = record.equippedAvatarId
+    ? catalogItems.find((item) => item.id === record.equippedAvatarId && item.assetType === 'avatar3d')
+    : null;
+  const accessory = record.equippedModelId
+    ? catalogItems.find((item) => item.id === record.equippedModelId && item.assetType === 'model3d')
+    : null;
+  return {
+    kind: avatar ? 'avatar3d' : 'classic3d',
+    name: avatar?.name || 'Avatar clásico 3D de Robad',
+    avatarId: record.equippedAvatarId || '',
+    accessoryId: record.equippedModelId || '',
+    accessoryName: accessory?.name || '',
+    animationPackId: record.equippedAnimationPackId || '',
+    shirtColor: /^#[0-9a-f]{6}$/i.test(record.shirtColor || '') ? record.shirtColor : '#416e9c',
+    scale: safeNumber(record.avatarScale, 0.8, 1.25, 1),
+    faceId: record.faceId || '',
+    recordedAt: recordedAt || ''
+  };
+}
+
+function avatarSnapshotSignature(snapshot) {
+  return JSON.stringify({
+    kind: snapshot.kind,
+    avatarId: snapshot.avatarId,
+    accessoryId: snapshot.accessoryId,
+    animationPackId: snapshot.animationPackId,
+    shirtColor: snapshot.shirtColor,
+    scale: snapshot.scale,
+    faceId: snapshot.faceId
+  });
 }
 
 // Migrate existing account records before serving rosters or chat; the official badge is stored on the account, not inferred from a display name.
@@ -1048,6 +1086,9 @@ function publicUser(session) {
   const record = normalizeAccount(accountRecord(session) || {});
   return {
     username: session.username,
+    createdAt: typeof record.createdAt === 'string' ? record.createdAt : '',
+    avatarHistory: record.avatarHistory.slice(-20),
+    currentAvatar: avatarSnapshotForAccount(record),
     verified: record.verified === true,
     coins: record.coins,
     friends: record.friends,
@@ -3340,7 +3381,7 @@ app.post('/api/register', (req, res) => {
     if (!ownerKeyValid) return res.status(403).json({ error: 'El nombre AEmarcos está reservado. Configura AEMARCOS_OWNER_REGISTER_KEY para crear la cuenta oficial.' });
   }
   const salt = crypto.randomBytes(16).toString('hex');
-  accounts[key] = { username, salt, hash: createPasswordHash(password, salt), createdAt: new Date().toISOString(), coins: 250, ownedItems: [], salesCoins: 0, shirtColor: '#416e9c', avatarScale: 1, verified: isOwnerName };
+  accounts[key] = { username, salt, hash: createPasswordHash(password, salt), createdAt: new Date().toISOString(), coins: 250, ownedItems: [], salesCoins: 0, shirtColor: '#416e9c', avatarScale: 1, avatarHistory: [], verified: isOwnerName };
   writeJson(ACCOUNTS_FILE, accounts);
   const token = crypto.randomBytes(32).toString('hex');
   storeSessionToken(token, createSessionRecord(req, username, Date.now() + 30 * 24 * 60 * 60 * 1000));
@@ -3471,6 +3512,8 @@ app.patch('/api/profile', (req, res) => {
   const session = accountFromRequest(req);
   if (!session) return res.status(401).json({ error: 'Inicia sesión para guardar tu avatar.' });
   const record = normalizeAccount(accountRecord(session));
+  const previousAvatar = avatarSnapshotForAccount(record);
+  const previousAvatarSignature = avatarSnapshotSignature(previousAvatar);
   const color = String(req.body?.shirtColor || '');
   if (/^#[0-9a-f]{6}$/i.test(color)) record.shirtColor = color;
   record.avatarScale = safeNumber(req.body?.avatarScale, 0.8, 1.25, record.avatarScale || 1);
@@ -3524,6 +3567,11 @@ app.patch('/api/profile', (req, res) => {
         io.to(roomId).emit('players:list', { gameId: roomId, players: [...room.values()].map(publicPlayer) });
       }
     }
+  }
+  const nextAvatar = avatarSnapshotForAccount(record);
+  if (avatarSnapshotSignature(nextAvatar) !== previousAvatarSignature) {
+    record.avatarHistory.push({ ...previousAvatar, recordedAt: new Date().toISOString() });
+    if (record.avatarHistory.length > 20) record.avatarHistory.splice(0, record.avatarHistory.length - 20);
   }
   writeJson(ACCOUNTS_FILE, accounts);
   res.json({ user: publicUser(session) });
