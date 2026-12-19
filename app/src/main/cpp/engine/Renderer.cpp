@@ -461,7 +461,9 @@ void Renderer::drawFaceDecal(const Mat4& root, const Vec3& headCenter) {
 void Renderer::drawLimb(const Mat4& root, const Vec3& pivot, const Vec3& size,
                         float swingRadians, const Vec3& color) {
     Mat4 model = Mat4::multiply(root, Mat4::translation(pivot));
-    model = Mat4::multiply(model, Mat4::rotation({0.f, 0.f, 1.f}, swingRadians));
+    // The avatar faces +Z. Swing around its local X axis so limbs travel
+    // forward and backward in the character's depth plane, not sideways.
+    model = Mat4::multiply(model, Mat4::rotation({1.f, 0.f, 0.f}, swingRadians));
     model = Mat4::multiply(model, Mat4::translation({0.f, -size.y * 0.5f, 0.f}));
     model = Mat4::multiply(model, scaleMatrix(size));
     shader_.setMat4("uModel", model.m);
@@ -494,10 +496,17 @@ void Renderer::drawAvatar(const Character& character, bool localPlayer) {
         armSwingLeft = -0.48f;
         armSwingRight = 0.36f;
     } else if (character.body.velocity.y > 1.0f && !flinging) {
-        armSwingLeft = -0.48f;
-        armSwingRight = 0.48f;
+        // Jump: both arms reach forward while the legs tuck slightly.
+        armSwingLeft = -0.58f;
+        armSwingRight = -0.58f;
         legSwingLeft = 0.20f;
         legSwingRight = -0.20f;
+    } else if (character.body.velocity.y < -1.0f && !flinging) {
+        // Falling: reach forward with both arms and bend the knees.
+        armSwingLeft = -0.68f;
+        armSwingRight = -0.68f;
+        legSwingLeft = -0.24f;
+        legSwingRight = 0.24f;
     }
 
     drawLimb(root, {-0.43f, 0.34f, 0.f}, {0.24f, 0.68f, 0.29f}, armSwingLeft, character.armColor);
