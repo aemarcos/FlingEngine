@@ -15,6 +15,7 @@ const main = read('app/src/main/java/com/flingengine/game/MainActivity.java');
 const studio = read('app/src/main/java/com/flingengine/game/RobadStudioActivity.java');
 const yearActivity = read('app/src/main/java/com/flingengine/game/YearInReviewActivity.java');
 const nativeActivity = read('app/src/main/java/com/flingengine/game/GameNativeActivity.java');
+const avatarClient = read('robad-platform/public/client-v1.9.113.js');
 const manifest = read('app/src/main/AndroidManifest.xml');
 const character = read('app/src/main/cpp/character/Character.h');
 const renderer = read('app/src/main/cpp/engine/Renderer.cpp');
@@ -48,6 +49,12 @@ assert.match(studio, /aemarcos_session=/,
   'The native Studio WebView must use the current account session');
 assert.match(studio, /initial_view/,
   'Studio must support opening directly at the selected editor panel');
+assert.match(avatarClient, /async function refreshAvatarPreviewCustomBody\(\)/,
+  'The avatar editor must replace the classic preview with the equipped 3D GLB body');
+assert.match(avatarClient, /fitCustomAvatarToRobad\(cloneSkeleton\(gltf\.scene\), item\.id\)/,
+  'The preview must use the same fitted GLB body pipeline as the live avatar');
+assert.match(avatarClient, /previewCustomAvatarMixer/,
+  'The avatar editor must play a clip when the equipped GLB contains animations');
 assert.match(yearActivity, /mostPlayedGame/,
   'The recap must show the most-played game');
 assert.match(yearActivity, /previousAvatar/,
