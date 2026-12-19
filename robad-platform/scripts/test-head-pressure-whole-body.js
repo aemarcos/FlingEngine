@@ -69,7 +69,7 @@ assert.doesNotMatch(handler, /startKnockdown|createRagdoll|activeRagdoll\s*=|ava
 
 assert.match(client, /target\.on\('player:body-pressure'/);
 assert.equal(liveClient, client, 'live client matches versioned client');
-assert.match(index, /client-v1\\.9\\.113\\.js\\?v=1\\.9\\.114-native-services-hair-voice/);
+assert.match(index, /client-v1\.9\.113\.js\?v=1\.9\.114-native-services-hair-voice/);
 assert.match(sw, /robad-shell-v123-1-9-114-native-services-hair-voice/);
 assert.match(sw, /'\/client-v1\.9\.113\.js'/);
 assert.equal(pkg.version, '1.9.113');
