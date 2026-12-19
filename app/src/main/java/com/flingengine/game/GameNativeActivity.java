@@ -187,14 +187,14 @@ public class GameNativeActivity extends NativeActivity {
         thumbnailCard.setBackgroundColor(Color.TRANSPARENT);
 
         View backCard = new View(this);
-        backCard.setBackground(rounded(Color.TRANSPARENT, 0xFF627087, 5));
+        backCard.setBackground(rounded(Color.TRANSPARENT, 0xFF627087));
         backCard.setAlpha(0.68f);
         backCard.setRotation(11f);
         FrameLayout.LayoutParams backCardParams = new FrameLayout.LayoutParams(dp(112), dp(82), Gravity.CENTER);
         thumbnailCard.addView(backCard, backCardParams);
 
         View middleCard = new View(this);
-        middleCard.setBackground(rounded(Color.TRANSPARENT, 0xFF778397, 5));
+        middleCard.setBackground(rounded(Color.TRANSPARENT, 0xFF778397));
         middleCard.setAlpha(0.56f);
         middleCard.setRotation(-9f);
         FrameLayout.LayoutParams middleCardParams = new FrameLayout.LayoutParams(dp(112), dp(82), Gravity.CENTER);
