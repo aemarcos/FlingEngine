@@ -6,6 +6,7 @@
 #include <cstring>
 #include <mutex>
 #include <algorithm>
+#include <cmath>
 #include <utility>
 #include "NetClient.h"
 #include "../engine/FaceTextureBridge.h"
