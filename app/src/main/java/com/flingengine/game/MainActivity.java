@@ -106,6 +106,7 @@ public class MainActivity extends Activity {
     private boolean authScreenVisible = true;
     private boolean outageScreenVisible = false;
     private boolean offlineMode = false;
+    private int connectionGeneration = 0;
     private int graphicsQuality = 0;
     private Bitmap officialAvatarBitmap;
     private final Runnable supportNotificationPoll = new Runnable() {
@@ -910,6 +911,7 @@ public class MainActivity extends Activity {
 
     private void enterOfflineMode() {
         offlineMode = true;
+        connectionGeneration++;
         connected = false;
         connecting = false;
         socketAuthenticated = false;
@@ -960,6 +962,7 @@ public class MainActivity extends Activity {
         serverHost = host;
         serverPort = port;
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("host", host).putInt("port", port).apply();
+        final int attemptGeneration = ++connectionGeneration;
         connecting = true;
         connected = false;
         socketAuthenticated = false;
@@ -971,6 +974,10 @@ public class MainActivity extends Activity {
             net.nativeDisconnect();
             boolean ok = net.nativeConnect(host, port);
             runOnUiThread(() -> {
+                if (attemptGeneration != connectionGeneration || offlineMode || isFinishing()) {
+                    io.execute(net::nativeDisconnect);
+                    return;
+                }
                 connecting = false;
                 connected = ok;
                 socketAuthenticated = false;
