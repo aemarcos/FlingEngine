@@ -49,7 +49,9 @@ public class GameNativeActivity extends NativeActivity {
     private TextView joiningStatusText;
     private TextView waitingServerText;
     private ImageView joiningThumbnail;
+    private View joiningThumbnailStack;
     private ObjectAnimator joiningThumbnailSpin;
+    private boolean joinReadyAnimationStarted;
     private String presenceApiBase;
     private String presenceApiToken;
     private String presenceGameId;
@@ -167,6 +169,21 @@ public class GameNativeActivity extends NativeActivity {
         chatParams.leftMargin = dp(12);
         chatParams.topMargin = dp(112);
         overlayRoot.addView(chatPanel, chatParams);
+
+        ImageView chatButton = new ImageView(this);
+        chatButton.setImageResource(R.drawable.robad_chat_icon);
+        chatButton.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        chatButton.setPadding(dp(9), dp(9), dp(9), dp(9));
+        chatButton.setBackground(rounded(0xD91A2432, 0xCCFFB82E));
+        chatButton.setContentDescription("Abrir chat del juego");
+        chatButton.setClickable(true);
+        chatButton.setFocusable(true);
+        chatButton.setOnClickListener(v -> requestChatInput());
+        FrameLayout.LayoutParams chatButtonParams = new FrameLayout.LayoutParams(
+                dp(54), dp(54), Gravity.TOP | Gravity.RIGHT);
+        chatButtonParams.rightMargin = dp(14);
+        chatButtonParams.topMargin = dp(22);
+        overlayRoot.addView(chatButton, chatButtonParams);
     }
 
     private void buildJoiningOverlay() {
@@ -217,6 +234,7 @@ public class GameNativeActivity extends NativeActivity {
         thumbnailCard.setCameraDistance(dp(1800));
         LinearLayout.LayoutParams thumbnailCardParams = new LinearLayout.LayoutParams(dp(136), dp(102));
         thumbnailCardParams.topMargin = dp(24);
+        joiningThumbnailStack = thumbnailCard;
         content.addView(thumbnailCard, thumbnailCardParams);
 
         // A slow side-to-side yaw gives the image a gentle 3D rocking motion.
@@ -301,6 +319,17 @@ public class GameNativeActivity extends NativeActivity {
             joiningThumbnail.setRotation(-9f);
             joiningThumbnail = null;
         }
+        joiningThumbnailStack = null;
+    }
+
+    private void dismissJoinOverlay() {
+        if (joiningDialog != null && joiningDialog.isShowing()) joiningDialog.dismiss();
+        joiningDialog = null;
+        joiningOverlay = null;
+        joiningStatusText = null;
+        waitingServerText = null;
+        joiningThumbnail = null;
+        joiningThumbnailStack = null;
     }
 
     /** Publish native game presence; stale entries expire when this client stops heartbeating. */
@@ -350,21 +379,43 @@ public class GameNativeActivity extends NativeActivity {
     /** Called by native C++ after EGL, world setup and the initial join period are ready. */
     public void onGameReady() {
         ui.post(() -> {
-            if (joiningOverlay == null) return;
+            if (joiningOverlay == null || joinReadyAnimationStarted) return;
             long elapsed = SystemClock.uptimeMillis() - joiningStartedAt;
             long minimumDisplay = 2100L;
             long delay = Math.max(0L, minimumDisplay - elapsed);
             ui.postDelayed(() -> {
-                if (joiningOverlay != null) {
-                    ui.removeCallbacks(joiningStatusCycle);
-                    stopJoinThumbnailAnimation();
-                    if (joiningDialog != null && joiningDialog.isShowing()) {
-                        joiningDialog.dismiss();
-                    }
-                    joiningDialog = null;
-                    joiningOverlay = null;
-                    joiningStatusText = null;
-                    waitingServerText = null;
+                if (joiningOverlay == null || joinReadyAnimationStarted) return;
+                joinReadyAnimationStarted = true;
+                ui.removeCallbacks(joiningStatusCycle);
+
+                // Stop the rocking motion, then shrink and fade the complete
+                // layered game thumbnail away over exactly one second.
+                if (joiningThumbnailSpin != null) {
+                    joiningThumbnailSpin.cancel();
+                    joiningThumbnailSpin = null;
+                }
+                if (joiningThumbnailStack != null) {
+                    joiningThumbnailStack.animate().cancel();
+                    joiningThumbnailStack.animate()
+                            .scaleX(0.12f)
+                            .scaleY(0.12f)
+                            .alpha(0f)
+                            .setDuration(1000L)
+                            .setInterpolator(new AccelerateDecelerateInterpolator())
+                            .start();
+                }
+
+                Window window = joiningDialog == null ? null : joiningDialog.getWindow();
+                if (window != null) {
+                    window.getDecorView().animate().cancel();
+                    window.getDecorView().animate()
+                            .alpha(0f)
+                            .setDuration(1000L)
+                            .setInterpolator(new AccelerateDecelerateInterpolator())
+                            .withEndAction(this::dismissJoinOverlay)
+                            .start();
+                } else {
+                    ui.postDelayed(this::dismissJoinOverlay, 1000L);
                 }
             }, delay);
         });
@@ -374,13 +425,14 @@ public class GameNativeActivity extends NativeActivity {
     public void onGameWorldError(String detail) {
         ui.post(() -> {
             if (isFinishing()) return;
+            joinReadyAnimationStarted = true;
             ui.removeCallbacks(joiningStatusCycle);
+            if (joiningThumbnailStack != null) joiningThumbnailStack.animate().cancel();
+            if (joiningDialog != null && joiningDialog.getWindow() != null) {
+                joiningDialog.getWindow().getDecorView().animate().cancel();
+            }
             stopJoinThumbnailAnimation();
-            if (joiningDialog != null && joiningDialog.isShowing()) joiningDialog.dismiss();
-            joiningDialog = null;
-            joiningOverlay = null;
-            joiningStatusText = null;
-            waitingServerText = null;
+            dismissJoinOverlay();
             String message = (detail == null || detail.trim().isEmpty())
                     ? "No se pudo cargar el mundo seleccionado."
                     : detail;
@@ -432,13 +484,14 @@ public class GameNativeActivity extends NativeActivity {
         ui.post(() -> {
             if (rendererErrorShown || isFinishing()) return;
             rendererErrorShown = true;
+            joinReadyAnimationStarted = true;
             ui.removeCallbacks(joiningStatusCycle);
+            if (joiningThumbnailStack != null) joiningThumbnailStack.animate().cancel();
+            if (joiningDialog != null && joiningDialog.getWindow() != null) {
+                joiningDialog.getWindow().getDecorView().animate().cancel();
+            }
             stopJoinThumbnailAnimation();
-            if (joiningDialog != null && joiningDialog.isShowing()) joiningDialog.dismiss();
-            joiningDialog = null;
-            joiningOverlay = null;
-            joiningStatusText = null;
-            waitingServerText = null;
+            dismissJoinOverlay();
             String message = (detail == null || detail.trim().isEmpty())
                     ? "El motor gráfico no pudo iniciar en este dispositivo."
                     : detail;
@@ -486,11 +539,12 @@ public class GameNativeActivity extends NativeActivity {
         ui.removeCallbacks(presenceHeartbeat);
         reportGamePresence(false);
         presenceIo.shutdown();
-        if (joiningDialog != null && joiningDialog.isShowing()) joiningDialog.dismiss();
-        joiningDialog = null;
-        joiningOverlay = null;
-        joiningStatusText = null;
-        waitingServerText = null;
+        if (joiningThumbnailStack != null) joiningThumbnailStack.animate().cancel();
+        if (joiningDialog != null && joiningDialog.getWindow() != null) {
+            joiningDialog.getWindow().getDecorView().animate().cancel();
+        }
+        stopJoinThumbnailAnimation();
+        dismissJoinOverlay();
         super.onDestroy();
     }
 
