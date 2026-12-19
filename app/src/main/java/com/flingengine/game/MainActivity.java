@@ -589,7 +589,8 @@ public class MainActivity extends Activity {
         LinearLayout quickRow = new LinearLayout(this);
         quickRow.setGravity(Gravity.CENTER);
         quickRow.addView(actionTile(R.drawable.play_button_icon, "Juegos", () -> showGames()));
-        quickRow.addView(actionTile(R.drawable.classic_avatar, "Avatar", () -> showAvatar()));
+        quickRow.addView(actionTile(R.drawable.classic_avatar, "Avatar 3D", () -> openAvatarEditor()));
+        quickRow.addView(actionTile(R.drawable.profile_button_icon, "Tu año", () -> openYearInReview()));
         quickRow.addView(actionTile(R.drawable.profile_button_icon, "Perfil", () -> showProfile()));
         quickRow.addView(actionTile(R.drawable.settings_button_icon, "Ajustes", () -> showSettings()));
         root.addView(quickRow);
@@ -1398,14 +1399,32 @@ public class MainActivity extends Activity {
         else Toast.makeText(this, "Conecta e inicia sesión para cargar los juegos", Toast.LENGTH_SHORT).show();
     }
 
+    private void openAvatarEditor() {
+        if (!apiReady || apiBase == null || apiToken == null) {
+            requireApiSession();
+            return;
+        }
+        Intent intent = new Intent(this, RobadStudioActivity.class);
+        intent.putExtra("api_base", apiBase);
+        intent.putExtra("api_token", apiToken);
+        intent.putExtra("initial_view", "avatar");
+        startActivity(intent);
+    }
+
+    private void openYearInReview() {
+        if (!apiReady || apiBase == null || apiToken == null) {
+            requireApiSession();
+            return;
+        }
+        Intent intent = new Intent(this, YearInReviewActivity.class);
+        intent.putExtra("api_base", apiBase);
+        intent.putExtra("api_token", apiToken);
+        intent.putExtra("api_username", loggedInUser);
+        startActivity(intent);
+    }
+
     private void showAvatar() {
-        ImageView avatar = image(R.drawable.classic_avatar, 220, 220, "Avatar clásico FlingEngine");
-        LinearLayout box = new LinearLayout(this);
-        box.setGravity(Gravity.CENTER);
-        box.setPadding(dp(18), dp(12), dp(18), dp(12));
-        box.addView(avatar);
-        new AlertDialog.Builder(this).setTitle("Avatar clásico").setView(box)
-                .setPositiveButton("Cerrar", null).show();
+        openAvatarEditor();
     }
 
     private void showProfile() {
