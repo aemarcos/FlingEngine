@@ -2,6 +2,7 @@ package com.flingengine.game;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
@@ -15,14 +16,19 @@ import android.content.SharedPreferences;
 import android.net.Uri;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.Paint;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.SystemClock;
 import android.text.InputType;
 import android.view.Gravity;
+import android.view.Window;
+import android.view.WindowManager;
 import android.util.Base64;
 import android.util.Log;
 import android.view.View;
@@ -86,6 +92,10 @@ public class MainActivity extends Activity {
     private static final String SUPPORT_CHANNEL = "robad_support_updates";
     private static final String FRIEND_CHANNEL = "robad_friend_activity";
     private static final long FRIEND_PRESENCE_INTERVAL_MS = 15_000L;
+    private static final long PRE_JOIN_DELAY_MS = 4_000L;
+    private Dialog preJoinDialog;
+    private boolean preJoinPending = false;
+    private String preJoinGameId = null;
     private final Map<String, String> lastFriendGameByUsername = new HashMap<>();
     private boolean friendPresencePrimed = false;
     private int friendPresenceConsecutiveFailures = 0;
@@ -144,6 +154,31 @@ public class MainActivity extends Activity {
             if (isFinishing() || apiReady || apiSyncInFlight || !connected || !socketAuthenticated
                     || loggedInUser == null || activePassword == null) return;
             syncRobadApiSession(loggedInUser, activePassword);
+        }
+    };
+
+    private final Runnable finishPreJoinDelay = new Runnable() {
+        @Override public void run() {
+            if (!preJoinPending || isFinishing()) return;
+            String requestedGameId = preJoinGameId;
+            preJoinPending = false;
+            preJoinGameId = null;
+            dismissPreJoinDialog();
+
+            int targetIndex = -1;
+            for (int i = 0; i < games.size(); i++) {
+                if (requestedGameId != null && requestedGameId.equals(games.get(i)[0])) {
+                    targetIndex = i;
+                    break;
+                }
+            }
+            if (targetIndex < 0) {
+                setStatus("El juego seleccionado ya no está disponible.", true);
+                return;
+            }
+            selectedGameIndex = targetIndex;
+            updateAuthControls();
+            launchSelectedGameNow();
         }
     };
 
@@ -1053,7 +1088,107 @@ public class MainActivity extends Activity {
         updateAuthControls();
     }
 
+    /** Shows the transparent dot loader before opening the native join screen. */
     private void launchSelectedGame() {
+        if (!connected || loggedInUser == null || activePassword == null ||
+                selectedGameIndex < 0 || selectedGameIndex >= games.size()) {
+            setStatus("Conecta el servidor, inicia sesión y selecciona un juego.", true);
+            return;
+        }
+
+        String requestedGameId = games.get(selectedGameIndex)[0];
+        if (preJoinPending && requestedGameId.equals(preJoinGameId)) return;
+
+        handler.removeCallbacks(finishPreJoinDelay);
+        dismissPreJoinDialog();
+        preJoinGameId = requestedGameId;
+        preJoinPending = true;
+        showPreJoinDialog();
+        setStatus("Preparando " + games.get(selectedGameIndex)[1] + "...", false);
+        handler.postDelayed(finishPreJoinDelay, PRE_JOIN_DELAY_MS);
+    }
+
+    private void showPreJoinDialog() {
+        dismissPreJoinDialog();
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setGravity(Gravity.CENTER);
+        content.setBackgroundColor(Color.TRANSPARENT);
+        content.setPadding(dp(8), dp(4), dp(8), dp(4));
+
+        ProgressDotsView dots = new ProgressDotsView(this);
+        dots.setContentDescription("Animación de carga de Robad");
+        content.addView(dots, new LinearLayout.LayoutParams(dp(54), dp(54)));
+
+        TextView caption = label("Preparando juego...", 12, Color.WHITE, true);
+        caption.setGravity(Gravity.CENTER);
+        caption.setShadowLayer(dp(3), 0f, dp(1), 0xCC000000);
+        LinearLayout.LayoutParams captionParams = new LinearLayout.LayoutParams(-1, -2);
+        captionParams.topMargin = dp(3);
+        content.addView(caption, captionParams);
+
+        dialog.setContentView(content);
+        dialog.setCancelable(false);
+        dialog.setCanceledOnTouchOutside(false);
+        preJoinDialog = dialog;
+        dialog.show();
+
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                    | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE);
+            window.setLayout(dp(124), dp(96));
+            window.setGravity(Gravity.CENTER);
+        }
+    }
+
+    private void dismissPreJoinDialog() {
+        if (preJoinDialog != null) {
+            if (preJoinDialog.isShowing()) preJoinDialog.dismiss();
+            preJoinDialog = null;
+        }
+    }
+
+    /** Twelve translucent dots rotate on a transparent canvas, matching the supplied GIF. */
+    private final class ProgressDotsView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final long startedAt = SystemClock.uptimeMillis();
+        private static final int DOT_COUNT = 12;
+
+        ProgressDotsView(Context context) {
+            super(context);
+            setLayerType(View.LAYER_TYPE_HARDWARE, null);
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float cx = getWidth() * 0.5f;
+            float cy = getHeight() * 0.5f;
+            if (cx <= 0f || cy <= 0f) return;
+
+            float orbit = Math.min(cx, cy) * 0.72f;
+            float dotRadius = dp(2.7f);
+            int activeDot = (int) (((SystemClock.uptimeMillis() - startedAt) / 75L) % DOT_COUNT);
+            paint.setColor(Color.rgb(230, 230, 235));
+            paint.setStyle(Paint.Style.FILL);
+            for (int i = 0; i < DOT_COUNT; i++) {
+                int trail = (activeDot - i + DOT_COUNT) % DOT_COUNT;
+                paint.setAlpha(Math.max(42, 255 - trail * 18));
+                double angle = (Math.PI * 2.0 * i / DOT_COUNT) - (Math.PI / 2.0);
+                float x = cx + (float) Math.cos(angle) * orbit;
+                float y = cy + (float) Math.sin(angle) * orbit;
+                canvas.drawCircle(x, y, dotRadius, paint);
+            }
+            postInvalidateDelayed(24L);
+        }
+    }
+
+    private void launchSelectedGameNow() {
         if (!connected || loggedInUser == null || activePassword == null ||
                 selectedGameIndex < 0 || selectedGameIndex >= games.size()) {
             setStatus("Conecta el servidor, inicia sesión y selecciona un juego.", true);
@@ -1347,6 +1482,10 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(supportNotificationPoll);
         handler.removeCallbacks(friendPresencePoll);
         handler.removeCallbacks(apiSyncRetry);
+        handler.removeCallbacks(finishPreJoinDelay);
+        preJoinPending = false;
+        preJoinGameId = null;
+        dismissPreJoinDialog();
         apiSyncGeneration++;
         apiSyncInFlight = false;
         io.execute(net::nativeDisconnect);
