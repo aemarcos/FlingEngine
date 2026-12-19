@@ -13,6 +13,8 @@ import android.os.Build;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.net.Uri;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
@@ -21,6 +23,7 @@ import android.os.Handler;
 import android.os.SystemClock;
 import android.text.InputType;
 import android.view.Gravity;
+import android.util.Base64;
 import android.util.Log;
 import android.view.View;
 import android.widget.Button;
@@ -33,7 +36,11 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -77,11 +84,43 @@ public class MainActivity extends Activity {
     private volatile String apiBase = null;
     private volatile boolean apiReady = false;
     private static final String SUPPORT_CHANNEL = "robad_support_updates";
+    private static final String FRIEND_CHANNEL = "robad_friend_activity";
+    private static final long FRIEND_PRESENCE_INTERVAL_MS = 15_000L;
+    private final Map<String, String> lastFriendGameByUsername = new HashMap<>();
+    private boolean friendPresencePrimed = false;
+    private volatile boolean friendPresencePollInFlight = false;
+    private boolean authScreenVisible = true;
+    private boolean outageScreenVisible = false;
     private final Runnable supportNotificationPoll = new Runnable() {
         @Override public void run() {
             if (isFinishing() || !apiReady || loggedInUser == null || !"aemarcos".equalsIgnoreCase(loggedInUser)) return;
             checkSupportInbox();
             handler.postDelayed(this, 60000L);
+        }
+    };
+
+    private final Runnable friendPresencePoll = new Runnable() {
+        @Override public void run() {
+            if (isFinishing() || !apiReady || apiToken == null || apiBase == null) return;
+            if (!friendPresencePollInFlight) {
+                friendPresencePollInFlight = true;
+                final String base = apiBase;
+                final String token = apiToken;
+                io.execute(() -> {
+                    try {
+                        JSONObject result = RobadApiClient.request(base, "/api/friends", "GET", null, token);
+                        JSONArray friends = result.optJSONArray("friends");
+                        runOnUiThread(() -> {
+                            if (!isFinishing() && apiReady) updateFriendPresence(friends);
+                        });
+                    } catch (Exception error) {
+                        Log.w("RobadFriends", "No se pudo consultar la actividad de amigos", error);
+                    } finally {
+                        friendPresencePollInFlight = false;
+                    }
+                });
+            }
+            handler.postDelayed(this, FRIEND_PRESENCE_INTERVAL_MS);
         }
     };
 
@@ -98,13 +137,278 @@ public class MainActivity extends Activity {
             rememberedUsername = remembered.username;
             rememberedPassword = remembered.password;
         }
-        setContentView(buildUi());
+        setContentView(buildAuthUi());
         createSupportNotificationChannel();
         requestSupportNotificationPermission();
         if (rememberedUsername != null && userField != null) userField.setText(rememberedUsername);
         updateAuthControls();
         connectToServer(false);
         handler.post(pollRunnable);
+    }
+
+    /** Full-screen account gate. Account creation is no longer buried in the home page. */
+    private View buildAuthUi() {
+        ScrollView page = new ScrollView(this);
+        page.setFillViewport(true);
+        page.setBackgroundColor(Color.rgb(14, 16, 23));
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setGravity(Gravity.CENTER_HORIZONTAL);
+        root.setPadding(dp(24), dp(30), dp(24), dp(28));
+        page.addView(root, new ScrollView.LayoutParams(-1, -1));
+
+        ImageView logo = image(R.drawable.robad_logo, 92, 92, "Robad");
+        LinearLayout.LayoutParams logoParams = new LinearLayout.LayoutParams(dp(92), dp(92));
+        logoParams.topMargin = dp(18);
+        root.addView(logo, logoParams);
+
+        TextView title = label("Bienvenido a Robad", 28, Color.WHITE, true);
+        title.setGravity(Gravity.CENTER);
+        title.setPadding(0, dp(14), 0, dp(5));
+        root.addView(title);
+
+        TextView subtitle = label("Inicia sesión o crea tu cuenta para jugar.", 14,
+                Color.rgb(181, 190, 207), false);
+        subtitle.setGravity(Gravity.CENTER);
+        root.addView(subtitle);
+
+        LinearLayout accountCard = card();
+        accountCard.setPadding(dp(17), dp(18), dp(17), dp(18));
+        accountCard.addView(sectionTitle("TU CUENTA ROBAD"));
+
+        userField = editField("Nombre de usuario", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            userField.setAutofillHints(View.AUTOFILL_HINT_USERNAME);
+            userField.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_YES);
+        }
+        accountCard.addView(userField, new LinearLayout.LayoutParams(-1, dp(52)));
+
+        passField = editField("Contraseña", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            passField.setAutofillHints(View.AUTOFILL_HINT_PASSWORD);
+            passField.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_YES);
+        }
+        LinearLayout.LayoutParams passwordParams = new LinearLayout.LayoutParams(-1, dp(52));
+        passwordParams.topMargin = dp(9);
+        accountCard.addView(passField, passwordParams);
+
+        LinearLayout actions = new LinearLayout(this);
+        actions.setGravity(Gravity.CENTER);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        registerButton = actionButton("Crear cuenta", Color.rgb(30, 145, 87));
+        registerButton.setOnClickListener(v -> submitAuth(true));
+        loginButton = actionButton("Iniciar sesión", Color.rgb(37, 105, 190));
+        loginButton.setOnClickListener(v -> submitAuth(false));
+        LinearLayout.LayoutParams left = new LinearLayout.LayoutParams(0, dp(50), 1);
+        actions.addView(registerButton, left);
+        LinearLayout.LayoutParams right = new LinearLayout.LayoutParams(0, dp(50), 1);
+        right.leftMargin = dp(8);
+        actions.addView(loginButton, right);
+        LinearLayout.LayoutParams actionsParams = new LinearLayout.LayoutParams(-1, -2);
+        actionsParams.topMargin = dp(13);
+        accountCard.addView(actions, actionsParams);
+        root.addView(accountCard);
+
+        statusText = label("Conectando con los servidores de Robad…", 13,
+                Color.rgb(188, 211, 238), false);
+        statusText.setGravity(Gravity.CENTER);
+        statusText.setPadding(dp(4), dp(15), dp(4), dp(12));
+        root.addView(statusText);
+
+        connectButton = actionButton("Reintentar conexión", Color.rgb(36, 117, 207));
+        connectButton.setOnClickListener(v -> connectToServer(true));
+        root.addView(connectButton, new LinearLayout.LayoutParams(-1, dp(50)));
+
+        Button serverSettings = actionButton("Configuración del servidor", Color.rgb(53, 57, 72));
+        serverSettings.setOnClickListener(v -> showSettings());
+        LinearLayout.LayoutParams settingsParams = new LinearLayout.LayoutParams(-1, dp(48));
+        settingsParams.topMargin = dp(8);
+        root.addView(serverSettings, settingsParams);
+
+        // Retain the host/port fields for the existing connection settings dialog.
+        LinearLayout hiddenConnectionFields = new LinearLayout(this);
+        hiddenConnectionFields.setVisibility(View.GONE);
+        hostField = editField("IP o host del servidor", InputType.TYPE_CLASS_TEXT);
+        hostField.setText(serverHost);
+        portField = editField("Puerto", InputType.TYPE_CLASS_NUMBER);
+        portField.setText(String.valueOf(serverPort));
+        hiddenConnectionFields.addView(hostField);
+        hiddenConnectionFields.addView(portField);
+        root.addView(hiddenConnectionFields);
+
+        return page;
+    }
+
+    private void showAuthScreen() {
+        authScreenVisible = true;
+        outageScreenVisible = false;
+        setContentView(buildAuthUi());
+        if (rememberedUsername != null && userField != null) userField.setText(rememberedUsername);
+        updateAuthControls();
+    }
+
+    private void showHomeScreen() {
+        authScreenVisible = false;
+        outageScreenVisible = false;
+        setContentView(buildUi());
+        updateAuthControls();
+    }
+
+    /** Branded recovery view for an unavailable native or REST server. */
+    private void showFatalOutageScreen() {
+        outageScreenVisible = true;
+        authScreenVisible = false;
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setGravity(Gravity.CENTER);
+        root.setPadding(dp(26), dp(28), dp(26), dp(28));
+        root.setBackgroundColor(Color.WHITE);
+
+        ImageView cloud = new ImageView(this);
+        cloud.setContentDescription("Nube triste de Robad");
+        try {
+            byte[] bytes = Base64.decode(getString(R.string.robad_sad_cloud_base64), Base64.DEFAULT);
+            Bitmap bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+            if (bitmap != null) cloud.setImageBitmap(bitmap);
+        } catch (Exception error) {
+            Log.e("RobadOutage", "No se pudo cargar la ilustración de recuperación", error);
+        }
+        cloud.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        root.addView(cloud, new LinearLayout.LayoutParams(dp(190), dp(190)));
+
+        TextView heading = label("Robad no está disponible", 23, Color.rgb(35, 42, 58), true);
+        heading.setGravity(Gravity.CENTER);
+        heading.setPadding(0, dp(20), 0, dp(10));
+        root.addView(heading);
+
+        TextView message = label(
+                "Tenemos problemas fatales. Por favor, vuelve pronto. Estamos arreglando todo lo posible.",
+                15, Color.rgb(62, 69, 83), false);
+        message.setGravity(Gravity.CENTER);
+        message.setLineSpacing(dp(3), 1f);
+        root.addView(message);
+
+        boolean savedAccount = hasRememberedSession || rememberedUsername != null
+                || (loggedInUser != null && activePassword != null);
+        if (savedAccount) {
+            TextView savedMessage = label(
+                    "Hubo un error al intentar conectarse a nuestros servidores. Tu cuenta guardada sigue segura.",
+                    14, Color.rgb(100, 105, 119), false);
+            savedMessage.setGravity(Gravity.CENTER);
+            savedMessage.setPadding(0, dp(14), 0, dp(4));
+            root.addView(savedMessage);
+        }
+
+        connectButton = actionButton("Reintentar conexión", Color.rgb(43, 111, 190));
+        connectButton.setOnClickListener(v -> connectToServer(true));
+        LinearLayout.LayoutParams retryParams = new LinearLayout.LayoutParams(-1, dp(52));
+        retryParams.topMargin = dp(24);
+        root.addView(connectButton, retryParams);
+
+        Button login = actionButton("Volver al inicio de sesión", Color.rgb(74, 79, 94));
+        login.setOnClickListener(v -> showAuthScreen());
+        LinearLayout.LayoutParams loginParams = new LinearLayout.LayoutParams(-1, dp(48));
+        loginParams.topMargin = dp(9);
+        root.addView(login, loginParams);
+
+        setContentView(root);
+    }
+
+    private void signOutAndShowAuth() {
+        SessionStore.clear(this);
+        hasRememberedSession = false;
+        rememberedUsername = null;
+        rememberedPassword = null;
+        loggedInUser = null;
+        pendingPassword = null;
+        activePassword = null;
+        socketAuthenticated = false;
+        apiReady = false;
+        apiToken = null;
+        apiBase = null;
+        lastFriendGameByUsername.clear();
+        friendPresencePrimed = false;
+        connected = false;
+        io.execute(net::nativeDisconnect);
+        showAuthScreen();
+        connectToServer(false);
+    }
+
+    private void updateFriendPresence(JSONArray friends) {
+        if (friends == null) return;
+        Set<String> seen = new HashSet<>();
+        if (!friendPresencePrimed) {
+            for (int i = 0; i < friends.length(); i++) {
+                JSONObject friend = friends.optJSONObject(i);
+                if (friend == null) continue;
+                String key = friend.optString("username", "").trim().toLowerCase(java.util.Locale.ROOT);
+                if (key.isEmpty()) continue;
+                seen.add(key);
+                lastFriendGameByUsername.put(key, friend.optString("playingGameId", ""));
+            }
+            friendPresencePrimed = true;
+            return;
+        }
+
+        for (int i = 0; i < friends.length(); i++) {
+            JSONObject friend = friends.optJSONObject(i);
+            if (friend == null) continue;
+            String username = friend.optString("username", "").trim();
+            String key = username.toLowerCase(java.util.Locale.ROOT);
+            if (key.isEmpty()) continue;
+            seen.add(key);
+            String gameId = friend.optString("playingGameId", "");
+            String previousGameId = lastFriendGameByUsername.get(key);
+            if (previousGameId != null && !gameId.isEmpty() && !gameId.equals(previousGameId)) {
+                showFriendJoinedNotification(username, gameId,
+                        friend.optString("playingGameTitle", "una partida"),
+                        friend.optString("playingServerUrl", ""));
+            }
+            lastFriendGameByUsername.put(key, gameId);
+        }
+        lastFriendGameByUsername.keySet().retainAll(seen);
+    }
+
+    private void showFriendJoinedNotification(String username, String gameId, String gameTitle, String serverUrl) {
+        if (Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return;
+        NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager == null) return;
+
+        String joinHost = serverHost;
+        try {
+            Uri serverUri = Uri.parse(serverUrl);
+            if (serverUri.getHost() != null && !serverUri.getHost().trim().isEmpty()) {
+                joinHost = serverUri.getHost();
+            }
+        } catch (Exception ignored) { }
+
+        Uri deepLink = new Uri.Builder()
+                .scheme("robad")
+                .authority("game")
+                .appendPath(gameId)
+                .appendQueryParameter("host", joinHost)
+                .appendQueryParameter("port", String.valueOf(serverPort))
+                .build();
+        Intent intent = new Intent(Intent.ACTION_VIEW, deepLink, this, MainActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        int requestCode = 5200 + (username.toLowerCase(java.util.Locale.ROOT).hashCode() & 0x3fff);
+        PendingIntent pending = PendingIntent.getActivity(this, requestCode, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+
+        Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? new Notification.Builder(this, FRIEND_CHANNEL) : new Notification.Builder(this);
+        Notification notification = builder.setSmallIcon(R.drawable.ic_launcher)
+                .setContentTitle("Tu amigo se unió a un juego")
+                .setContentText(username + " está jugando " + gameTitle + ". Toca para unirte.")
+                .setStyle(new Notification.BigTextStyle().bigText(
+                        username + " está jugando " + gameTitle + ". Toca la notificación para entrar automáticamente."))
+                .setContentIntent(pending)
+                .setAutoCancel(true)
+                .build();
+        manager.notify(requestCode, notification);
     }
 
     private View buildUi() {
@@ -177,42 +481,18 @@ public class MainActivity extends Activity {
         profileLabels.setOrientation(LinearLayout.VERTICAL);
         profileLabels.setPadding(dp(12), 0, 0, 0);
         profileLabels.addView(label("Tu perfil", 18, Color.WHITE, true));
-        profileLabels.addView(label("Cuenta de Robad", 12, Color.rgb(185, 185, 197), false));
+        profileLabels.addView(label(loggedInUser == null ? "Cuenta de Robad" : loggedInUser,
+                13, Color.rgb(185, 185, 197), false));
         profileRow.addView(profileLabels, new LinearLayout.LayoutParams(0, -2, 1));
         accountCard.addView(profileRow);
-        userField = editField("Nombre de usuario", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            userField.setAutofillHints(View.AUTOFILL_HINT_USERNAME);
-            userField.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_YES);
-        }
-        accountCard.addView(userField, new LinearLayout.LayoutParams(-1, dp(50)));
-        passField = editField("Contraseña", InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            passField.setAutofillHints("newPassword", View.AUTOFILL_HINT_PASSWORD);
-            passField.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_YES);
-        }
-        LinearLayout.LayoutParams passParams = new LinearLayout.LayoutParams(-1, dp(50));
-        passParams.topMargin = dp(8);
-        accountCard.addView(passField, passParams);
-
-        LinearLayout authRow = new LinearLayout(this);
-        Button create = actionButton("Crear cuenta", Color.rgb(30, 145, 87));
-        registerButton = create;
-        create.setOnClickListener(v -> submitAuth(true));
-        Button enter = actionButton("Entrar", Color.rgb(37, 105, 190));
-        loginButton = enter;
-        enter.setOnClickListener(v -> submitAuth(false));
-        LinearLayout.LayoutParams half = new LinearLayout.LayoutParams(0, dp(50), 1);
-        authRow.addView(create, half);
-        LinearLayout.LayoutParams half2 = new LinearLayout.LayoutParams(0, dp(50), 1);
-        half2.leftMargin = dp(8);
-        authRow.addView(enter, half2);
-        LinearLayout.LayoutParams authParams = new LinearLayout.LayoutParams(-1, -2);
-        authParams.topMargin = dp(10);
-        accountCard.addView(authRow, authParams);
-        accountText = label("No has iniciado sesión", 13, Color.rgb(190, 207, 224), false);
-        accountText.setPadding(0, dp(10), 0, 0);
+        accountText = label(loggedInUser == null ? "No has iniciado sesión" : "Sesión iniciada",
+                13, Color.rgb(190, 207, 224), false);
         accountCard.addView(accountText);
+        Button changeAccount = actionButton("Cambiar de cuenta", Color.rgb(68, 72, 88));
+        changeAccount.setOnClickListener(v -> signOutAndShowAuth());
+        LinearLayout.LayoutParams changeParams = new LinearLayout.LayoutParams(-1, dp(46));
+        changeParams.topMargin = dp(10);
+        accountCard.addView(changeAccount, changeParams);
         root.addView(accountCard);
 
         LinearLayout communityCard = card();
@@ -447,9 +727,14 @@ public class MainActivity extends Activity {
                 nextReconnectAtMs = ok ? 0L : SystemClock.uptimeMillis() + 5000L;
                 if (connectButton != null) connectButton.setText("Conectar / Reintentar");
                 setStatus(ok ? "Conectado a " + host + ":" + port + ". Ya puedes entrar o registrarte." :
-                        "No se pudo conectar. Inicia el servidor en Termux y pulsa Reintentar.", !ok);
+                        "No se pudo conectar con los servidores de Robad.", !ok);
                 updateAuthControls();
-                if (ok) startRememberedLoginIfNeeded();
+                if (ok) {
+                    if (outageScreenVisible && rememberedUsername == null && loggedInUser == null) showAuthScreen();
+                    startRememberedLoginIfNeeded();
+                } else {
+                    showFatalOutageScreen();
+                }
                 if (fromButton && !ok) Toast.makeText(this, "Servidor no disponible", Toast.LENGTH_SHORT).show();
             });
         });
@@ -549,9 +834,10 @@ public class MainActivity extends Activity {
                 pendingPassword = null;
                 setStatus("Se perdió la conexión. La sesión se conserva; reconecta para restaurarla.", true);
                 updateAuthControls();
+                if (hasWindowFocus()) showFatalOutageScreen();
             }
             if (!connected && !connecting && !isFinishing() &&
-                    (hasRememberedSession || rememberedUsername != null ||
+                    (outageScreenVisible || hasRememberedSession || rememberedUsername != null ||
                             (loggedInUser != null && activePassword != null)) &&
                     SystemClock.uptimeMillis() >= nextReconnectAtMs) {
                 connectToServer(false);
@@ -598,6 +884,7 @@ public class MainActivity extends Activity {
                     ? "Sesión iniciada como " + loggedInUser + ". Cargando juegos..."
                     : "Sesión iniciada como " + loggedInUser + ", pero no se pudo guardar el acceso en este dispositivo.",
                     !sessionSaved);
+            if (authScreenVisible || outageScreenVisible) showHomeScreen();
             updateAuthControls();
             // Fetch native game list immediately. Robad REST login/wallet can
             // be slower on mobile data and must never hold up the play menu.
@@ -754,6 +1041,10 @@ public class MainActivity extends Activity {
         intent.putExtra("server_port", serverPort);
         intent.putExtra("player_name", loggedInUser);
         intent.putExtra("player_password", activePassword == null ? "" : activePassword);
+        if (apiReady && apiBase != null && apiToken != null) {
+            intent.putExtra("api_base", apiBase);
+            intent.putExtra("api_token", apiToken);
+        }
         startActivity(intent);
     }
 
@@ -808,6 +1099,10 @@ public class MainActivity extends Activity {
                     setStatus("Cuenta conectada a Robad. Amigos, chat, tienda y soporte disponibles.", false);
                     updateAuthControls();
                     if ("aemarcos".equalsIgnoreCase(loggedInUser)) handler.post(supportNotificationPoll);
+                    friendPresencePrimed = false;
+                    lastFriendGameByUsername.clear();
+                    handler.removeCallbacks(friendPresencePoll);
+                    handler.post(friendPresencePoll);
                 });
             } catch (Exception error) {
                 apiReady = false;
@@ -816,6 +1111,7 @@ public class MainActivity extends Activity {
                     if (walletBalanceText != null) walletBalanceText.setText("Saldo Robad no disponible");
                     setStatus("La sesión del juego funciona, pero no se pudo sincronizar con Robad: " + error.getMessage(), true);
                     updateAuthControls();
+                    showFatalOutageScreen();
                 });
             }
         });
@@ -854,8 +1150,14 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationChannel channel = new NotificationChannel(SUPPORT_CHANNEL, "Soporte de Robad", NotificationManager.IMPORTANCE_DEFAULT);
             channel.setDescription("Avisos de nuevas solicitudes recibidas por el soporte de Robad.");
+            NotificationChannel friends = new NotificationChannel(FRIEND_CHANNEL,
+                    "Actividad de amigos", NotificationManager.IMPORTANCE_HIGH);
+            friends.setDescription("Avisos cuando uno de tus amigos entra a una experiencia de Robad.");
             NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-            if (manager != null) manager.createNotificationChannel(channel);
+            if (manager != null) {
+                manager.createNotificationChannel(channel);
+                manager.createNotificationChannel(friends);
+            }
         }
     }
 
@@ -977,6 +1279,10 @@ public class MainActivity extends Activity {
         super.onResume();
         if (apiReady && "aemarcos".equalsIgnoreCase(loggedInUser)) handler.removeCallbacks(supportNotificationPoll);
         if (apiReady && "aemarcos".equalsIgnoreCase(loggedInUser)) handler.post(supportNotificationPoll);
+        if (apiReady) {
+            handler.removeCallbacks(friendPresencePoll);
+            handler.post(friendPresencePoll);
+        }
         // Returning from a native game may find the home-screen socket closed.
         // Reconnect and authenticate again without asking the player to log in.
         if (!connected && !connecting && hostField != null && portField != null) {
@@ -988,6 +1294,7 @@ public class MainActivity extends Activity {
         persistActiveSession("onDestroy");
         handler.removeCallbacks(pollRunnable);
         handler.removeCallbacks(supportNotificationPoll);
+        handler.removeCallbacks(friendPresencePoll);
         io.execute(net::nativeDisconnect);
         io.shutdown();
         pendingPassword = null;
