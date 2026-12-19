@@ -103,10 +103,12 @@ check('rejects files that only claim to be videos', () => {
   assert.throws(() => decodeShortDataUrl('data:video/mp4;base64,ZmFrZQ=='), /video MP4 o WebM válido/);
 });
 check('clamps accessory position, attachment and scale safely', () => {
-  assert.deepEqual(normalizePlacement({ attachment: 'back', scale: 100, x: -9, y: 0.2 }), {
-    attachment: 'back', scale: 2.5, x: -1.5, y: 0.2, z: 0
+  assert.deepEqual(normalizePlacement({ attachment: 'back', scale: 100, x: -9, y: 0.2, rx: 210, ry: -25, rz: 12 }), {
+    attachment: 'back', scale: 2.5, x: -1.5, y: 0.2, z: 0, rx: 180, ry: -25, rz: 12
   });
-  assert.deepEqual(normalizePlacement(null), { attachment: 'head', scale: 0.75, x: 0, y: 0, z: 0 });
+  assert.deepEqual(normalizePlacement(null), {
+    attachment: 'head', scale: 0.75, x: 0, y: 0, z: 0, rx: 0, ry: 0, rz: 0
+  });
 });
 
 const account = {};
