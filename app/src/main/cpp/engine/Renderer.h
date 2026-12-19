@@ -2,6 +2,7 @@
 #include <android/native_window.h>
 #include <EGL/egl.h>
 #include <vector>
+#include <array>
 #include <string>
 #include <cstdint>
 #include "Shader.h"
@@ -48,6 +49,11 @@ private:
     GLint faceViewLoc_ = -1;
     GLint faceProjLoc_ = -1;
     GLint faceSamplerLoc_ = -1;
+    GLuint avatarAccessoryVao_ = 0;
+    GLuint avatarAccessoryVbo_ = 0;
+    GLuint avatarAccessoryEbo_ = 0;
+    GLsizei avatarAccessoryIndexCount_ = 0;
+    std::array<float, 8> avatarAccessoryPlacement_{};
     Mat4 currentView_;
     Mat4 currentProjection_;
 
@@ -58,6 +64,8 @@ private:
     void drawSphere(const Mat4& root, const Vec3& center, const Vec3& size, const Vec3& color);
     void drawCylinder(const Mat4& root, const Vec3& center, const Vec3& size, const Vec3& color);
     void uploadNoobFaceTexture();
+    void uploadAvatarAccessoryMesh();
+    void drawAvatarAccessory(const Mat4& root, const Vec3& headCenter);
     void drawFaceDecal(const Mat4& root, const Vec3& headCenter);
     void drawLimb(const Mat4& root, const Vec3& pivot, const Vec3& size,
                   float swingRadians, const Vec3& color);
