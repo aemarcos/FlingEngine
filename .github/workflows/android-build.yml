@@ -24,6 +24,7 @@ jobs:
         run: |
           bash -n start-all-termux.sh server/start-server-termux.sh
           node --check robad-platform/server.js
+          node robad-platform/scripts/test-player-progression.js
           node --check robad-platform/public/client-v1.9.113.js
           node --check robad-platform/scripts/system-services.js
           node robad-platform/scripts/test-system-services.js
@@ -43,6 +44,8 @@ jobs:
           node robad-platform/scripts/test-native-game-sync.js
           node tests/test_join_loading_animation.js
           node tests/test_friend_presence_notifications.js
+          node tests/test_year_in_review_and_chat.js
+          node robad-platform/scripts/test-player-progression.js
           node tests/test_studio_local_three.js
           node robad-platform/scripts/test-system-services.js
           g++ -std=c++17 -O2 tests/test_native_character_physics.cpp -o /tmp/test_native_character_physics
