@@ -58,6 +58,7 @@ public class GameNativeActivity extends NativeActivity {
     private RobadVoiceChat voiceChat;
     private boolean remoteAudioMuted = false;
     private boolean offlineMode = false;
+    private boolean accessoryLoadStarted = false;
     private static final int REQUEST_GAME_MICROPHONE = 7301;
     private TextView chatTranscript;
     private EditText gameChatInput;
@@ -128,7 +129,6 @@ public class GameNativeActivity extends NativeActivity {
             // Do not start WebRTC/Socket.IO while the native renderer is booting.
             // Voice is initialized only when the player explicitly taps MIC/AUDIO.
             updateVoiceUi("Chat de voz disponible · pulsa MIC para conectar", false);
-            loadEquippedAvatarAccessory();
         } else {
             updateVoiceUi(offlineMode
                     ? "Modo offline · chat de voz desactivado"
@@ -809,6 +809,10 @@ public class GameNativeActivity extends NativeActivity {
                 gameStartReported = true;
                 gameStartedAtElapsed = SystemClock.elapsedRealtime();
                 reportGameStarted();
+            }
+            if (!offlineMode && !accessoryLoadStarted && presenceApiBase != null && presenceApiToken != null) {
+                accessoryLoadStarted = true;
+                ui.postDelayed(this::loadEquippedAvatarAccessory, 600L);
             }
             long elapsed = SystemClock.uptimeMillis() - joiningStartedAt;
             long minimumDisplay = 2100L;
