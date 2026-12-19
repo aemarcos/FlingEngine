@@ -586,14 +586,17 @@ public class MainActivity extends Activity {
         TextView quickTitle = label("ACCESOS RÁPIDOS", 16, Color.WHITE, true);
         quickTitle.setPadding(dp(3), dp(16), dp(3), dp(8));
         root.addView(quickTitle);
+        HorizontalScrollView quickScroll = new HorizontalScrollView(this);
+        quickScroll.setHorizontalScrollBarEnabled(false);
         LinearLayout quickRow = new LinearLayout(this);
-        quickRow.setGravity(Gravity.CENTER);
+        quickRow.setGravity(Gravity.CENTER_VERTICAL);
         quickRow.addView(actionTile(R.drawable.play_button_icon, "Juegos", () -> showGames()));
         quickRow.addView(actionTile(R.drawable.classic_avatar, "Avatar 3D", () -> openAvatarEditor()));
         quickRow.addView(actionTile(R.drawable.profile_button_icon, "Tu año", () -> openYearInReview()));
         quickRow.addView(actionTile(R.drawable.profile_button_icon, "Perfil", () -> showProfile()));
         quickRow.addView(actionTile(R.drawable.settings_button_icon, "Ajustes", () -> showSettings()));
-        root.addView(quickRow);
+        quickScroll.addView(quickRow, new HorizontalScrollView.LayoutParams(-2, -2));
+        root.addView(quickScroll, new LinearLayout.LayoutParams(-1, -2));
 
         LinearLayout studioCard = card();
         studioCard.addView(sectionTitle("CREACIÓN DE JUEGOS"));
