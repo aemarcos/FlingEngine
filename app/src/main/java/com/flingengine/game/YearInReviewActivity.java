@@ -17,7 +17,8 @@ import android.widget.Toast;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.time.Instant;
+import java.text.ParsePosition;
+import java.text.SimpleDateFormat;
 import java.text.DateFormat;
 import java.util.Date;
 import java.util.Locale;
@@ -300,14 +301,26 @@ public final class YearInReviewActivity extends Activity {
     private String formatDate(String iso) {
         if (iso == null || iso.trim().isEmpty()) return "No registrado";
         try {
-            return DateFormat.getDateInstance(DateFormat.LONG, Locale.getDefault())
-                    .format(Date.from(Instant.parse(iso).toInstant()));
-        } catch (Exception ignored) {
-            try {
-                return DateFormat.getDateInstance(DateFormat.LONG, Locale.getDefault()).format(new Date(Long.parseLong(iso)));
-            } catch (Exception ignoredAgain) {
-                return iso;
+            Date parsed = null;
+            String[] patterns = {
+                    "yyyy-MM-dd'T'HH:mm:ss.SSSX",
+                    "yyyy-MM-dd'T'HH:mm:ssX",
+                    "yyyy-MM-dd"
+            };
+            for (String pattern : patterns) {
+                SimpleDateFormat parser = new SimpleDateFormat(pattern, Locale.US);
+                parser.setLenient(false);
+                ParsePosition position = new ParsePosition(0);
+                Date candidate = parser.parse(iso, position);
+                if (candidate != null && position.getIndex() == iso.length()) {
+                    parsed = candidate;
+                    break;
+                }
             }
+            if (parsed == null) parsed = new Date(Long.parseLong(iso));
+            return DateFormat.getDateInstance(DateFormat.LONG, Locale.getDefault()).format(parsed);
+        } catch (Exception ignored) {
+            return iso;
         }
     }
 
