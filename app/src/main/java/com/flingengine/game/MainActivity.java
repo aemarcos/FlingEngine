@@ -798,8 +798,8 @@ public class MainActivity extends Activity {
         if (registerButton != null) registerButton.setEnabled(connected && !connecting);
         if (loginButton != null) loginButton.setEnabled(connected && !connecting);
         if (connectButton != null) connectButton.setEnabled(!connecting);
-        if (playButton != null) playButton.setEnabled(connected && loggedInUser != null &&
-                activePassword != null && selectedGameIndex >= 0);
+        if (playButton != null) playButton.setEnabled(connected && socketAuthenticated
+                && loggedInUser != null && activePassword != null && apiReady && selectedGameIndex >= 0);
         if (accountText != null) accountText.setText(loggedInUser == null ? "No has iniciado sesión" :
                 (apiReady ? "Sesión iniciada: " + loggedInUser + " · Robad conectado" : "Sesión nativa: " + loggedInUser + " · Sincronizando Robad…"));
         if (coinsButton != null) coinsButton.setEnabled(apiReady);
@@ -965,7 +965,7 @@ public class MainActivity extends Activity {
     }
 
     private void tryAutoLaunchPendingGame() {
-        if (pendingDeepLinkGameId == null || !connected || !socketAuthenticated
+        if (pendingDeepLinkGameId == null || !connected || !socketAuthenticated || !apiReady
                 || loggedInUser == null || activePassword == null) return;
         for (int i = 0; i < games.size(); i++) {
             if (pendingDeepLinkGameId.equals(games.get(i)[0])) {
@@ -1091,9 +1091,10 @@ public class MainActivity extends Activity {
                 String token = result.optString("token", "");
                 if (token.length() != 64) throw new java.io.IOException("Robad no devolvió un token de sesión válido.");
                 apiToken = token;
-                apiReady = true;
                 JSONObject wallet = RobadApiClient.request(apiBase, "/api/wallet", "GET", null, token);
                 int balance = wallet.optInt("balance", 0);
+                // Only announce readiness after the account and wallet requests both succeed.
+                apiReady = true;
                 runOnUiThread(() -> {
                     if (walletBalanceText != null) walletBalanceText.setText("Saldo: " + balance + " Robad Coins");
                     setStatus("Cuenta conectada a Robad. Amigos, chat, tienda y soporte disponibles.", false);
@@ -1103,6 +1104,7 @@ public class MainActivity extends Activity {
                     lastFriendGameByUsername.clear();
                     handler.removeCallbacks(friendPresencePoll);
                     handler.post(friendPresencePoll);
+                    tryAutoLaunchPendingGame();
                 });
             } catch (Exception error) {
                 apiReady = false;

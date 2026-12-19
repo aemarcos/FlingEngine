@@ -70,6 +70,17 @@ assert.match(activity, /\.appendQueryParameter\("port"/,
 assert.match(activity, /tryAutoLaunchPendingGame\(\)/,
   'Opening a friend notification must enter the matching game automatically');
 
+assert.match(activity, /activePassword != null && apiReady && selectedGameIndex >= 0/,
+  'Play button must wait until the REST session is ready');
+assert.match(activity, /pendingDeepLinkGameId == null \|\| !connected \|\| !socketAuthenticated \|\| !apiReady/,
+  'Notification auto-join must wait for the authenticated Robad API session');
+const walletReadyIndex = activity.indexOf('"/api/wallet"');
+const apiReadyIndex = activity.indexOf('apiReady = true;');
+assert.ok(walletReadyIndex >= 0 && apiReadyIndex > walletReadyIndex,
+  'REST session must not be marked ready before the wallet request completes');
+assert.match(activity, /handler\.post\(friendPresencePoll\);\s*tryAutoLaunchPendingGame\(\);/,
+  'Pending friend joins must resume after REST authentication completes');
+
 assert.match(manifest, /android\.permission\.POST_NOTIFICATIONS/,
   'Android notification permission must remain declared');
 assert.match(assets, /name="robad_sad_cloud_base64"/,
