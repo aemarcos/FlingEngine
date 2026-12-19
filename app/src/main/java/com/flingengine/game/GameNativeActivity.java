@@ -5,6 +5,8 @@ import android.animation.ValueAnimator;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.app.NativeActivity;
+import android.Manifest;
+import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
@@ -45,6 +47,12 @@ public class GameNativeActivity extends NativeActivity {
     private final ArrayDeque<String> chatLines = new ArrayDeque<>();
     private Dialog chatHudDialog;
     private Dialog gameChatDialog;
+    private TextView voiceToggleButton;
+    private TextView remoteAudioToggleButton;
+    private TextView voiceStatusText;
+    private RobadVoiceChat voiceChat;
+    private boolean remoteAudioMuted = false;
+    private static final int REQUEST_GAME_MICROPHONE = 7301;
     private TextView chatTranscript;
     private EditText gameChatInput;
     private FrameLayout joiningOverlay;
@@ -107,6 +115,22 @@ public class GameNativeActivity extends NativeActivity {
                 && presenceGameId != null && !presenceGameId.trim().isEmpty()) {
             reportGamePresence(true);
             ui.postDelayed(presenceHeartbeat, 20_000L);
+            voiceChat = new RobadVoiceChat(getApplicationContext(), presenceApiBase,
+                    presenceApiToken, presenceGameId, new RobadVoiceChat.Listener() {
+                @Override public void onVoiceState(String state, boolean active) {
+                    ui.post(() -> updateVoiceUi(state, active));
+                }
+                @Override public void onVoiceError(String error) {
+                    ui.post(() -> {
+                        updateVoiceUi(error, false);
+                        Log.w("RobadVoice", error);
+                    });
+                }
+            });
+            voiceChat.connect();
+            requestMicrophonePermissionForGame();
+        } else {
+            updateVoiceUi("Inicia sesión en Robad para usar la voz.", false);
         }
 
         BitmapFactory.Options faceOptions = new BitmapFactory.Options();
@@ -159,6 +183,12 @@ public class GameNativeActivity extends NativeActivity {
      * its own small transparent window above the game.
      */
     private void buildOverlay() {
+        LinearLayout controls = new LinearLayout(this);
+        controls.setOrientation(LinearLayout.VERTICAL);
+        controls.setGravity(Gravity.CENTER);
+        controls.setPadding(dp(3), dp(3), dp(3), dp(3));
+        controls.setBackgroundColor(Color.TRANSPARENT);
+
         ImageView chatButton = new ImageView(this);
         chatButton.setImageResource(R.drawable.robad_chat_icon);
         chatButton.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -168,14 +198,44 @@ public class GameNativeActivity extends NativeActivity {
         chatButton.setClickable(true);
         chatButton.setFocusable(true);
         chatButton.setOnClickListener(v -> requestChatInput());
+        controls.addView(chatButton, new LinearLayout.LayoutParams(dp(56), dp(56)));
 
-        FrameLayout hud = new FrameLayout(this);
-        hud.setBackgroundColor(Color.TRANSPARENT);
-        hud.addView(chatButton, new FrameLayout.LayoutParams(-1, -1));
+        voiceToggleButton = new TextView(this);
+        voiceToggleButton.setText("MIC OFF");
+        voiceToggleButton.setTextSize(10);
+        voiceToggleButton.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        voiceToggleButton.setGravity(Gravity.CENTER);
+        voiceToggleButton.setTextColor(Color.WHITE);
+        voiceToggleButton.setContentDescription("Activar o silenciar el micrófono");
+        voiceToggleButton.setBackground(rounded(0xE51A2535, 0xFF65758B));
+        voiceToggleButton.setOnClickListener(v -> toggleGameMicrophone());
+        LinearLayout.LayoutParams micParams = new LinearLayout.LayoutParams(dp(64), dp(40));
+        micParams.topMargin = dp(5);
+        controls.addView(voiceToggleButton, micParams);
+
+        remoteAudioToggleButton = new TextView(this);
+        remoteAudioToggleButton.setText("AUDIO ON");
+        remoteAudioToggleButton.setTextSize(9);
+        remoteAudioToggleButton.setGravity(Gravity.CENTER);
+        remoteAudioToggleButton.setTextColor(0xFFDCE6F2);
+        remoteAudioToggleButton.setBackground(rounded(0xC51A2535, 0xFF52647A));
+        remoteAudioToggleButton.setOnClickListener(v -> toggleRemoteGameAudio());
+        LinearLayout.LayoutParams audioParams = new LinearLayout.LayoutParams(dp(64), dp(34));
+        audioParams.topMargin = dp(4);
+        controls.addView(remoteAudioToggleButton, audioParams);
+
+        voiceStatusText = new TextView(this);
+        voiceStatusText.setText("Micrófono apagado");
+        voiceStatusText.setTextSize(9);
+        voiceStatusText.setTextColor(0xFFB8C5D5);
+        voiceStatusText.setGravity(Gravity.CENTER);
+        voiceStatusText.setMaxLines(2);
+        voiceStatusText.setPadding(dp(2), dp(3), dp(2), 0);
+        controls.addView(voiceStatusText, new LinearLayout.LayoutParams(dp(76), -2));
 
         chatHudDialog = new Dialog(this);
         chatHudDialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        chatHudDialog.setContentView(hud);
+        chatHudDialog.setContentView(controls);
         chatHudDialog.setCancelable(false);
         chatHudDialog.setCanceledOnTouchOutside(false);
         chatHudDialog.show();
@@ -187,12 +247,69 @@ public class GameNativeActivity extends NativeActivity {
             window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                     | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                     | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN);
-            window.setLayout(dp(62), dp(62));
+            window.setLayout(dp(82), dp(190));
             WindowManager.LayoutParams attributes = window.getAttributes();
             attributes.gravity = Gravity.TOP | Gravity.RIGHT;
-            attributes.x = dp(12);
+            attributes.x = dp(8);
             attributes.y = dp(18);
             window.setAttributes(attributes);
+        }
+    }
+
+    private void requestMicrophonePermissionForGame() {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            updateVoiceUi("Micrófono disponible · permanece apagado hasta que lo actives", false);
+        } else {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQUEST_GAME_MICROPHONE);
+        }
+    }
+
+    private void toggleGameMicrophone() {
+        if (voiceChat == null) {
+            updateVoiceUi("Inicia sesión para usar el chat de voz.", false);
+            return;
+        }
+        if (voiceChat.isMicrophoneEnabled()) {
+            voiceChat.setMicrophoneEnabled(false);
+            updateVoiceUi("Micrófono silenciado", false);
+            return;
+        }
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQUEST_GAME_MICROPHONE);
+            updateVoiceUi("Permite el micrófono y vuelve a tocar MIC.", false);
+            return;
+        }
+        voiceChat.setMicrophoneEnabled(true);
+        updateVoiceUi("Activando micrófono…", true);
+    }
+
+    private void toggleRemoteGameAudio() {
+        remoteAudioMuted = !remoteAudioMuted;
+        if (voiceChat != null) voiceChat.setRemoteAudioMuted(remoteAudioMuted);
+        if (remoteAudioToggleButton != null) {
+            remoteAudioToggleButton.setText(remoteAudioMuted ? "AUDIO OFF" : "AUDIO ON");
+            remoteAudioToggleButton.setTextColor(remoteAudioMuted ? 0xFFFFC45A : 0xFFDCE6F2);
+        }
+    }
+
+    private void updateVoiceUi(String state, boolean active) {
+        if (voiceStatusText != null) voiceStatusText.setText(state == null ? "" : state);
+        if (voiceToggleButton != null) {
+            boolean enabled = active;
+            voiceToggleButton.setText(enabled ? "MIC ON" : "MIC OFF");
+            voiceToggleButton.setBackground(rounded(0xE51A2535, enabled ? 0xFF47C78A : 0xFF65758B));
+            voiceToggleButton.setTextColor(enabled ? 0xFF8FF0B9 : Color.WHITE);
+        }
+    }
+
+    @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQUEST_GAME_MICROPHONE) return;
+        boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        if (granted) {
+            updateVoiceUi("Permiso concedido · tu micrófono sigue apagado", false);
+        } else {
+            updateVoiceUi("Micrófono denegado · puedes jugar sin voz", false);
         }
     }
 
@@ -714,12 +831,23 @@ public class GameNativeActivity extends NativeActivity {
     }
 
     @Override
+    protected void onPause() {
+        // A backgrounded or locked game must not keep the microphone live.
+        if (voiceChat != null && voiceChat.isMicrophoneEnabled()) {
+            voiceChat.setMicrophoneEnabled(false);
+            ui.post(() -> updateVoiceUi("Micrófono apagado al salir del juego", false));
+        }
+        super.onPause();
+    }
+
+    @Override
     protected void onDestroy() {
         ui.removeCallbacks(joiningStatusCycle);
         stopJoinThumbnailAnimation();
         ui.removeCallbacks(presenceHeartbeat);
         reportGamePresence(false);
         reportGamePlaySession();
+        if (voiceChat != null) voiceChat.close();
         presenceIo.shutdown();
         if (chatHudDialog != null && chatHudDialog.isShowing()) chatHudDialog.dismiss();
         if (gameChatDialog != null && gameChatDialog.isShowing()) gameChatDialog.dismiss();
