@@ -593,6 +593,8 @@ public class MainActivity extends Activity {
         quickRow.addView(actionTile(R.drawable.play_button_icon, "Juegos", () -> showGames()));
         quickRow.addView(actionTile(R.drawable.classic_avatar, "Avatar 3D", () -> openAvatarEditor()));
         quickRow.addView(actionTile(R.drawable.profile_button_icon, "Tu año", () -> openYearInReview()));
+        quickRow.addView(actionTile(R.drawable.profile_button_icon, "Catálogo 3D", () -> openNativeCatalog()));
+        quickRow.addView(actionTile(R.drawable.profile_button_icon, "Servicios", () -> openServiceStatus()));
         quickRow.addView(actionTile(R.drawable.profile_button_icon, "Perfil", () -> showProfile()));
         quickRow.addView(actionTile(R.drawable.settings_button_icon, "Ajustes", () -> showSettings()));
         quickScroll.addView(quickRow, new HorizontalScrollView.LayoutParams(-2, -2));
@@ -1423,6 +1425,28 @@ public class MainActivity extends Activity {
         intent.putExtra("api_base", apiBase);
         intent.putExtra("api_token", apiToken);
         intent.putExtra("api_username", loggedInUser);
+        startActivity(intent);
+    }
+
+    private void openNativeCatalog() {
+        if (!apiReady || apiBase == null || apiToken == null) {
+            requireApiSession();
+            return;
+        }
+        Intent intent = new Intent(this, CatalogActivity.class);
+        intent.putExtra("api_base", apiBase);
+        intent.putExtra("api_token", apiToken);
+        startActivity(intent);
+    }
+
+    private void openServiceStatus() {
+        if (!apiReady || apiBase == null || apiToken == null) {
+            requireApiSession();
+            return;
+        }
+        Intent intent = new Intent(this, ServiceStatusActivity.class);
+        intent.putExtra("api_base", apiBase);
+        intent.putExtra("api_token", apiToken);
         startActivity(intent);
     }
 
