@@ -490,6 +490,47 @@ public class GameNativeActivity extends NativeActivity {
         joiningThumbnailStack = null;
     }
 
+    /** Record the game only once the native world has really reached its ready callback. */
+    private void reportGameStarted() {
+        if (presenceApiBase == null || presenceApiToken == null || presenceGameId == null) return;
+        final String base = presenceApiBase;
+        final String token = presenceApiToken;
+        final String gameId = presenceGameId;
+        try {
+            presenceIo.execute(() -> {
+                try {
+                    JSONObject body = new JSONObject();
+                    body.put("gameId", gameId);
+                    RobadApiClient.request(base, "/api/me/play", "POST", body, token);
+                } catch (Exception error) {
+                    Log.w("RobadHistory", "No se pudo guardar el inicio de la partida", error);
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) { }
+    }
+
+    /** Persist elapsed gameplay time before the native activity releases its API executor. */
+    private void reportGamePlaySession() {
+        if (gameStartedAtElapsed <= 0L || presenceApiBase == null || presenceApiToken == null) return;
+        final long elapsed = SystemClock.elapsedRealtime() - gameStartedAtElapsed;
+        gameStartedAtElapsed = 0L;
+        final int seconds = (int) Math.max(0L, Math.min(4L * 60L * 60L, elapsed / 1000L));
+        if (seconds <= 0) return;
+        final String base = presenceApiBase;
+        final String token = presenceApiToken;
+        try {
+            presenceIo.execute(() -> {
+                try {
+                    JSONObject body = new JSONObject();
+                    body.put("seconds", seconds);
+                    RobadApiClient.request(base, "/api/me/play-session", "POST", body, token);
+                } catch (Exception error) {
+                    Log.w("RobadHistory", "No se pudo guardar el tiempo de juego", error);
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) { }
+    }
+
     /** Publish native game presence; stale entries expire when this client stops heartbeating. */
     private void reportGamePresence(boolean playing) {
         if (presenceApiBase == null || presenceApiToken == null) return;
@@ -538,6 +579,11 @@ public class GameNativeActivity extends NativeActivity {
     public void onGameReady() {
         ui.post(() -> {
             if (joiningOverlay == null || joinReadyAnimationStarted) return;
+            if (!gameStartReported) {
+                gameStartReported = true;
+                gameStartedAtElapsed = SystemClock.elapsedRealtime();
+                reportGameStarted();
+            }
             long elapsed = SystemClock.uptimeMillis() - joiningStartedAt;
             long minimumDisplay = 2100L;
             long delay = Math.max(0L, minimumDisplay - elapsed);
