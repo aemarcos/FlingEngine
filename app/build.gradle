@@ -20,8 +20,8 @@ android {
         applicationId "com.flingengine.game"
         minSdk 24
         targetSdk 35
-        versionCode 27
-        versionName "0.5.21"
+        versionCode 28
+        versionName "0.5.22"
 
         externalNativeBuild {
             cmake {
