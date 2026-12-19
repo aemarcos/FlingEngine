@@ -383,6 +383,12 @@ public class MainActivity extends Activity {
         loginParams.topMargin = dp(9);
         root.addView(login, loginParams);
 
+        Button offline = actionButton("Probar juegos oficiales sin Internet", Color.rgb(27, 145, 104));
+        offline.setOnClickListener(v -> enterOfflineMode());
+        LinearLayout.LayoutParams offlineParams = new LinearLayout.LayoutParams(-1, dp(50));
+        offlineParams.topMargin = dp(10);
+        root.addView(offline, offlineParams);
+
         setContentView(root);
     }
 
@@ -692,7 +698,7 @@ public class MainActivity extends Activity {
         bar.setElevation(dp(8));
 
         ImageView avatar = officialAvatarView();
-        LinearLayout.LayoutParams avatarParams = new LinearLayout.LayoutParams(dp(48), dp(48));
+        LinearLayout.LayoutParams avatarParams = new LinearLayout.LayoutParams(dp(44), dp(44));
         avatarParams.rightMargin = dp(8);
         bar.addView(avatar, avatarParams);
 
@@ -706,20 +712,23 @@ public class MainActivity extends Activity {
 
         Button home = actionButton("Inicio", Color.rgb(31, 115, 184));
         home.setOnClickListener(v -> scrollView.smoothScrollTo(0, 0));
-        LinearLayout.LayoutParams navHome = new LinearLayout.LayoutParams(dp(70), dp(46));
-        navHome.leftMargin = dp(5);
+        home.setTextSize(11);
+        LinearLayout.LayoutParams navHome = new LinearLayout.LayoutParams(dp(54), dp(44));
+        navHome.leftMargin = dp(4);
         bar.addView(home, navHome);
 
         Button gamesButton = actionButton("Juegos", Color.rgb(31, 145, 104));
         gamesButton.setOnClickListener(v -> showGames());
-        LinearLayout.LayoutParams navGames = new LinearLayout.LayoutParams(dp(72), dp(46));
-        navGames.leftMargin = dp(5);
+        gamesButton.setTextSize(11);
+        LinearLayout.LayoutParams navGames = new LinearLayout.LayoutParams(dp(56), dp(44));
+        navGames.leftMargin = dp(4);
         bar.addView(gamesButton, navGames);
 
         Button profileButton = actionButton("Perfil", Color.rgb(100, 83, 154));
         profileButton.setOnClickListener(v -> showProfile());
-        LinearLayout.LayoutParams navProfile = new LinearLayout.LayoutParams(dp(68), dp(46));
-        navProfile.leftMargin = dp(5);
+        profileButton.setTextSize(11);
+        LinearLayout.LayoutParams navProfile = new LinearLayout.LayoutParams(dp(52), dp(44));
+        navProfile.leftMargin = dp(4);
         bar.addView(profileButton, navProfile);
         return bar;
     }
