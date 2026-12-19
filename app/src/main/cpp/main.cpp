@@ -344,7 +344,6 @@ void setupOfflineWorld(GameState& gs) {
     gs.worldRequestPending = false;
     gs.worldTransferStarted = false;
     gs.nativeSocketConnected = false;
-    callActivityString(nullptr, "", "");
 }
 
 Character makeRemoteCharacter(const std::string& name) {
