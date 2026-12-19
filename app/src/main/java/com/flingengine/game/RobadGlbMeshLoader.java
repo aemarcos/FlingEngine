@@ -54,7 +54,7 @@ final class RobadGlbMeshLoader {
             }
             if (chunkType == JSON_CHUNK) {
                 String json = new String(glb, offset, chunkLength, java.nio.charset.StandardCharsets.UTF_8)
-                        .replace("\u0000", "").trim();
+                        .replace(String.valueOf((char) 0), "").trim();
                 document = new JSONObject(json);
             } else if (chunkType == BIN_CHUNK) {
                 binary = new byte[chunkLength];
