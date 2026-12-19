@@ -27,6 +27,8 @@ public final class RobadStudioActivity extends Activity {
 
     private WebView webView;
     private ValueCallback<Uri[]> fileChooserCallback;
+    private String initialView = "";
+    private String apiToken = "";
     private LinearLayout root;
 
     @Override
@@ -34,7 +36,18 @@ public final class RobadStudioActivity extends Activity {
         super.onCreate(savedInstanceState);
         getWindow().setStatusBarColor(Color.rgb(13, 24, 39));
         getWindow().setNavigationBarColor(Color.rgb(13, 24, 39));
+        initialView = getIntent().getStringExtra("initial_view");
+        if (initialView == null) initialView = "";
+        apiToken = getIntent().getStringExtra("api_token");
+        if (apiToken == null) apiToken = "";
         buildWebView();
+        if (!apiToken.isEmpty()) {
+            CookieManager cookies = CookieManager.getInstance();
+            cookies.setAcceptCookie(true);
+            cookies.setCookie("http://127.0.0.1:8081/",
+                    "aemarcos_session=" + apiToken + "; Path=/; HttpOnly; SameSite=Lax");
+            cookies.flush();
+        }
         webView.loadUrl(STUDIO_URL);
     }
 
@@ -70,6 +83,18 @@ public final class RobadStudioActivity extends Activity {
         cookies.setAcceptThirdPartyCookies(webView, true);
 
         webView.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                super.onPageFinished(view, url);
+                if (!initialView.isEmpty() && url != null && url.startsWith(STUDIO_URL)) {
+                    final String target = initialView.replaceAll("[^a-z]", "");
+                    initialView = "";
+                    view.postDelayed(() -> view.evaluateJavascript(
+                            "(function(){var b=document.querySelector('.rail-button[data-view=\\\"" +
+                                    target + "\\\"]');if(b)b.click();})()", null), 450L);
+                }
+            }
+
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 // Keep local Robad routes and its own Studio navigation in this WebView.
