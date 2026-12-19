@@ -49,7 +49,7 @@ const { normalizePaidObject, settleCreatorPurchase, MAX_CREATOR_OBJECT_PRICE, MI
 const { normalizeAllowedOrigins, isOriginAllowed, sessionTokenDigest, validSessionRecord, createFixedWindowLimiter, clientIpKey } = require('./scripts/security-hardening');
 const { createSessionRecord, publicSession } = require('./scripts/device-sessions');
 const { buildLocalResponse, buildProviderResponse } = require('./scripts/robad-ai');
-const { DEFAULT_SYSTEM_SERVICES, normalizeSystemServices, updateSystemServices } = require('./scripts/system-services');
+const { DEFAULT_SYSTEM_SERVICES, normalizeSystemServices, updateSystemServices, buildServiceStatus } = require('./scripts/system-services');
 const { NATIVE_WORLD_MAX_BLOCKS, serializeNativeCatalog, serializeNativeWorld } = require('./scripts/native-game-sync');
 
 const ROOT = __dirname;
@@ -3089,6 +3089,36 @@ app.get('/healthz', (_req, res) => {
 app.get('/api/status', (_req, res) => {
   const memory = process.memoryUsage();
   res.json({ name: 'Robad', version: '1.9.113', bootId: BOOT_ID, port: PORT, supervised: SERVER_SUPERVISED, activeShortUploads: activeShortUploadRequests, online: [...rooms.values()].reduce((sum, room) => sum + room.size, 0), moderation: { automated: true, videosExcluded: true }, memory: { rssMb: Math.round(memory.rss / 1048576), heapUsedMb: Math.round(memory.heapUsed / 1048576) }, shuttingDown: serverDraining });
+});
+
+app.get('/api/service-status', (_req, res) => {
+  const canAccessData = (() => {
+    try {
+      fs.accessSync(DATA_DIR, fs.constants.R_OK | fs.constants.W_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+  const hasCatalogFiles = Array.isArray(catalogItems) && fs.existsSync(CATALOG_MODEL_DIR);
+  const listening = Boolean(server.listening) && !serverDraining;
+  const checks = [
+    { id: 'server', name: 'Servidor Robad', available: listening, message: serverDraining ? 'Servidor en proceso de cierre.' : 'API y Socket.IO disponibles.' },
+    { id: 'accounts', name: 'Cuentas y sesiones', available: canAccessData && accounts && typeof accounts === 'object', message: 'Registro, inicio de sesión y sesiones de cuenta.' },
+    { id: 'games', name: 'Mostrar juegos', available: listening && Array.isArray(BUILTIN_GAMES) && Array.isArray(publishedGames), message: 'Lista de experiencias públicas y juegos publicados.' },
+    { id: 'multiplayer', name: 'Multijugador', available: listening && rooms instanceof Map, message: 'Salas y señalización de jugadores del servidor.' },
+    { id: 'chat', name: 'Chat de texto', available: listening && rooms instanceof Map, message: 'Mensajes moderados dentro de las partidas.' },
+    { id: 'voice', name: 'Chat de voz', available: listening && io && typeof io.to === 'function', message: 'Señalización WebRTC entre jugadores de la misma partida; audio directo entre dispositivos.' },
+    { id: 'catalog', name: 'Catálogo 3D', available: Array.isArray(catalogItems) && canAccessData, message: 'Publicación y descarga de modelos GLB de la comunidad.' },
+    { id: 'avatar', name: 'Avatar 3D', available: typeof avatarSnapshotForAccount === 'function' && hasCatalogFiles, message: 'Perfiles, cuerpos 3D y accesorios del avatar.' },
+    { id: 'recap', name: 'Tu año en Robad', available: typeof recordGameJoin === 'function' && typeof recordPlaySession === 'function', message: 'Historial de partidas, fechas y estadísticas de cuenta.' },
+    { id: 'studio', name: 'Robad Studio', available: fs.existsSync(path.join(ROOT, 'public', 'index.html')), message: 'Editor de experiencias y publicación de mundos.' },
+    { id: 'economy', name: 'Robad Coins', available: typeof normalizeCreatorAssetPrice === 'function' && canAccessData, message: 'Saldo, compras y registros de ventas.' },
+    { id: 'profile', name: 'Perfil de jugador', available: typeof publicUser === 'function' && typeof normalizeAccount === 'function', message: 'Datos de perfil y preferencias del jugador.' }
+  ];
+  const snapshot = buildServiceStatus(systemServices, checks);
+  res.set('Cache-Control', 'no-store');
+  res.json(snapshot);
 });
 
 app.get('/api/system-services', (_req, res) => {
