@@ -574,7 +574,15 @@ public class MainActivity extends Activity {
                 13, Color.rgb(190, 207, 224), false);
         accountCard.addView(accountText);
         Button changeAccount = actionButton("Cambiar de cuenta", Color.rgb(68, 72, 88));
-        changeAccount.setOnClickListener(v -> signOutAndShowAuth());
+        changeAccount.setOnClickListener(v -> {
+            if (offlineMode) {
+                offlineMode = false;
+                showAuthScreen();
+                connectToServer(false);
+            } else {
+                signOutAndShowAuth();
+            }
+        });
         LinearLayout.LayoutParams changeParams = new LinearLayout.LayoutParams(-1, dp(46));
         changeParams.topMargin = dp(10);
         accountCard.addView(changeAccount, changeParams);
@@ -1666,8 +1674,10 @@ public class MainActivity extends Activity {
     }
 
     private void showProfile() {
-        String name = loggedInUser == null ? "No has iniciado sesión" : "Usuario: " + loggedInUser;
-        new AlertDialog.Builder(this).setTitle("Perfil FlingEngine").setMessage(name + "\nServidor: " + serverHost + ":" + serverPort)
+        String name = offlineMode ? "Invitado · modo offline"
+                : loggedInUser == null ? "No has iniciado sesión" : "Usuario: " + loggedInUser;
+        new AlertDialog.Builder(this).setTitle("Tu perfil").setMessage(name
+                + (offlineMode ? "\nSolo experiencias oficiales locales." : "\nServidor: " + serverHost + ":" + serverPort))
                 .setPositiveButton("Cerrar", null).show();
     }
 
