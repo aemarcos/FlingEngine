@@ -207,7 +207,7 @@ public class GameNativeActivity extends NativeActivity {
             joiningThumbnail.setImageResource(R.drawable.classic_town_scene);
         }
         joiningThumbnail.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        joiningThumbnail.setBackground(rounded(0xFF101722, 0xFF101722, 5));
+        joiningThumbnail.setBackground(rounded(0xFF101722, 0xFF101722));
         joiningThumbnail.setClipToOutline(true);
         joiningThumbnail.setRotation(-9f);
         joiningThumbnail.setCameraDistance(dp(1800));
