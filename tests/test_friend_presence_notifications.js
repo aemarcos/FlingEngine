@@ -39,7 +39,11 @@ assert.match(activity, /private View buildAuthUi\(\)/,
   'Registration and login must have their own full-screen screen');
 assert.match(activity, /private void showHomeScreen\(\)/,
   'The game home page must open only after successful login');
-assert.doesNotMatch(activity, /accountCard\.addView\(userField/,
+const homeStart = activity.indexOf('private View buildUi()');
+const homeEnd = activity.indexOf('private LinearLayout card()', homeStart);
+assert.ok(homeStart >= 0 && homeEnd > homeStart, 'Home UI source block must be present');
+const homeUi = activity.slice(homeStart, homeEnd);
+assert.doesNotMatch(homeUi, /userField = editField|passField = editField|registerButton =|loginButton =/,
   'The home page must not contain the old embedded account form');
 assert.match(activity, /private void showFatalOutageScreen\(\)/,
   'Robad must show a dedicated recovery screen when servers are unavailable');
