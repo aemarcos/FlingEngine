@@ -1,9 +1,11 @@
-const CACHE_NAME = 'robad-shell-v122-1-9-113-default-avatar-balance-jump';
+const CACHE_NAME = 'robad-shell-v123-1-9-114-native-services-hair-voice';
 const APP_SHELL = [
   '/',
   '/index.html',
   '/style.css',
   '/client-v1.9.113.js',
+  '/client-v1.9.113.js?v=1.9.114-native-services-hair-voice',
+  '/icons/robad-chat-icon.svg',
   '/client-v1.9.109.js',
   '/client-v1.9.108.js',
   '/client-v1.9.107.js',
@@ -34,7 +36,6 @@ const APP_SHELL = [
   '/assets/maintenance-surprised.png',
   '/offline.html',
   '/maintenance.html',
-  '/icons/chat-social.png',
   '/loading-spinner.gif',
   '/gifs/wave.gif',
   '/gifs/lol.gif',
