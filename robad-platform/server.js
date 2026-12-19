@@ -1054,8 +1054,8 @@ function avatarSnapshotForAccount(account, recordedAt = '') {
     ? catalogItems.find((item) => item.id === record.equippedModelId && item.assetType === 'model3d')
     : null;
   return {
-    kind: avatar ? 'avatar3d' : 'classic3d',
-    name: avatar?.name || 'Avatar clásico 3D de Robad',
+    kind: record.equippedAvatarId ? 'avatar3d' : 'classic3d',
+    name: avatar?.name || (record.equippedAvatarId ? 'Avatar 3D guardado' : 'Avatar clásico 3D de Robad'),
     avatarId: record.equippedAvatarId || '',
     accessoryId: record.equippedModelId || '',
     accessoryName: accessory?.name || '',
@@ -3519,7 +3519,7 @@ app.get('/api/me/year-in-review', (req, res) => {
     };
   }).filter((entry) => entry.plays > 0)
     .sort((a, b) => b.plays - a.plays || a.title.localeCompare(b.title, 'es'))
-    .slice(0, 30);
+.slice(0, 500);
 
   const playedDays = new Set(yearHistory.map((entry) => entry.playedAt.slice(0, 10)));
   const currentAvatar = avatarSnapshotForAccount(record);
