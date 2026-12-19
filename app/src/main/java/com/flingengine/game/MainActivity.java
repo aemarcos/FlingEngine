@@ -22,6 +22,11 @@ import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.content.res.ColorStateList;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.SystemClock;
@@ -109,6 +114,7 @@ public class MainActivity extends Activity {
     private int connectionGeneration = 0;
     private int graphicsQuality = 0;
     private Bitmap officialAvatarBitmap;
+    private Bitmap buttonTextureBitmap;
     private final Runnable supportNotificationPoll = new Runnable() {
         @Override public void run() {
             if (isFinishing() || !apiReady || loggedInUser == null || !"aemarcos".equalsIgnoreCase(loggedInUser)) return;
@@ -756,6 +762,25 @@ public class MainActivity extends Activity {
         return officialAvatarBitmap;
     }
 
+    private Bitmap buttonTextureBitmap() {
+        if (buttonTextureBitmap != null && !buttonTextureBitmap.isRecycled()) return buttonTextureBitmap;
+        try (java.io.InputStream input = getAssets().open("robad_button_texture.webp.b64");
+             java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream()) {
+            byte[] buffer = new byte[2048];
+            int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            byte[] encoded = Base64.decode(output.toByteArray(), Base64.DEFAULT);
+            buttonTextureBitmap = BitmapFactory.decodeByteArray(encoded, 0, encoded.length);
+        } catch (Exception error) {
+            Log.w("RobadTexture", "No se pudo cargar la textura generada de los botones.", error);
+        }
+        return buttonTextureBitmap;
+    }
+
+    private int withAlpha(int color, int alpha) {
+        return (color & 0x00FFFFFF) | ((alpha & 0xFF) << 24);
+    }
+
     private ImageView officialAvatarView() {
         ImageView view = new ImageView(this);
         Bitmap bitmap = officialAvatarBitmap();
@@ -833,8 +858,25 @@ public class MainActivity extends Activity {
         GradientDrawable glossy = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{blend(color, Color.WHITE, 0.22f), color, blend(color, Color.BLACK, 0.16f)});
         glossy.setCornerRadius(dp(12));
-        glossy.setStroke(dp(1), 0x55FFFFFF);
-        b.setBackground(glossy);
+        glossy.setStroke(dp(1), 0x66FFFFFF);
+        Bitmap texture = buttonTextureBitmap();
+        if (texture != null) {
+            BitmapDrawable material = new BitmapDrawable(getResources(), texture);
+            material.setGravity(Gravity.FILL);
+            GradientDrawable colorWash = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{withAlpha(blend(color, Color.WHITE, 0.18f), 0xA8),
+                            withAlpha(color, 0x9A),
+                            withAlpha(blend(color, Color.BLACK, 0.18f), 0xB0)});
+            colorWash.setCornerRadius(dp(12));
+            colorWash.setStroke(dp(1), 0x66FFFFFF);
+            LayerDrawable layers = new LayerDrawable(new Drawable[]{material, colorWash});
+            GradientDrawable mask = new GradientDrawable();
+            mask.setColor(Color.WHITE);
+            mask.setCornerRadius(dp(12));
+            b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x66FFFFFF), layers, mask));
+        } else {
+            b.setBackground(glossy);
+        }
         b.setElevation(dp(2));
         return b;
     }
