@@ -25,6 +25,10 @@ assert.match(server, /expiresAt: Date\.now\(\) \+ NATIVE_PRESENCE_TTL_MS/,
   'Presence updates must refresh their expiry time');
 assert.match(server, /playingGameId: nativePresence\.gameId/,
   'Friend results must include the native game ID');
+assert.match(server, /const game = getGame\(gameId\)/,
+  'Presence must only point to a real published Robad experience');
+assert.match(server, /if \(!game\) return res\.status\(404\)/,
+  'The server must reject fake or removed game IDs');
 
 assert.match(game, /presenceHeartbeat/,
   'Native game activity must heartbeat while a player is in an experience');
@@ -55,6 +59,14 @@ assert.match(activity, /R\.string\.robad_sad_cloud_base64/,
   'Outage screen must use the supplied sad cloud illustration');
 assert.match(activity, /private final Runnable friendPresencePoll/,
   'Main activity must poll friend presence while the app is running');
+assert.match(activity, /friendPresenceConsecutiveFailures >= 2/,
+  'The app must show the recovery screen after repeated API failures');
+assert.match(activity, /private final Runnable apiSyncRetry/,
+  'Robad must retry REST account synchronization after a temporary outage');
+assert.match(activity, /handler.postDelayed\(apiSyncRetry, 10_000L\)/,
+  'REST recovery must be retried without requiring the player to reinstall or recreate an account');
+assert.match(activity, /outageScreenVisible && connected && socketAuthenticated/,
+  'The home screen must return only after the API and native session recover');
 assert.match(activity, /FRIEND_PRESENCE_INTERVAL_MS = 15_000L/,
   'Friend activity must be checked regularly');
 assert.match(activity, /showFriendJoinedNotification\(username, gameId/,
