@@ -3478,6 +3478,101 @@ app.get('/api/me/progress', (req, res) => {
   });
 });
 
+app.get('/api/me/year-in-review', (req, res) => {
+  const session = accountFromRequest(req);
+  if (!session) return res.status(401).json({ error: 'Inicia sesión para ver tu año en Robad.' });
+
+  const now = new Date();
+  const requestedYear = req.query.year == null || req.query.year === ''
+    ? now.getUTCFullYear() : Number(req.query.year);
+  if (!Number.isInteger(requestedYear) || requestedYear < 2000 || requestedYear > now.getUTCFullYear()) {
+    return res.status(400).json({ error: 'El año solicitado no es válido.' });
+  }
+
+  const record = normalizeAccount(accountRecord(session));
+  const history = Array.isArray(record.playHistory) ? record.playHistory : [];
+  const yearHistory = history.filter((entry) => {
+    const at = Date.parse(entry.playedAt);
+    return Number.isFinite(at) && new Date(at).getUTCFullYear() === requestedYear;
+  });
+  const visitsByGame = new Map();
+  for (const entry of yearHistory) {
+    const key = String(entry.id);
+    const current = visitsByGame.get(key) || { id: key, title: entry.title || 'Experiencia', plays: 0, lastPlayedAt: '' };
+    current.plays += 1;
+    if (!current.lastPlayedAt || Date.parse(entry.playedAt) > Date.parse(current.lastPlayedAt)) {
+      current.lastPlayedAt = entry.playedAt;
+      current.title = entry.title || current.title;
+    }
+    visitsByGame.set(key, current);
+  }
+
+  const allTimeGames = Object.entries(record.gamePlayCounts || {}).map(([id, plays]) => {
+    const recentTitle = history.find((entry) => entry.id === id)?.title;
+    const game = getGame(id);
+    return {
+      id,
+      title: game?.title || recentTitle || 'Experiencia',
+      plays: Math.max(0, Math.floor(Number(plays) || 0)),
+      lastPlayedAt: history.filter((entry) => entry.id === id).at(-1)?.playedAt || '',
+      available: Boolean(game)
+    };
+  }).filter((entry) => entry.plays > 0)
+    .sort((a, b) => b.plays - a.plays || a.title.localeCompare(b.title, 'es'))
+    .slice(0, 30);
+
+  const playedDays = new Set(yearHistory.map((entry) => entry.playedAt.slice(0, 10)));
+  const currentAvatar = avatarSnapshotForAccount(record);
+  const previousAvatar = record.avatarHistory.length
+    ? record.avatarHistory[record.avatarHistory.length - 1] : null;
+  res.set('Cache-Control', 'no-store');
+  return res.json({
+    year: requestedYear,
+    account: {
+      username: session.username,
+      createdAt: record.createdAt || '',
+      firstPlayedAt: record.firstPlayedAt || ''
+    },
+    stats: {
+      totalVisitsAllTime: record.totalGameVisits,
+      visitsThisYear: yearHistory.length,
+      daysPlayedThisYear: playedDays.size,
+      distinctGamesThisYear: visitsByGame.size,
+      trackedHistoryEntries: history.length,
+      historyCoverage: history.length ? 'recorded-since-feature' : 'no-detailed-history'
+    },
+    mostPlayedGame: allTimeGames[0] || null,
+    games: allTimeGames,
+    gamesThisYear: [...visitsByGame.values()].sort((a, b) => b.plays - a.plays),
+    previousAvatar,
+    currentAvatar
+  });
+});
+
+app.post('/api/me/play', (req, res) => {
+  const session = accountFromRequest(req);
+  if (!session) return res.status(401).json({ error: 'Inicia sesión para guardar tu partida.' });
+  const gameId = cleanText(req.body?.gameId, 120);
+  const game = gameId ? getGame(gameId) : null;
+  if (!game) return res.status(404).json({ error: 'No se encontró la experiencia que intentas abrir.' });
+  const record = normalizeAccount(accountRecord(session));
+  const result = recordGameJoin(record, game, false);
+  writeJson(ACCOUNTS_FILE, accounts);
+  res.set('Cache-Control', 'no-store');
+  return res.json({ ok: true, gameId: game.id, firstPlayedAt: record.firstPlayedAt || '', unlocked: result.unlocked });
+});
+
+app.post('/api/me/play-session', (req, res) => {
+  const session = accountFromRequest(req);
+  if (!session) return res.status(401).json({ error: 'Inicia sesión para guardar el tiempo de juego.' });
+  const seconds = safeNumber(req.body?.seconds, 0, 4 * 60 * 60, 0);
+  const record = normalizeAccount(accountRecord(session));
+  const result = recordPlaySession(record, seconds);
+  writeJson(ACCOUNTS_FILE, accounts);
+  res.set('Cache-Control', 'no-store');
+  return res.json({ ok: true, addedSeconds: result.addedSeconds, totalPlaySeconds: record.totalPlaySeconds, unlocked: result.unlocked });
+});
+
 app.get('/api/daily-reward', (req, res) => {
   const session = accountFromRequest(req);
   if (!session) return res.status(401).json({ error: 'Inicia sesión para consultar tu recompensa diaria.' });
