@@ -5837,6 +5837,103 @@ io.on('connection', (socket) => {
   const game = getGame(gameId) || BUILTIN_GAMES[0];
   const selectedGameId = game.id;
   const roomId = selectedGameId;
+
+  const handleGameVoiceToggle = (enabled) => {
+    const current = socket.data.player;
+    if (!current) return;
+    const wantsVoice = Boolean(enabled);
+    if (wantsVoice && (systemServices.games === false || systemServices.voice === false)) {
+      current.voiceEnabled = false;
+      socket.emit('voice:error', { message: 'El chat de voz está desactivado temporalmente.' });
+      return;
+    }
+    const activeVoicePeers = [...io.sockets.sockets.values()].filter((peerSocket) =>
+      peerSocket.id !== socket.id &&
+      peerSocket.data.roomId === roomId &&
+      peerSocket.data.player?.voiceEnabled === true
+    );
+    if (wantsVoice && !current.voiceEnabled && activeVoicePeers.length >= 15) {
+      socket.emit('voice:error', { message: 'Esta partida alcanzó el límite seguro de participantes de voz.' });
+      return;
+    }
+    current.voiceEnabled = wantsVoice;
+    if (wantsVoice) {
+      socket.to(roomId).emit('voice:peer-ready', { id: socket.id, username: current.name || 'Jugador' });
+      for (const peerSocket of activeVoicePeers) {
+        socket.emit('voice:peer-ready', {
+          id: peerSocket.id,
+          username: peerSocket.data.player?.name || 'Jugador'
+        });
+      }
+    } else {
+      io.to(roomId).emit('voice:peer-left', { id: socket.id });
+    }
+  };
+
+  const handleGameVoiceSignal = (signal) => {
+    const current = socket.data.player;
+    const targetId = cleanText(signal?.to, 64);
+    const targetSocket = io.sockets.sockets.get(targetId);
+    if (!current?.voiceEnabled || !targetSocket ||
+        targetSocket.data.roomId !== roomId ||
+        !targetSocket.data.player?.voiceEnabled) return;
+    const outgoing = { from: socket.id };
+    if (signal?.description && ['offer', 'answer'].includes(signal.description.type)
+        && typeof signal.description.sdp === 'string') {
+      if (signal.description.sdp.length > 16000) return;
+      outgoing.description = {
+        type: signal.description.type,
+        sdp: signal.description.sdp
+      };
+    } else if (signal?.candidate && typeof signal.candidate.candidate === 'string') {
+      if (signal.candidate.candidate.length > 2048) return;
+      outgoing.candidate = {
+        candidate: signal.candidate.candidate,
+        sdpMid: signal.candidate.sdpMid == null ? null : String(signal.candidate.sdpMid).slice(0, 32),
+        sdpMLineIndex: Number.isInteger(signal.candidate.sdpMLineIndex) ? signal.candidate.sdpMLineIndex : null,
+        usernameFragment: signal.candidate.usernameFragment == null ? undefined : String(signal.candidate.usernameFragment).slice(0, 64)
+      };
+    } else {
+      return;
+    }
+    targetSocket.emit('voice:signal', outgoing);
+  };
+
+  // The native Android game has its own C++ movement socket. This second
+  // Socket.IO connection exists only for WebRTC signalling; it is deliberately
+  // excluded from the normal player roster, gameplay callbacks and progress.
+  const voiceOnly = socket.handshake.auth?.voiceOnly === true ||
+    socket.handshake.auth?.voiceOnly === 'true';
+  if (voiceOnly) {
+    const session = socket.data.authSession;
+    const usernameKey = String(session?.username || '').toLowerCase();
+    const accountRecordForVoice = accounts[usernameKey];
+    if (!session || !accountRecordForVoice || deletedUsernames[usernameKey] ||
+        isModerationBlocked(accountRecordForVoice) ||
+        systemServices.games === false) {
+      socket.disconnect(true);
+      return;
+    }
+    socket.data.roomId = roomId;
+    socket.data.game = game;
+    socket.data.voiceOnly = true;
+    socket.data.player = {
+      id: socket.id,
+      name: session.username,
+      accountName: session.username,
+      voiceEnabled: false
+    };
+    socket.join(roomId);
+    socket.on('voice:toggle', handleGameVoiceToggle);
+    socket.on('voice:signal', handleGameVoiceSignal);
+    socket.on('disconnect', () => {
+      if (socket.data.player?.voiceEnabled) {
+        io.to(roomId).emit('voice:peer-left', { id: socket.id });
+      }
+    });
+    return;
+  }
+
   const world = getWorld(game);
 
   if (!rooms.has(roomId)) {
@@ -6159,42 +6256,8 @@ io.on('connection', (socket) => {
   });
   runGameCallback(game, 'onPlayerJoin', [name], roomId).catch(() => {});
 
-  socket.on('voice:toggle', (enabled) => {
-    const current = socket.data.player;
-    if (!current) return;
-    current.voiceEnabled = Boolean(enabled);
-    if (current.voiceEnabled) {
-      socket.to(roomId).emit('voice:peer-ready', { id: socket.id });
-      for (const peer of room.values()) {
-        if (peer.id !== socket.id && peer.voiceEnabled) socket.emit('voice:peer-ready', { id: peer.id });
-      }
-    } else {
-      io.to(roomId).emit('voice:peer-left', { id: socket.id });
-    }
-  });
-
-  socket.on('voice:signal', (signal) => {
-    const current = socket.data.player;
-    const targetId = cleanText(signal?.to, 64);
-    const targetSocket = io.sockets.sockets.get(targetId);
-    if (!current?.voiceEnabled || !targetSocket || targetSocket.data.roomId !== roomId || !targetSocket.data.player?.voiceEnabled) return;
-    const outgoing = { from: socket.id };
-    if (signal?.description && ['offer', 'answer'].includes(signal.description.type) && typeof signal.description.sdp === 'string') {
-      if (signal.description.sdp.length > 16000) return;
-      outgoing.description = { type: signal.description.type, sdp: signal.description.sdp };
-    } else if (signal?.candidate && typeof signal.candidate.candidate === 'string') {
-      if (signal.candidate.candidate.length > 2048) return;
-      outgoing.candidate = {
-        candidate: signal.candidate.candidate,
-        sdpMid: signal.candidate.sdpMid == null ? null : String(signal.candidate.sdpMid).slice(0, 32),
-        sdpMLineIndex: Number.isInteger(signal.candidate.sdpMLineIndex) ? signal.candidate.sdpMLineIndex : null,
-        usernameFragment: signal.candidate.usernameFragment == null ? undefined : String(signal.candidate.usernameFragment).slice(0, 64)
-      };
-    } else {
-      return;
-    }
-    targetSocket.emit('voice:signal', outgoing);
-  });
+  socket.on('voice:toggle', handleGameVoiceToggle);
+  socket.on('voice:signal', handleGameVoiceSignal);
 
   socket.on('player:move', async (data) => {
     const current = socket.data.player;
