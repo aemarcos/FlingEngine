@@ -53,6 +53,7 @@ const { DEFAULT_SYSTEM_SERVICES, normalizeSystemServices, updateSystemServices, 
 const { NATIVE_WORLD_MAX_BLOCKS, serializeNativeCatalog, serializeNativeWorld } = require('./scripts/native-game-sync');
 
 const ROOT = __dirname;
+const ROBAD_OFFICIAL_AVATAR_BASE64_FILE = path.join(ROOT, 'public', 'robad-official-avatar.webp.b64');
 const DATA_DIR = path.join(ROOT, 'data');
 const ACCOUNTS_FILE = path.join(DATA_DIR, 'accounts.json');
 const GAMES_FILE = path.join(DATA_DIR, 'games.json');
@@ -3439,10 +3440,24 @@ app.get('/api/users/robad', (_req, res) => {
       verified: true,
       systemAccount: true,
       currentAvatar: avatarSnapshotForAccount(record),
+      avatarImageUrl: '/api/users/robad/avatar',
       profileColor: '#f07824',
       officialHat: 'robad-red-cap'
     }
   });
+});
+
+app.get('/api/users/robad/avatar', (_req, res) => {
+  try {
+    const encoded = fs.readFileSync(ROBAD_OFFICIAL_AVATAR_BASE64_FILE, 'utf8').trim();
+    if (!encoded || encoded.length > 100_000 || !/^[A-Za-z0-9+/]+={0,2}$/.test(encoded)) {
+      return res.status(404).end();
+    }
+    res.set('Cache-Control', 'public, max-age=86400, immutable');
+    res.type('image/webp').send(Buffer.from(encoded, 'base64'));
+  } catch {
+    return res.status(404).end();
+  }
 });
 
 app.post('/api/register', (req, res) => {
