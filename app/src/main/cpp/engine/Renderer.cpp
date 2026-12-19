@@ -100,6 +100,25 @@ void main() {
 }
 )";
 
+static const char* kPerformanceFragmentShader = R"( #version 300 es
+precision mediump float;
+in mediump vec3 vNormal;
+in mediump vec3 vWorldPos;
+uniform vec3 uColor;
+uniform vec3 uCameraPos;
+out vec4 fragColor;
+void main() {
+    vec3 normal = normalize(vNormal);
+    vec3 sun = normalize(vec3(-0.42, 0.88, 0.28));
+    float diffuse = max(dot(normal, sun), 0.0);
+    vec3 color = uColor * (0.48 + diffuse * 0.72);
+    float distanceToCamera = distance(uCameraPos, vWorldPos);
+    float fog = smoothstep(24.0, 72.0, distanceToCamera) * 0.28;
+    vec3 sky = vec3(0.48, 0.70, 0.91);
+    fragColor = vec4(mix(color, sky, fog), 1.0);
+}
+)";
+
 static GLuint compileUiProgram() {
     const char* vertexSource = R"( #version 300 es
         layout(location = 0) in vec2 aPos;
@@ -223,7 +242,8 @@ static GLuint compileFaceProgram() {
     return program;
 }
 
-bool Renderer::init(ANativeWindow* window) {
+bool Renderer::init(ANativeWindow* window, int graphicsQuality) {
+    graphicsQuality_ = std::max(0, std::min(2, graphicsQuality));
     lastError_.clear();
     shutdown();
     if (!window) {
@@ -319,7 +339,9 @@ bool Renderer::init(ANativeWindow* window) {
     LOGI("OpenGL renderer: %s", glVersion);
 
     std::string err;
-    if (!shader_.compile(kVertexShader, kFragmentShader, err)) {
+    const char* fragmentSource = graphicsQuality_ == 0
+            ? kPerformanceFragmentShader : kFragmentShader;
+    if (!shader_.compile(kVertexShader, fragmentSource, err)) {
         return fail("No se pudo compilar el shader 3D: " + err);
     }
     boxMesh_.create();
@@ -364,7 +386,8 @@ bool Renderer::init(ANativeWindow* window) {
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glViewport(0, 0, width_, height_);
-    LOGI("Renderer initialized: %dx%d (classic R6 avatar renderer)", width_, height_);
+    LOGI("Renderer initialized: %dx%d (classic R6, graphics quality %d)",
+         width_, height_, graphicsQuality_);
     return true;
 }
 
