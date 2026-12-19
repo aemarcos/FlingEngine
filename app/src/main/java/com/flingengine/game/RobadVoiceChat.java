@@ -9,6 +9,7 @@ import org.webrtc.AudioSource;
 import org.webrtc.AudioTrack;
 import org.webrtc.IceCandidate;
 import org.webrtc.MediaConstraints;
+import org.webrtc.MediaStream;
 import org.webrtc.PeerConnection;
 import org.webrtc.PeerConnectionFactory;
 import org.webrtc.RtpReceiver;
@@ -288,13 +289,25 @@ final class RobadVoiceChat {
                 emitCandidate(peerId, candidate);
             }
             @Override public void onIceCandidatesRemoved(IceCandidate[] candidates) { }
+            @Override public void onAddStream(MediaStream stream) {
+                if (stream == null) return;
+                for (AudioTrack track : stream.audioTracks) {
+                    if (track == null) continue;
+                    track.setEnabled(!remoteAudioMuted);
+                    if (!state.remoteAudioTracks.contains(track)) state.remoteAudioTracks.add(track);
+                }
+            }
+            @Override public void onRemoveStream(MediaStream stream) {
+                if (stream == null) return;
+                for (AudioTrack track : stream.audioTracks) state.remoteAudioTracks.remove(track);
+            }
             @Override public void onDataChannel(org.webrtc.DataChannel dataChannel) { }
             @Override public void onRenegotiationNeeded() { }
-            @Override public void onAddTrack(RtpReceiver receiver, org.webrtc.MediaStream[] streams) {
+            @Override public void onAddTrack(RtpReceiver receiver, MediaStream[] streams) {
                 if (receiver != null && receiver.track() instanceof AudioTrack) {
                     AudioTrack track = (AudioTrack) receiver.track();
                     track.setEnabled(!remoteAudioMuted);
-                    state.remoteAudioTracks.add(track);
+                    if (!state.remoteAudioTracks.contains(track)) state.remoteAudioTracks.add(track);
                 }
             }
         };
