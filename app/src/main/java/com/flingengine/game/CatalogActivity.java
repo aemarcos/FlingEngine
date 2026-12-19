@@ -291,39 +291,47 @@ public class CatalogActivity extends Activity {
             message.setText("Selecciona un archivo GLB.");
             return;
         }
-        String name = nameInput.getText().toString().trim();
+        final Uri fileUri = selectedGlb;
+        final String name = nameInput.getText().toString().trim();
         if (name.length() < 2) {
             message.setText("El nombre debe tener al menos dos caracteres.");
             return;
         }
+
+        final JSONObject placement;
+        final String category = categorySpinner.getSelectedItemPosition() == 0 ? "hairstyle" : "accessory";
+        final int price;
+        try {
+            String[] attachments = {"head", "back", "torso", "waist", "left-hand", "right-hand"};
+            int attachmentIndex = attachmentSpinner.getSelectedItemPosition();
+            placement = new JSONObject();
+            placement.put("attachment", attachments[Math.max(0, Math.min(attachments.length - 1, attachmentIndex))]);
+            placement.put("scale", number(scaleInput, 0.75, 0.15, 2.5));
+            placement.put("x", number(xInput, 0, -1.5, 1.5));
+            placement.put("y", number(yInput, 0, -1.5, 1.5));
+            placement.put("z", number(zInput, 0, -1.5, 1.5));
+            placement.put("rx", number(rxInput, 0, -180, 180));
+            placement.put("ry", number(ryInput, 0, -180, 180));
+            placement.put("rz", number(rzInput, 0, -180, 180));
+            price = (int) number(priceInput, 140, 0, 100000);
+        } catch (Exception invalid) {
+            message.setText(invalid.getMessage() == null ? "Revisa los valores del modelo." : invalid.getMessage());
+            return;
+        }
+
         button.setEnabled(false);
         message.setText("Validando y publicando el modelo…");
         io.execute(() -> {
             try {
-                byte[] bytes = readGlb(selectedGlb);
+                byte[] bytes = readGlb(fileUri);
                 String modelData = "data:model/gltf-binary;base64,"
                         + android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP);
-                String[] attachments = {"head", "back", "torso", "waist", "left-hand", "right-hand"};
-                int attachmentIndex = attachmentSpinner.getSelectedItemPosition();
-                JSONObject placement = new JSONObject();
-                placement.put("attachment", attachments[Math.max(0, Math.min(attachments.length - 1, attachmentIndex))]);
-                placement.put("scale", number(scaleInput, 0.75, 0.15, 2.5));
-                placement.put("x", number(xInput, 0, -1.5, 1.5));
-                placement.put("y", number(yInput, 0, -1.5, 1.5));
-                placement.put("z", number(zInput, 0, -1.5, 1.5));
-                placement.put("rx", number(rxInput, 0, -180, 180));
-                placement.put("ry", number(ryInput, 0, -180, 180));
-                placement.put("rz", number(rzInput, 0, -180, 180));
-
-                String category = categorySpinner.getSelectedItemPosition() == 0 ? "hairstyle" : "accessory";
-                int price = (int) number(priceInput, 140, 0, 100000);
-                if (price > 0 && price < 140) price = 140;
                 JSONObject body = new JSONObject();
                 body.put("name", name);
                 body.put("modelData", modelData);
                 body.put("placement", placement);
                 body.put("category", category);
-                body.put("price", price);
+                body.put("price", price > 0 && price < 140 ? 140 : price);
 
                 JSONObject result = RobadApiClient.request(apiBase, "/api/catalog/models", "POST", body, apiToken);
                 runOnUiThread(() -> {
