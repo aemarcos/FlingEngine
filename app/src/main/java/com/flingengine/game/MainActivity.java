@@ -719,7 +719,7 @@ public class MainActivity extends Activity {
         LinearLayout identity = new LinearLayout(this);
         identity.setOrientation(LinearLayout.VERTICAL);
         identity.addView(label("Robad  ✓", 14, Color.WHITE, true));
-        identity.addView(label("@robad · Cuenta oficial", 10, Color.rgb(190, 221, 244), false));
+        identity.addView(label("Cuenta oficial", 10, Color.rgb(190, 221, 244), false));
         bar.addView(identity, new LinearLayout.LayoutParams(0, -2, 1));
         identity.setOnClickListener(v -> showOfficialRobadProfile());
         avatar.setOnClickListener(v -> showOfficialRobadProfile());
