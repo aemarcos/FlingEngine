@@ -22,6 +22,7 @@ import android.util.Log;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
 import android.view.Window;
 import android.view.WindowManager;
 import android.view.animation.AccelerateDecelerateInterpolator;
@@ -41,8 +42,10 @@ import org.json.JSONObject;
 public class GameNativeActivity extends NativeActivity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ArrayDeque<String> chatLines = new ArrayDeque<>();
-    private TextView chatPanel;
-    private FrameLayout overlayRoot;
+    private Dialog chatHudDialog;
+    private Dialog gameChatDialog;
+    private TextView chatTranscript;
+    private EditText gameChatInput;
     private FrameLayout joiningOverlay;
     private Dialog joiningDialog;
     private long joiningStartedAt;
@@ -56,6 +59,8 @@ public class GameNativeActivity extends NativeActivity {
     private String presenceApiToken;
     private String presenceGameId;
     private String presenceGameTitle;
+    private long gameStartedAtElapsed = 0L;
+    private boolean gameStartReported = false;
     private final ExecutorService presenceIo = Executors.newSingleThreadExecutor();
     private int joiningStatusIndex;
     private final String[] joiningStages = new String[]{
@@ -147,43 +152,196 @@ public class GameNativeActivity extends NativeActivity {
         return drawable;
     }
 
+    /**
+     * NativeActivity renders through an EGL SurfaceView. The ordinary view
+     * hierarchy can be covered by that surface, so keep the chat control in
+     * its own small transparent window above the game.
+     */
     private void buildOverlay() {
-        overlayRoot = new FrameLayout(this);
-        overlayRoot.setBackgroundColor(Color.TRANSPARENT);
-        overlayRoot.setClickable(false);
-        addContentView(overlayRoot, new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-
-        chatPanel = new TextView(this);
-        chatPanel.setTextColor(Color.WHITE);
-        chatPanel.setTextSize(12);
-        chatPanel.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        chatPanel.setPadding(dp(10), dp(8), dp(10), dp(8));
-        chatPanel.setGravity(Gravity.BOTTOM | Gravity.START);
-        chatPanel.setMaxLines(6);
-        chatPanel.setBackground(rounded(0xB8172638, 0x774DA5E8));
-        chatPanel.setVisibility(View.GONE);
-        chatPanel.setClickable(false);
-        FrameLayout.LayoutParams chatParams = new FrameLayout.LayoutParams(dp(270), dp(126),
-                Gravity.TOP | Gravity.START);
-        chatParams.leftMargin = dp(12);
-        chatParams.topMargin = dp(112);
-        overlayRoot.addView(chatPanel, chatParams);
-
         ImageView chatButton = new ImageView(this);
         chatButton.setImageResource(R.drawable.robad_chat_icon);
         chatButton.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        chatButton.setPadding(dp(9), dp(9), dp(9), dp(9));
-        chatButton.setBackground(rounded(0xD91A2432, 0xCCFFB82E));
-        chatButton.setContentDescription("Abrir chat del juego");
+        chatButton.setPadding(dp(8), dp(8), dp(8), dp(8));
+        chatButton.setBackground(rounded(0xE51A2535, 0xFFFFB82E));
+        chatButton.setContentDescription("Abrir chat de Robad");
         chatButton.setClickable(true);
         chatButton.setFocusable(true);
         chatButton.setOnClickListener(v -> requestChatInput());
-        FrameLayout.LayoutParams chatButtonParams = new FrameLayout.LayoutParams(
-                dp(54), dp(54), Gravity.TOP | Gravity.RIGHT);
-        chatButtonParams.rightMargin = dp(14);
-        chatButtonParams.topMargin = dp(22);
-        overlayRoot.addView(chatButton, chatButtonParams);
+
+        FrameLayout hud = new FrameLayout(this);
+        hud.setBackgroundColor(Color.TRANSPARENT);
+        hud.addView(chatButton, new FrameLayout.LayoutParams(-1, -1));
+
+        chatHudDialog = new Dialog(this);
+        chatHudDialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        chatHudDialog.setContentView(hud);
+        chatHudDialog.setCancelable(false);
+        chatHudDialog.setCanceledOnTouchOutside(false);
+        chatHudDialog.show();
+
+        Window window = chatHudDialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+                    | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+                    | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN);
+            window.setLayout(dp(62), dp(62));
+            WindowManager.LayoutParams attributes = window.getAttributes();
+            attributes.gravity = Gravity.TOP | Gravity.RIGHT;
+            attributes.x = dp(12);
+            attributes.y = dp(18);
+            window.setAttributes(attributes);
+        }
+    }
+
+    /** Robad's own in-game chat surface; it is not an Android AlertDialog. */
+    private void showGameChatWindow() {
+        if (gameChatDialog != null && gameChatDialog.isShowing()) {
+            if (gameChatInput != null) gameChatInput.requestFocus();
+            return;
+        }
+
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(12), dp(10), dp(12), dp(10));
+        panel.setBackground(rounded(0xF21A2535, 0xFFFFB82E));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = new TextView(this);
+        title.setText("CHAT DE ROBAD");
+        title.setTextColor(0xFFFFC45A);
+        title.setTextSize(14);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        header.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView close = new TextView(this);
+        close.setText("×");
+        close.setTextColor(Color.WHITE);
+        close.setTextSize(25);
+        close.setGravity(Gravity.CENTER);
+        close.setBackground(rounded(0xFF303C4D, 0xFF566579));
+        close.setContentDescription("Cerrar chat");
+        header.addView(close, new LinearLayout.LayoutParams(dp(38), dp(34)));
+        close.setOnClickListener(v -> {
+            if (gameChatDialog != null) gameChatDialog.dismiss();
+        });
+        panel.addView(header);
+
+        TextView subtitle = new TextView(this);
+        subtitle.setText("Mensajes de los jugadores de esta partida");
+        subtitle.setTextColor(0xFFB7C3D2);
+        subtitle.setTextSize(10);
+        subtitle.setPadding(0, dp(2), 0, dp(8));
+        panel.addView(subtitle);
+
+        ScrollView transcriptScroll = new ScrollView(this);
+        transcriptScroll.setFillViewport(true);
+        transcriptScroll.setBackground(rounded(0xFF101925, 0xFF34475D));
+        chatTranscript = new TextView(this);
+        chatTranscript.setTextColor(0xFFF4F6FA);
+        chatTranscript.setTextSize(13);
+        chatTranscript.setLineSpacing(dp(3), 1f);
+        chatTranscript.setPadding(dp(9), dp(9), dp(9), dp(9));
+        transcriptScroll.addView(chatTranscript);
+        panel.addView(transcriptScroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        LinearLayout composer = new LinearLayout(this);
+        composer.setGravity(Gravity.CENTER_VERTICAL);
+        composer.setPadding(0, dp(9), 0, 0);
+        gameChatInput = new EditText(this);
+        gameChatInput.setSingleLine(true);
+        gameChatInput.setTextColor(Color.WHITE);
+        gameChatInput.setHintTextColor(0xFF98A9BC);
+        gameChatInput.setHint("Escribe un mensaje...");
+        gameChatInput.setTextSize(13);
+        gameChatInput.setPadding(dp(10), 0, dp(10), 0);
+        gameChatInput.setBackground(rounded(0xFF263448, 0xFF536A83));
+        gameChatInput.setImeOptions(EditorInfo.IME_ACTION_SEND);
+        composer.addView(gameChatInput, new LinearLayout.LayoutParams(0, dp(46), 1f));
+
+        TextView send = new TextView(this);
+        send.setText("ENVIAR");
+        send.setGravity(Gravity.CENTER);
+        send.setTextColor(Color.WHITE);
+        send.setTextSize(11);
+        send.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        send.setBackground(rounded(0xFFB56A2F, 0xFFFFB82E));
+        LinearLayout.LayoutParams sendParams = new LinearLayout.LayoutParams(dp(76), dp(46));
+        sendParams.leftMargin = dp(7);
+        composer.addView(send, sendParams);
+        panel.addView(composer);
+
+        send.setOnClickListener(v -> sendGameChatMessage());
+        gameChatInput.setOnEditorActionListener((view, actionId, event) -> {
+            if (actionId == EditorInfo.IME_ACTION_SEND) {
+                sendGameChatMessage();
+                return true;
+            }
+            return false;
+        });
+
+        gameChatDialog = new Dialog(this);
+        gameChatDialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        gameChatDialog.setContentView(panel);
+        gameChatDialog.setCancelable(true);
+        gameChatDialog.setCanceledOnTouchOutside(true);
+        gameChatDialog.setOnDismissListener(dialog -> {
+            chatTranscript = null;
+            gameChatInput = null;
+        });
+        gameChatDialog.show();
+
+        Window window = gameChatDialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            window.addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN);
+            window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+                    | WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
+            int screenWidth = getResources().getDisplayMetrics().widthPixels;
+            int screenHeight = getResources().getDisplayMetrics().heightPixels;
+            int width = Math.min(dp(340), Math.max(dp(250), screenWidth - dp(24)));
+            int height = Math.min(dp(390), Math.max(dp(260), screenHeight - dp(80)));
+            window.setLayout(width, height);
+            WindowManager.LayoutParams attributes = window.getAttributes();
+            attributes.gravity = Gravity.BOTTOM | Gravity.RIGHT;
+            attributes.x = dp(12);
+            attributes.y = dp(18);
+            window.setAttributes(attributes);
+        }
+        renderGameChat();
+    }
+
+    private void sendGameChatMessage() {
+        if (gameChatInput == null) return;
+        String message = gameChatInput.getText().toString().trim();
+        if (message.isEmpty()) return;
+        if (message.length() > 180) {
+            gameChatInput.setError("Máximo 180 caracteres.");
+            return;
+        }
+        gameChatInput.setText("");
+        try {
+            nativeSendChat(message);
+        } catch (UnsatisfiedLinkError | RuntimeException nativeError) {
+            Log.e("RobadChat", "No se pudo enviar el mensaje de juego", nativeError);
+        }
+    }
+
+    private void renderGameChat() {
+        if (chatTranscript == null) return;
+        if (chatLines.isEmpty()) {
+            chatTranscript.setText("Todavía no hay mensajes.\\nSé el primero en saludar.");
+            return;
+        }
+        StringBuilder transcript = new StringBuilder();
+        for (String line : chatLines) {
+            if (transcript.length() > 0) transcript.append("\\n\\n");
+            transcript.append(line);
+        }
+        chatTranscript.setText(transcript.toString());
     }
 
     private void buildJoiningOverlay() {
@@ -505,31 +663,7 @@ public class GameNativeActivity extends NativeActivity {
     }
 
     public void requestChatInput() {
-        ui.post(() -> {
-            EditText input = new EditText(this);
-            input.setSingleLine(true);
-            input.setTextColor(Color.WHITE);
-            input.setHintTextColor(0xFF9AAFC3);
-            input.setHint("Escribe un mensaje...");
-            input.setMaxLines(1);
-            input.setBackground(rounded(0xFF1D2C40, 0xFF4A719A));
-            input.setPadding(dp(12), dp(8), dp(12), dp(8));
-            new AlertDialog.Builder(this)
-                    .setTitle("Chat del juego")
-                    .setView(input)
-                    .setNegativeButton("Cancelar", null)
-                    .setPositiveButton("Enviar", (dialog, which) -> {
-                        String message = input.getText().toString().trim();
-                        if (!message.isEmpty()) {
-                            try {
-                                nativeSendChat(message);
-                            } catch (UnsatisfiedLinkError | RuntimeException nativeError) {
-                                Log.e("FlingGame", "Chat bridge unavailable", nativeError);
-                            }
-                        }
-                    })
-                    .show();
-        });
+        ui.post(this::showGameChatWindow);
     }
 
     @Override
@@ -538,7 +672,10 @@ public class GameNativeActivity extends NativeActivity {
         stopJoinThumbnailAnimation();
         ui.removeCallbacks(presenceHeartbeat);
         reportGamePresence(false);
+        reportGamePlaySession();
         presenceIo.shutdown();
+        if (chatHudDialog != null && chatHudDialog.isShowing()) chatHudDialog.dismiss();
+        if (gameChatDialog != null && gameChatDialog.isShowing()) gameChatDialog.dismiss();
         if (joiningThumbnailStack != null) joiningThumbnailStack.animate().cancel();
         if (joiningDialog != null && joiningDialog.getWindow() != null) {
             joiningDialog.getWindow().getDecorView().animate().cancel();
@@ -552,14 +689,13 @@ public class GameNativeActivity extends NativeActivity {
         if (message == null || message.trim().isEmpty()) return;
         ui.post(() -> {
             chatLines.addLast(message);
-            while (chatLines.size() > 6) chatLines.removeFirst();
-            StringBuilder text = new StringBuilder();
-            for (String line : chatLines) {
-                if (text.length() > 0) text.append('\n');
-                text.append(line);
+            while (chatLines.size() > 60) chatLines.removeFirst();
+            renderGameChat();
+            if (gameChatDialog != null && gameChatDialog.isShowing() && chatTranscript != null) {
+                chatTranscript.post(() -> {
+                    View parent = (View) chatTranscript.getParent();
+                    if (parent instanceof ScrollView) ((ScrollView) parent).fullScroll(View.FOCUS_DOWN);
+                });
             }
-            chatPanel.setText(text.toString());
-            chatPanel.setVisibility(View.VISIBLE);
         });
-    }
-}
+    }}
