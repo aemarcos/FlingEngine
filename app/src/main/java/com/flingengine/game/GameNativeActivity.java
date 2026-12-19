@@ -180,19 +180,26 @@ public class GameNativeActivity extends NativeActivity {
         content.setGravity(Gravity.CENTER_HORIZONTAL);
         content.setPadding(dp(28), dp(24), dp(28), dp(24));
 
-        TextView brand = new TextView(this);
-        brand.setText("ROBAd");
-        brand.setTextColor(Color.WHITE);
-        brand.setTextSize(14);
-        brand.setLetterSpacing(0.18f);
-        brand.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        brand.setGravity(Gravity.CENTER);
-        content.addView(brand);
-
         int thumbnailRes = getIntent().getIntExtra("game_thumbnail_res", R.drawable.classic_town_scene);
+        // The reference loader uses a small stack of tilted thumbnail cards,
+        // not a full 360-degree flip. Two thin outline cards sit behind the game image.
         FrameLayout thumbnailCard = new FrameLayout(this);
-        thumbnailCard.setBackground(rounded(0xFF202A3A, 0xFF48576E));
-        thumbnailCard.setPadding(dp(8), dp(8), dp(8), dp(8));
+        thumbnailCard.setBackgroundColor(Color.TRANSPARENT);
+
+        View backCard = new View(this);
+        backCard.setBackground(rounded(Color.TRANSPARENT, 0xFF627087, 5));
+        backCard.setAlpha(0.68f);
+        backCard.setRotation(11f);
+        FrameLayout.LayoutParams backCardParams = new FrameLayout.LayoutParams(dp(112), dp(82), Gravity.CENTER);
+        thumbnailCard.addView(backCard, backCardParams);
+
+        View middleCard = new View(this);
+        middleCard.setBackground(rounded(Color.TRANSPARENT, 0xFF778397, 5));
+        middleCard.setAlpha(0.56f);
+        middleCard.setRotation(-9f);
+        FrameLayout.LayoutParams middleCardParams = new FrameLayout.LayoutParams(dp(112), dp(82), Gravity.CENTER);
+        thumbnailCard.addView(middleCard, middleCardParams);
+
         joiningThumbnail = new ImageView(this);
         try {
             joiningThumbnail.setImageResource(thumbnailRes);
@@ -200,21 +207,24 @@ public class GameNativeActivity extends NativeActivity {
             joiningThumbnail.setImageResource(R.drawable.classic_town_scene);
         }
         joiningThumbnail.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        joiningThumbnail.setBackground(rounded(0xFF101722, 0xFF101722));
+        joiningThumbnail.setBackground(rounded(0xFF101722, 0xFF101722, 5));
         joiningThumbnail.setClipToOutline(true);
-        FrameLayout.LayoutParams thumbnailParams = new FrameLayout.LayoutParams(dp(132), dp(92), Gravity.CENTER);
+        joiningThumbnail.setRotation(-9f);
+        joiningThumbnail.setCameraDistance(dp(1800));
+        FrameLayout.LayoutParams thumbnailParams = new FrameLayout.LayoutParams(dp(108), dp(80), Gravity.CENTER);
         thumbnailCard.addView(joiningThumbnail, thumbnailParams);
-        thumbnailCard.setCameraDistance(dp(1400));
-        LinearLayout.LayoutParams thumbnailCardParams = new LinearLayout.LayoutParams(dp(148), dp(108));
-        thumbnailCardParams.topMargin = dp(54);
+
+        thumbnailCard.setCameraDistance(dp(1800));
+        LinearLayout.LayoutParams thumbnailCardParams = new LinearLayout.LayoutParams(dp(136), dp(102));
+        thumbnailCardParams.topMargin = dp(24);
         content.addView(thumbnailCard, thumbnailCardParams);
 
-        joiningThumbnail.setCameraDistance(dp(1400));
-        joiningThumbnailSpin = ObjectAnimator.ofFloat(joiningThumbnail, View.ROTATION_Y, 0f, 360f);
-        joiningThumbnailSpin.setDuration(2200L);
+        // A slow side-to-side yaw gives the image a gentle 3D rocking motion.
+        joiningThumbnailSpin = ObjectAnimator.ofFloat(joiningThumbnail, View.ROTATION_Y, -9f, 9f);
+        joiningThumbnailSpin.setDuration(1900L);
         joiningThumbnailSpin.setInterpolator(new AccelerateDecelerateInterpolator());
         joiningThumbnailSpin.setRepeatCount(ValueAnimator.INFINITE);
-        joiningThumbnailSpin.setRepeatMode(ValueAnimator.RESTART);
+        joiningThumbnailSpin.setRepeatMode(ValueAnimator.REVERSE);
         joiningThumbnailSpin.start();
 
         String gameTitle = getIntent().getStringExtra("game_title");
@@ -229,14 +239,6 @@ public class GameNativeActivity extends NativeActivity {
         title.setPadding(dp(8), dp(20), dp(8), 0);
         content.addView(title, new LinearLayout.LayoutParams(-1, -2));
 
-        TextView joiningLabel = new TextView(this);
-        joiningLabel.setText("Joining server");
-        joiningLabel.setTextColor(0xFF9EADBF);
-        joiningLabel.setTextSize(13);
-        joiningLabel.setGravity(Gravity.CENTER);
-        joiningLabel.setPadding(0, dp(7), 0, dp(4));
-        content.addView(joiningLabel);
-
         joiningStatusText = new TextView(this);
         joiningStatusText.setText(joiningStages[0]);
         joiningStatusText.setTextColor(0xFF77879C);
@@ -245,21 +247,25 @@ public class GameNativeActivity extends NativeActivity {
         joiningStatusText.setPadding(dp(4), dp(2), dp(4), dp(12));
         content.addView(joiningStatusText, new LinearLayout.LayoutParams(-1, -2));
 
-        JoinProgressView progress = new JoinProgressView(this);
-        LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(dp(218), dp(5));
-        progressParams.topMargin = dp(3);
-        content.addView(progress, progressParams);
-
-        waitingServerText = new TextView(this);
-        waitingServerText.setText("Waiting for the server to respond");
-        waitingServerText.setTextColor(0xFF68798D);
-        waitingServerText.setTextSize(11);
-        waitingServerText.setGravity(Gravity.CENTER);
-        waitingServerText.setPadding(0, dp(18), 0, 0);
-        content.addView(waitingServerText, new LinearLayout.LayoutParams(-1, -2));
-
         FrameLayout.LayoutParams contentParams = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
         joiningOverlay.addView(content, contentParams);
+
+        // The source video keeps the join caption and a hairline progress bar
+        // near the bottom edge, away from the floating thumbnail and title.
+        waitingServerText = new TextView(this);
+        waitingServerText.setText("Joining server");
+        waitingServerText.setTextColor(0xFF78808D);
+        waitingServerText.setTextSize(10);
+        waitingServerText.setGravity(Gravity.CENTER);
+        FrameLayout.LayoutParams waitingParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(24), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        waitingParams.bottomMargin = dp(7);
+        joiningOverlay.addView(waitingServerText, waitingParams);
+
+        JoinProgressView progress = new JoinProgressView(this);
+        FrameLayout.LayoutParams progressParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(2), Gravity.BOTTOM);
+        joiningOverlay.addView(progress, progressParams);
 
         // A separate window keeps the loader above NativeActivity's EGL surface.
         joiningDialog = new Dialog(this);
@@ -292,6 +298,7 @@ public class GameNativeActivity extends NativeActivity {
         }
         if (joiningThumbnail != null) {
             joiningThumbnail.setRotationY(0f);
+            joiningThumbnail.setRotation(-9f);
             joiningThumbnail = null;
         }
     }
