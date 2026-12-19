@@ -1064,9 +1064,10 @@ public class MainActivity extends Activity {
         if (registerButton != null) registerButton.setEnabled(connected && !connecting);
         if (loginButton != null) loginButton.setEnabled(connected && !connecting);
         if (connectButton != null) connectButton.setEnabled(!connecting);
-        if (playButton != null) playButton.setEnabled(selectedGameIndex >= 0 &&
-                (offlineMode || (connected && socketAuthenticated && loggedInUser != null
-                        && activePassword != null && apiReady)));
+        if (playButton != null) playButton.setEnabled(offlineMode
+                ? selectedGameIndex >= 0
+                : connected && socketAuthenticated && loggedInUser != null
+                        && activePassword != null && apiReady && selectedGameIndex >= 0);
         if (accountText != null) accountText.setText(offlineMode
                 ? "Modo offline · Invitado · sin cuenta ni Internet"
                 : loggedInUser == null ? "No has iniciado sesión"
