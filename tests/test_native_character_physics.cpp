@@ -44,7 +44,10 @@ int main() {
         maxBlend = std::max(maxBlend, walking.moveBlend());
     }
     assert(maxBlend > 0.20f);
+    assert(walking.runBlend() > 0.20f);
     assert(std::fabs(firstSwing - lastSwing) > 0.04f);
+    const float runSwing = walking.walkSwing();
+    assert(std::isfinite(runSwing));
 
     for (int i = 0; i < 180; ++i) walking.update(walkingFling, world, 1.f / 60.f);
     assert(walking.body.position.x > 1.34f);
