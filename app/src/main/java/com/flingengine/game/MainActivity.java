@@ -88,7 +88,10 @@ public class MainActivity extends Activity {
     private static final long FRIEND_PRESENCE_INTERVAL_MS = 15_000L;
     private final Map<String, String> lastFriendGameByUsername = new HashMap<>();
     private boolean friendPresencePrimed = false;
+    private int friendPresenceConsecutiveFailures = 0;
     private volatile boolean friendPresencePollInFlight = false;
+    private volatile boolean apiSyncInFlight = false;
+    private volatile long apiSyncGeneration = 0L;
     private boolean authScreenVisible = true;
     private boolean outageScreenVisible = false;
     private final Runnable supportNotificationPoll = new Runnable() {
@@ -111,16 +114,36 @@ public class MainActivity extends Activity {
                         JSONObject result = RobadApiClient.request(base, "/api/friends", "GET", null, token);
                         JSONArray friends = result.optJSONArray("friends");
                         runOnUiThread(() -> {
-                            if (!isFinishing() && apiReady) updateFriendPresence(friends);
+                            if (isFinishing() || !apiReady) return;
+                            friendPresenceConsecutiveFailures = 0;
+                            updateFriendPresence(friends);
+                            if (outageScreenVisible && connected && socketAuthenticated && loggedInUser != null) {
+                                showHomeScreen();
+                            }
                         });
                     } catch (Exception error) {
                         Log.w("RobadFriends", "No se pudo consultar la actividad de amigos", error);
+                        runOnUiThread(() -> {
+                            if (isFinishing()) return;
+                            friendPresenceConsecutiveFailures++;
+                            if (friendPresenceConsecutiveFailures >= 2 && !outageScreenVisible) {
+                                showFatalOutageScreen();
+                            }
+                        });
                     } finally {
                         friendPresencePollInFlight = false;
                     }
                 });
             }
             handler.postDelayed(this, FRIEND_PRESENCE_INTERVAL_MS);
+        }
+    };
+
+    private final Runnable apiSyncRetry = new Runnable() {
+        @Override public void run() {
+            if (isFinishing() || apiReady || apiSyncInFlight || !connected || !socketAuthenticated
+                    || loggedInUser == null || activePassword == null) return;
+            syncRobadApiSession(loggedInUser, activePassword);
         }
     };
 
@@ -325,6 +348,12 @@ public class MainActivity extends Activity {
         pendingPassword = null;
         activePassword = null;
         socketAuthenticated = false;
+        apiSyncGeneration++;
+        apiSyncInFlight = false;
+        handler.removeCallbacks(apiSyncRetry);
+        handler.removeCallbacks(friendPresencePoll);
+        friendPresencePollInFlight = false;
+        friendPresenceConsecutiveFailures = 0;
         apiReady = false;
         apiToken = null;
         apiBase = null;
@@ -1069,6 +1098,9 @@ public class MainActivity extends Activity {
 
     /** Creates/reuses the shared Robad web session after the native TCP server authenticates the player. */
     private void syncRobadApiSession(String username, String password) {
+        if (username == null || password == null || apiSyncInFlight) return;
+        apiSyncInFlight = true;
+        final long syncGeneration = ++apiSyncGeneration;
         apiReady = false;
         apiToken = null;
         apiBase = apiBaseForCurrentHost();
@@ -1093,9 +1125,15 @@ public class MainActivity extends Activity {
                 apiToken = token;
                 JSONObject wallet = RobadApiClient.request(apiBase, "/api/wallet", "GET", null, token);
                 int balance = wallet.optInt("balance", 0);
+                if (syncGeneration != apiSyncGeneration || isFinishing()) return;
                 // Only announce readiness after the account and wallet requests both succeed.
+                apiSyncInFlight = false;
+                friendPresenceConsecutiveFailures = 0;
                 apiReady = true;
+                handler.removeCallbacks(apiSyncRetry);
                 runOnUiThread(() -> {
+                    if (syncGeneration != apiSyncGeneration || isFinishing()) return;
+                    if (outageScreenVisible && connected && socketAuthenticated) showHomeScreen();
                     if (walletBalanceText != null) walletBalanceText.setText("Saldo: " + balance + " Robad Coins");
                     setStatus("Cuenta conectada a Robad. Amigos, chat, tienda y soporte disponibles.", false);
                     updateAuthControls();
@@ -1107,9 +1145,16 @@ public class MainActivity extends Activity {
                     tryAutoLaunchPendingGame();
                 });
             } catch (Exception error) {
+                if (syncGeneration != apiSyncGeneration) return;
+                apiSyncInFlight = false;
                 apiReady = false;
                 apiToken = null;
                 runOnUiThread(() -> {
+                    if (syncGeneration != apiSyncGeneration || isFinishing()) return;
+                    handler.removeCallbacks(apiSyncRetry);
+                    if (connected && socketAuthenticated && loggedInUser != null && activePassword != null) {
+                        handler.postDelayed(apiSyncRetry, 10_000L);
+                    }
                     if (walletBalanceText != null) walletBalanceText.setText("Saldo Robad no disponible");
                     setStatus("La sesión del juego funciona, pero no se pudo sincronizar con Robad: " + error.getMessage(), true);
                     updateAuthControls();
@@ -1284,6 +1329,10 @@ public class MainActivity extends Activity {
         if (apiReady) {
             handler.removeCallbacks(friendPresencePoll);
             handler.post(friendPresencePoll);
+        } else if (connected && socketAuthenticated && loggedInUser != null && activePassword != null
+                && !apiSyncInFlight) {
+            handler.removeCallbacks(apiSyncRetry);
+            syncRobadApiSession(loggedInUser, activePassword);
         }
         // Returning from a native game may find the home-screen socket closed.
         // Reconnect and authenticate again without asking the player to log in.
@@ -1297,6 +1346,9 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(pollRunnable);
         handler.removeCallbacks(supportNotificationPoll);
         handler.removeCallbacks(friendPresencePoll);
+        handler.removeCallbacks(apiSyncRetry);
+        apiSyncGeneration++;
+        apiSyncInFlight = false;
         io.execute(net::nativeDisconnect);
         io.shutdown();
         pendingPassword = null;
