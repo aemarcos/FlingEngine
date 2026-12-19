@@ -23,6 +23,21 @@ function normalizeProgress(account) {
     .map((entry) => ({ id: String(entry.id).slice(0, 120), title: String(entry.title || 'Experiencia').slice(0, 32), playedAt: String(entry.playedAt || '') }))
     .filter((entry, index, rows) => rows.findIndex((candidate) => candidate.id === entry.id) === index)
     .slice(0, 20);
+  if (!account.gamePlayCounts || typeof account.gamePlayCounts !== 'object' || Array.isArray(account.gamePlayCounts)) account.gamePlayCounts = {};
+  account.gamePlayCounts = Object.fromEntries(Object.entries(account.gamePlayCounts)
+    .filter(([id, count]) => /^[A-Za-z0-9._-]{1,120}$/.test(id) && Number.isFinite(Number(count)) && Number(count) > 0)
+    .slice(-500)
+    .map(([id, count]) => [id, Math.min(10000000, Math.floor(Number(count)))]));
+  if (!Array.isArray(account.playHistory)) account.playHistory = [];
+  account.playHistory = account.playHistory
+    .filter((entry) => entry && typeof entry === 'object' && entry.id && Number.isFinite(Date.parse(entry.playedAt)))
+    .map((entry) => ({
+      id: String(entry.id).slice(0, 120),
+      title: String(entry.title || 'Experiencia').slice(0, 64),
+      playedAt: new Date(entry.playedAt).toISOString()
+    }))
+    .slice(-2000);
+  if (typeof account.firstPlayedAt !== 'string') account.firstPlayedAt = '';
   if (!Array.isArray(account.achievements)) account.achievements = [];
   account.achievements = [...new Set(account.achievements.map((id) => String(id || '')).filter((id) => ACHIEVEMENTS.some((entry) => entry.id === id)))];
   account.totalGameVisits = Math.max(0, Math.floor(Number(account.totalGameVisits) || 0));
@@ -41,10 +56,17 @@ function recordGameJoin(account, game, multiplayer = false, now = Date.now()) {
   normalizeProgress(account);
   if (!game || !game.id) return { unlocked: [] };
   account.totalGameVisits += 1;
-  account.visitedGames = [...new Set([...account.visitedGames, String(game.id)])].slice(-500);
+  const gameId = String(game.id).slice(0, 120);
+  const title = String(game.title || 'Experiencia').slice(0, 64);
+  const playedAt = new Date(now).toISOString();
+  if (!account.firstPlayedAt) account.firstPlayedAt = playedAt;
+  account.gamePlayCounts[gameId] = Math.min(10000000, (account.gamePlayCounts[gameId] || 0) + 1);
+  account.playHistory.push({ id: gameId, title, playedAt });
+  if (account.playHistory.length > 2000) account.playHistory.splice(0, account.playHistory.length - 2000);
+  account.visitedGames = [...new Set([...account.visitedGames, gameId])].slice(-500);
   account.recentlyPlayed = [
-    { id: String(game.id), title: String(game.title || 'Experiencia').slice(0, 32), playedAt: new Date(now).toISOString() },
-    ...account.recentlyPlayed.filter((entry) => entry.id !== String(game.id))
+    { id: gameId, title: title.slice(0, 32), playedAt },
+    ...account.recentlyPlayed.filter((entry) => entry.id !== gameId)
   ].slice(0, 20);
   const before = new Set(account.achievements);
   award(account, 'first-steps');
