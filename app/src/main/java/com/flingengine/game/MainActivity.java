@@ -1416,6 +1416,29 @@ public class MainActivity extends Activity {
         startActivity(intent);
     }
 
+    private void openNativeCatalog() {
+        if (!apiReady || apiBase == null || apiToken == null) {
+            requireApiSession();
+            return;
+        }
+        Intent intent = new Intent(this, CatalogActivity.class);
+        intent.putExtra("api_base", apiBase);
+        intent.putExtra("api_token", apiToken);
+        intent.putExtra("username", loggedInUser);
+        startActivity(intent);
+    }
+
+    private void openServiceStatus() {
+        if (!apiReady || apiBase == null || apiToken == null) {
+            requireApiSession();
+            return;
+        }
+        Intent intent = new Intent(this, ServiceStatusActivity.class);
+        intent.putExtra("api_base", apiBase);
+        intent.putExtra("api_token", apiToken);
+        startActivity(intent);
+    }
+
     private void openYearInReview() {
         if (!apiReady || apiBase == null || apiToken == null) {
             requireApiSession();
