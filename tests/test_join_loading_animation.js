@@ -54,6 +54,27 @@ assert.match(native, /\/api\/me\/presence/, 'Native game presence must reach the
 assert.match(native, /reportGamePresence\(true\)/, 'Native game must publish its live game presence');
 assert.match(native, /\/api\/me\/presence/, 'Native game presence must reach the authenticated Robad API');
 
+assert.match(mainActivity, /PRE_JOIN_DELAY_MS = 4_000L/,
+  'Robad must show the transparent pre-join animation for exactly four seconds');
+assert.match(mainActivity, /class ProgressDotsView/,
+  'The pre-join indicator must reproduce the uploaded rotating dotted loader');
+assert.match(mainActivity, /window\.setBackgroundDrawable\(new ColorDrawable\(Color\.TRANSPARENT\)\)/,
+  'The pre-join loading window must have a transparent background');
+assert.match(mainActivity, /FLAG_NOT_TOUCH_MODAL/,
+  'The small loading indicator must not block the rest of the screen');
+assert.match(mainActivity, /handler\.postDelayed\(finishPreJoinDelay, PRE_JOIN_DELAY_MS\)/,
+  'The native game launch must happen after the four-second pre-join phase');
+assert.match(native, /joiningThumbnailStack\.animate\(\)/,
+  'The complete stacked game thumbnail must animate when loading finishes');
+assert.match(native, /\.scaleX\(0\.12f\)[\s\S]*\.scaleY\(0\.12f\)[\s\S]*\.alpha\(0f\)[\s\S]*\.setDuration\(1000L\)/,
+  'The game icon must shrink and fade away over one second after the world is ready');
+assert.match(native, /withEndAction\(this::dismissJoinOverlay\)/,
+  'The join overlay must close after the one-second completion animation');
+assert.match(native, /chatButton\.setImageResource\(R\.drawable\.robad_chat_icon\)/,
+  'The in-game chat button must use the new golden chat icon');
+assert.match(native, /chatButton\.setOnClickListener\(v -> requestChatInput\(\)\)/,
+  'The in-game chat icon must open the chat input');
+
 assert.match(protocol, /GameWorldLoading = 14/, 'The native protocol must acknowledge world loading');
 assert.match(nativeServer, /MsgType::GameWorldLoading/, 'The server must acknowledge a world request before sending it');
 assert.match(engine, /case proto::MsgType::GameWorldLoading:/, 'The Android client must handle the world-loading acknowledgement');
