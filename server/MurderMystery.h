@@ -223,6 +223,7 @@ public:
                 case Phase::Intermission: {
                     if (now - room.phaseStarted >= std::chrono::seconds(9)) {
                         room.phase = Phase::Lobby;
+                        room.mapId = "lobby";
                         room.phaseStarted = now;
                         room.event = "Nueva ronda próximamente";
                         for (auto& player : room.players) {
@@ -237,7 +238,9 @@ public:
                 }
             }
 
-            if (room.id == "murder-mystery-bots") broadcastBotPositions(room);\n\n            if (now - room.lastStateSent >= std::chrono::seconds(1)) {
+            if (room.id == "murder-mystery-bots") broadcastBotPositions(room);
+
+            if (now - room.lastStateSent >= std::chrono::seconds(1)) {
                 sendStates(room);
                 room.lastStateSent = now;
             }
@@ -263,7 +266,7 @@ public:
             if (rx <= 0.f || ry <= 0.f || rz <= 0.f) return;
             out << "SPHERE|" << x << '|' << y << '|' << z << '|'
                 << rx << '|' << ry << '|' << rz << '|'
-                << r << '|' << g << '|' << b << "|0\\n";
+                << r << '|' << g << '|' << b << "|0\n";
         };
         auto cylinder = [&](float x, float y, float z, float rx, float hy, float rz,
                             float r, float g, float b) {
@@ -518,7 +521,8 @@ private:
     static const char* mapTitle(const std::string& id) {
         if (id == "grand-hotel") return "Grand Hotel";
         if (id == "moonlit-mansion") return "Moonlit Mansion";
-        return "Neon Plaza";
+        if (id == "neon-plaza") return "Neon Plaza";
+        return "Lobby Robad";
     }
 
     static int secondsLeft(const Room& room, Clock::time_point now) {
@@ -619,6 +623,7 @@ private:
 
     void startVote(Room& room, Clock::time_point now) {
         room.phase = Phase::Vote;
+        room.mapId = "lobby";
         room.phaseStarted = now;
         room.event = "Vota por uno de los tres escenarios";
         for (auto& player : room.players) {
