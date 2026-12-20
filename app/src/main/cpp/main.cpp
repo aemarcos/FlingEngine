@@ -364,7 +364,12 @@ void applyNativeGameWorld(GameState& gs, const std::string& payload, android_app
             }
             continue;
         }
-        if (fields.size() != 11 || fields[0] != "BLOCK") continue;
+        if (fields.size() != 11) continue;
+        PrimitiveShape shape = PrimitiveShape::Box;
+        if (fields[0] == "SPHERE") shape = PrimitiveShape::Sphere;
+        else if (fields[0] == "CYLINDER") shape = PrimitiveShape::Cylinder;
+        else if (fields[0] != "BLOCK") continue;
+
         float values[10]{};
         bool valid = true;
         for (size_t i = 0; i < 10; ++i) {
@@ -372,13 +377,14 @@ void applyNativeGameWorld(GameState& gs, const std::string& payload, android_app
         }
         if (!valid || values[3] <= 0.f || values[4] <= 0.f || values[5] <= 0.f) continue;
         Block block;
-        block.id = "studio-block-" + std::to_string(blockIndex++);
+        block.id = "studio-primitive-" + std::to_string(blockIndex++);
         block.center = {values[0], values[1], values[2]};
         block.halfExtents = {values[3], values[4], values[5]};
         block.color = {std::max(0.f, std::min(1.f, values[6])),
                        std::max(0.f, std::min(1.f, values[7])),
                        std::max(0.f, std::min(1.f, values[8]))};
         block.collidable = values[9] >= 0.5f;
+        block.shape = shape;
         block.crazyCollision = false;
         block.flingForceMultiplier = 1.f;
         blocks.push_back(std::move(block));
