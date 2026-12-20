@@ -35,13 +35,38 @@ namespace {
 
 constexpr float SERVER_RESPONSE_TIMEOUT_SECONDS = 50.0f;
 
+enum class OfflineMurderPhase { None, Lobby, Vote, Playing, Results };
+enum class OfflineMurderRole { Innocent, Sheriff, Killer };
+
+struct OfflineMurderState {
+    bool active = false;
+    OfflineMurderPhase phase = OfflineMurderPhase::None;
+    OfflineMurderRole playerRole = OfflineMurderRole::Innocent;
+    bool playerAlive = true;
+    bool killerIsPlayer = false;
+    bool sheriffIsPlayer = false;
+    int killerBotIndex = -1;
+    int sheriffBotIndex = -1;
+    int mapIndex = 0;
+    int votes[3]{0, 0, 0};
+    int playerVote = -1;
+    float phaseTimer = 0.f;
+    float playerActionCooldown = 0.f;
+    float uiRefreshTimer = 0.f;
+    uint32_t randomState = 0x4D595354u;
+    std::string event = "Preparando la partida local.";
+};
+
 struct OfflineBot {
     size_t characterIndex = 0;
     FlingSystem physics;
     Vec3 moveDirection{};
     float thinkTimer = 0.f;
     float chatTimer = 0.f;
+    float actionCooldown = 0.f;
     uint32_t randomState = 1u;
+    OfflineMurderRole role = OfflineMurderRole::Innocent;
+    bool alive = true;
 };
 
 struct GameState {
@@ -54,6 +79,7 @@ struct GameState {
     std::vector<Character> remotePlayers;
     std::unordered_map<std::string, size_t> remoteIndices;
     std::vector<OfflineBot> offlineBots;
+    OfflineMurderState offlineMurder;
 
     bool rendererReady = false;
     bool worldLoaded = false;
@@ -91,6 +117,9 @@ struct GameState {
 
 void createOfflineBots(GameState& gs);
 void updateOfflineBots(GameState& gs, float dt, android_app* app);
+void initializeOfflineMurder(GameState& gs, android_app* app);
+void processOfflineMurderCommands(GameState& gs, android_app* app);
+void updateOfflineMurder(GameState& gs, float dt, android_app* app);
 
 struct IntentExtras {
     std::string gameId;
@@ -308,14 +337,57 @@ void setupWorld(PhysicsWorld& world) {
     }
 }
  
+void setupOfflineMurderMap(PhysicsWorld& world, int mapIndex) {
+    world.clearBlocks();
+    addBlock(world, "murder_map_floor", {0.f, -0.25f, 0.f},
+             {15.f, 0.25f, 15.f}, {0.18f, 0.34f, 0.39f});
+
+    const Vec3 wall = mapIndex == 0 ? Vec3{0.55f, 0.60f, 0.66f}
+                   : mapIndex == 1 ? Vec3{0.39f, 0.34f, 0.31f}
+                                   : Vec3{0.25f, 0.20f, 0.46f};
+    addBlock(world, "murder_outer_north", {0.f, 1.4f, -14.7f}, {15.f, 1.4f, 0.3f}, wall);
+    addBlock(world, "murder_outer_south", {0.f, 1.4f, 14.7f}, {15.f, 1.4f, 0.3f}, wall);
+    addBlock(world, "murder_outer_east", {14.7f, 1.4f, 0.f}, {0.3f, 1.4f, 15.f}, wall);
+    addBlock(world, "murder_outer_west", {-14.7f, 1.4f, 0.f}, {0.3f, 1.4f, 15.f}, wall);
+
+    if (mapIndex == 0) {
+        // Grand Hotel: reception desk, lounge dividers and two side corridors.
+        addBlock(world, "hotel_reception", {0.f, 0.55f, -3.3f}, {3.0f, 0.55f, 0.45f}, {0.43f, 0.22f, 0.10f});
+        addBlock(world, "hotel_lounge_left", {-5.2f, 0.6f, 1.2f}, {2.2f, 0.6f, 0.42f}, {0.54f, 0.39f, 0.27f});
+        addBlock(world, "hotel_lounge_right", {5.2f, 0.6f, 1.2f}, {2.2f, 0.6f, 0.42f}, {0.54f, 0.39f, 0.27f});
+        addBlock(world, "hotel_column_a", {-8.f, 1.3f, -6.f}, {0.45f, 1.3f, 0.45f}, {0.80f, 0.72f, 0.52f});
+        addBlock(world, "hotel_column_b", {8.f, 1.3f, -6.f}, {0.45f, 1.3f, 0.45f}, {0.80f, 0.72f, 0.52f});
+        addBlock(world, "hotel_room_divider", {0.f, 0.9f, 6.1f}, {5.8f, 0.9f, 0.32f}, {0.48f, 0.38f, 0.28f});
+    } else if (mapIndex == 1) {
+        // Moonlit Mansion: central hall, library shelves and garden planters.
+        addBlock(world, "mansion_hall", {0.f, 0.7f, 0.f}, {1.0f, 0.7f, 4.6f}, {0.35f, 0.28f, 0.25f});
+        addBlock(world, "mansion_library_left", {-6.f, 0.8f, -5.f}, {2.0f, 0.8f, 0.42f}, {0.30f, 0.20f, 0.17f});
+        addBlock(world, "mansion_library_right", {6.f, 0.8f, 5.f}, {2.0f, 0.8f, 0.42f}, {0.30f, 0.20f, 0.17f});
+        addBlock(world, "mansion_planter_left", {-8.f, 0.45f, 5.f}, {1.2f, 0.45f, 1.2f}, {0.16f, 0.40f, 0.20f});
+        addBlock(world, "mansion_planter_right", {8.f, 0.45f, -5.f}, {1.2f, 0.45f, 1.2f}, {0.16f, 0.40f, 0.20f});
+        addBlock(world, "mansion_salon", {0.f, 0.45f, 9.f}, {3.4f, 0.45f, 0.65f}, {0.42f, 0.28f, 0.24f});
+    } else {
+        // Neon Plaza: kiosks, arcade counters and low cover around an open plaza.
+        addBlock(world, "neon_kiosk_a", {-7.f, 0.65f, -5.f}, {2.2f, 0.65f, 0.75f}, {0.23f, 0.16f, 0.55f});
+        addBlock(world, "neon_kiosk_b", {7.f, 0.65f, 5.f}, {2.2f, 0.65f, 0.75f}, {0.55f, 0.16f, 0.39f});
+        addBlock(world, "neon_arcade_left", {-8.f, 0.9f, 5.f}, {0.6f, 0.9f, 2.5f}, {0.13f, 0.54f, 0.62f});
+        addBlock(world, "neon_arcade_right", {8.f, 0.9f, -5.f}, {0.6f, 0.9f, 2.5f}, {0.13f, 0.54f, 0.62f});
+        addBlock(world, "neon_stage", {0.f, 0.4f, -9.f}, {3.5f, 0.4f, 1.1f}, {0.57f, 0.19f, 0.66f});
+        addBlock(world, "neon_center_cover", {0.f, 0.55f, 3.f}, {2.6f, 0.55f, 0.55f}, {0.16f, 0.36f, 0.62f});
+    }
+}
+
 void setupOfflineWorld(GameState& gs) {
     gs.world.clearBlocks();
     gs.remotePlayers.clear();
     gs.remoteIndices.clear();
     gs.offlineBots.clear();
+    gs.offlineMurder = OfflineMurderState{};
     gs.flingSystem.reset();
 
-    if (gs.gameId == "classic-obby") {
+    if (gs.gameId == "murder-mystery") {
+        setupOfflineMurderMap(gs.world, 0);
+    } else if (gs.gameId == "classic-obby") {
         setupWorld(gs.world);
     } else if (gs.gameId == "classic-stairs") {
         addBlock(gs.world, "offline_stairs_ground", {0.f, -0.25f, 0.f},
@@ -353,7 +425,9 @@ void setupOfflineWorld(GameState& gs) {
         }
     }
 
-    gs.spawnPosition = {0.f, 0.90f, gs.gameId == "classic-stairs" ? -4.f : -5.f};
+    gs.spawnPosition = gs.gameId == "murder-mystery"
+            ? Vec3{0.f, 0.90f, 0.f}
+            : Vec3{0.f, 0.90f, gs.gameId == "classic-stairs" ? -4.f : -5.f};
     gs.player.resetToSpawn(gs.spawnPosition);
     gs.worldLoaded = true;
     gs.worldLoadFailed = false;
