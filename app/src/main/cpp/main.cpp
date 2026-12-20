@@ -752,6 +752,412 @@ void updateOfflineBots(GameState& gs, float dt, android_app* app) {
     }
 }
 
+
+const char* offlineMurderMapId(int index) {
+    static const char* maps[] = {"grand-hotel", "moonlit-mansion", "neon-plaza"};
+    return maps[std::max(0, std::min(2, index))];
+}
+
+const char* offlineMurderMapName(int index) {
+    static const char* maps[] = {"Grand Hotel", "Moonlit Mansion", "Neon Plaza"};
+    return maps[std::max(0, std::min(2, index))];
+}
+
+const char* offlineMurderPhaseName(OfflineMurderPhase phase) {
+    switch (phase) {
+        case OfflineMurderPhase::Lobby: return "LOBBY";
+        case OfflineMurderPhase::Vote: return "VOTE";
+        case OfflineMurderPhase::Playing: return "PLAYING";
+        case OfflineMurderPhase::Results: return "RESULTS";
+        default: return "LOBBY";
+    }
+}
+
+const char* offlineMurderRoleName(OfflineMurderRole role) {
+    switch (role) {
+        case OfflineMurderRole::Killer: return "Asesino";
+        case OfflineMurderRole::Sheriff: return "Sheriff";
+        default: return "Inocente";
+    }
+}
+
+uint32_t nextMurderRandom(GameState& gs) {
+    gs.offlineMurder.randomState = gs.offlineMurder.randomState * 1664525u + 1013904223u;
+    return gs.offlineMurder.randomState;
+}
+
+int offlineMurderAliveCount(const GameState& gs) {
+    int alive = gs.offlineMurder.playerAlive ? 1 : 0;
+    for (const OfflineBot& bot : gs.offlineBots) if (bot.alive) ++alive;
+    return alive;
+}
+
+void publishOfflineMurderState(GameState& gs, android_app* app) {
+    if (!gs.offlineMurder.active) return;
+    const OfflineMurderState& murder = gs.offlineMurder;
+    const std::string role = murder.playerAlive
+            ? offlineMurderRoleName(murder.playerRole) : "Espectador";
+    std::ostringstream encoded;
+    const int seconds = std::max(0, static_cast<int>(std::ceil(murder.phaseTimer)));
+    encoded << offlineMurderPhaseName(murder.phase) << '|'
+            << seconds << '|'
+            << offlineMurderMapId(murder.mapIndex) << '|'
+            << role << '|'
+            << offlineMurderAliveCount(gs) << "|11|"
+            << murder.event << '|'
+            << murder.votes[0] << ',' << murder.votes[1] << ',' << murder.votes[2] << '|'
+            << (murder.playerAlive ? '1' : '0');
+    callActivityString(app, "onMurderMysteryState", encoded.str());
+}
+
+void setOfflineMurderEvent(GameState& gs, android_app* app,
+                           const std::string& event, bool sendToChat = true) {
+    gs.offlineMurder.event = event;
+    if (sendToChat) showJavaChatMessage(app, "Murder Mystery: " + event);
+    publishOfflineMurderState(gs, app);
+    gs.offlineMurder.uiRefreshTimer = 0.45f;
+}
+
+void resetOfflineMurderCharacters(GameState& gs) {
+    gs.spawnPosition = {0.f, 0.90f, 0.f};
+    gs.player.resetToSpawn(gs.spawnPosition);
+    gs.flingSystem.reset();
+    gs.previousAnimState = AnimState::Normal;
+    gs.jumpQueued = false;
+
+    constexpr float TAU = 6.28318530718f;
+    for (size_t i = 0; i < gs.offlineBots.size(); ++i) {
+        OfflineBot& bot = gs.offlineBots[i];
+        if (bot.characterIndex >= gs.remotePlayers.size()) continue;
+        Character& npc = gs.remotePlayers[bot.characterIndex];
+        const float angle = TAU * (static_cast<float>(i) + 0.5f) /
+                            static_cast<float>(std::max<size_t>(1, gs.offlineBots.size()));
+        const float radius = 8.2f;
+        const float x = std::cos(angle) * radius;
+        const float z = std::sin(angle) * radius;
+        float support = 0.f;
+        gs.world.findSupportHeight(x, z, npc.body.radius, support);
+        npc.resetToSpawn({x, support + npc.body.height * 0.5f, z});
+        Character appearance = makeRemoteCharacter(npc.playerName);
+        npc.headColor = appearance.headColor;
+        npc.armColor = appearance.armColor;
+        npc.torsoColor = appearance.torsoColor;
+        npc.legColor = appearance.legColor;
+        bot.physics.reset();
+        bot.moveDirection = {};
+        bot.thinkTimer = 0.f;
+        bot.actionCooldown = 0.f;
+        bot.alive = true;
+        bot.role = OfflineMurderRole::Innocent;
+    }
+}
+
+void assignOfflineMurderRoles(GameState& gs) {
+    OfflineMurderState& murder = gs.offlineMurder;
+    for (OfflineBot& bot : gs.offlineBots) {
+        bot.role = OfflineMurderRole::Innocent;
+        bot.alive = true;
+        bot.actionCooldown = 0.f;
+    }
+
+    const int participantCount = static_cast<int>(gs.offlineBots.size()) + 1;
+    const int killerSlot = static_cast<int>(nextMurderRandom(gs) %
+                                            static_cast<uint32_t>(participantCount));
+    int sheriffSlot = static_cast<int>(nextMurderRandom(gs) %
+                                      static_cast<uint32_t>(participantCount - 1));
+    if (sheriffSlot >= killerSlot) ++sheriffSlot;
+
+    murder.playerRole = OfflineMurderRole::Innocent;
+    murder.killerIsPlayer = killerSlot == 0;
+    murder.sheriffIsPlayer = sheriffSlot == 0;
+    murder.killerBotIndex = killerSlot == 0 ? -1 : killerSlot - 1;
+    murder.sheriffBotIndex = sheriffSlot == 0 ? -1 : sheriffSlot - 1;
+    if (murder.killerIsPlayer) murder.playerRole = OfflineMurderRole::Killer;
+    else if (murder.killerBotIndex >= 0 &&
+            static_cast<size_t>(murder.killerBotIndex) < gs.offlineBots.size()) {
+        gs.offlineBots[static_cast<size_t>(murder.killerBotIndex)].role = OfflineMurderRole::Killer;
+    }
+    if (murder.sheriffIsPlayer) murder.playerRole = OfflineMurderRole::Sheriff;
+    else if (murder.sheriffBotIndex >= 0 &&
+            static_cast<size_t>(murder.sheriffBotIndex) < gs.offlineBots.size()) {
+        gs.offlineBots[static_cast<size_t>(murder.sheriffBotIndex)].role = OfflineMurderRole::Sheriff;
+    }
+    murder.playerAlive = true;
+    murder.playerActionCooldown = 0.f;
+}
+
+void beginOfflineMurderVote(GameState& gs, android_app* app) {
+    OfflineMurderState& murder = gs.offlineMurder;
+    murder.phase = OfflineMurderPhase::Vote;
+    murder.phaseTimer = 12.f;
+    murder.playerVote = -1;
+    murder.votes[0] = murder.votes[1] = murder.votes[2] = 0;
+    for (OfflineBot& bot : gs.offlineBots) {
+        const int choice = static_cast<int>(nextMurderRandom(gs) % 3u);
+        ++murder.votes[choice];
+    }
+    setOfflineMurderEvent(gs, app, "Vota por el siguiente mapa. Los bots también están votando.");
+}
+
+void beginOfflineMurderRound(GameState& gs, android_app* app) {
+    OfflineMurderState& murder = gs.offlineMurder;
+    const int highest = std::max(murder.votes[0], std::max(murder.votes[1], murder.votes[2]));
+    int tied[3]{};
+    int tiedCount = 0;
+    for (int i = 0; i < 3; ++i) if (murder.votes[i] == highest) tied[tiedCount++] = i;
+    murder.mapIndex = tiedCount > 0
+            ? tied[nextMurderRandom(gs) % static_cast<uint32_t>(tiedCount)] : 0;
+
+    setupOfflineMurderMap(gs.world, murder.mapIndex);
+    resetOfflineMurderCharacters(gs);
+    assignOfflineMurderRoles(gs);
+    murder.phase = OfflineMurderPhase::Playing;
+    murder.phaseTimer = 180.f;
+    murder.uiRefreshTimer = 0.f;
+    murder.event = std::string("¡Ronda iniciada en ") + offlineMurderMapName(murder.mapIndex) + "!";
+    showJavaChatMessage(app, "Murder Mystery: ¡Ronda iniciada! 11 participantes, roles secretos.");
+    showJavaChatMessage(app, "Murder Mystery: Tu rol es " + std::string(offlineMurderRoleName(murder.playerRole)) + ".");
+    publishOfflineMurderState(gs, app);
+}
+
+void initializeOfflineMurder(GameState& gs, android_app* app) {
+    if (!gs.offlineMode || gs.gameId != "murder-mystery") return;
+    gs.offlineMurder = OfflineMurderState{};
+    gs.offlineMurder.active = true;
+    gs.offlineMurder.phase = OfflineMurderPhase::Lobby;
+    gs.offlineMurder.mapIndex = 0;
+    gs.offlineMurder.phaseTimer = 7.f;
+    gs.offlineMurder.randomState ^=
+            static_cast<uint32_t>(std::chrono::steady_clock::now().time_since_epoch().count());
+    resetOfflineMurderCharacters(gs);
+    setOfflineMurderEvent(gs, app,
+            "Lobby offline: 10 bots se unieron. La votación de mapa comienza pronto.");
+    LOGI("offline Murder Mystery initialized locally with %zu bots", gs.offlineBots.size());
+}
+
+void eliminateOfflineBot(GameState& gs, size_t botIndex, android_app* app,
+                         const std::string& reason) {
+    if (botIndex >= gs.offlineBots.size()) return;
+    OfflineBot& bot = gs.offlineBots[botIndex];
+    if (!bot.alive || bot.characterIndex >= gs.remotePlayers.size()) return;
+    bot.alive = false;
+    bot.moveDirection = {};
+    bot.actionCooldown = 999.f;
+    Character& npc = gs.remotePlayers[bot.characterIndex];
+    npc.body.velocity = {};
+    npc.body.angularVelocity = {};
+    npc.headColor = {0.32f, 0.34f, 0.38f};
+    npc.armColor = {0.30f, 0.32f, 0.36f};
+    npc.torsoColor = {0.25f, 0.27f, 0.31f};
+    npc.legColor = {0.22f, 0.24f, 0.28f};
+    setOfflineMurderEvent(gs, app, reason);
+}
+
+void eliminateOfflinePlayer(GameState& gs, android_app* app, const std::string& reason) {
+    if (!gs.offlineMurder.playerAlive) return;
+    gs.offlineMurder.playerAlive = false;
+    gs.player.body.velocity = {};
+    gs.player.body.angularVelocity = {};
+    setOfflineMurderEvent(gs, app, reason);
+}
+
+void handleOfflineMurderPlayerAction(GameState& gs, android_app* app) {
+    OfflineMurderState& murder = gs.offlineMurder;
+    if (murder.phase != OfflineMurderPhase::Playing || !murder.playerAlive ||
+            murder.playerActionCooldown > 0.f) return;
+    murder.playerActionCooldown = 1.15f;
+
+    if (murder.playerRole == OfflineMurderRole::Killer) {
+        size_t targetIndex = gs.offlineBots.size();
+        float closest = 3.6f;
+        for (size_t i = 0; i < gs.offlineBots.size(); ++i) {
+            const OfflineBot& bot = gs.offlineBots[i];
+            if (!bot.alive || bot.role == OfflineMurderRole::Killer ||
+                    bot.characterIndex >= gs.remotePlayers.size()) continue;
+            const float distance = horizontalDistance(gs.player.body.position,
+                    gs.remotePlayers[bot.characterIndex].body.position);
+            if (distance < closest) {
+                closest = distance;
+                targetIndex = i;
+            }
+        }
+        if (targetIndex < gs.offlineBots.size()) {
+            eliminateOfflineBot(gs, targetIndex, app,
+                    "Un participante fue eliminado. ¡No reveles tu rol!");
+        } else {
+            setOfflineMurderEvent(gs, app, "Acércate a otro participante para usar tu habilidad.", false);
+        }
+    } else if (murder.playerRole == OfflineMurderRole::Sheriff) {
+        if (murder.killerBotIndex >= 0 &&
+                static_cast<size_t>(murder.killerBotIndex) < gs.offlineBots.size()) {
+            const OfflineBot& killer = gs.offlineBots[static_cast<size_t>(murder.killerBotIndex)];
+            if (killer.alive && killer.characterIndex < gs.remotePlayers.size() &&
+                    horizontalDistance(gs.player.body.position,
+                        gs.remotePlayers[killer.characterIndex].body.position) <= 4.2f) {
+                eliminateOfflineBot(gs, static_cast<size_t>(murder.killerBotIndex), app,
+                        "¡El Sheriff detuvo al asesino!");
+            } else {
+                setOfflineMurderEvent(gs, app, "El asesino está demasiado lejos. Sigue buscando.", false);
+            }
+        }
+    }
+}
+
+void processOfflineMurderCommands(GameState& gs, android_app* app) {
+    if (!gs.offlineMurder.active) return;
+    OfflineMurderCommand command;
+    while (popOfflineMurderCommand(command)) {
+        if (command.type == OfflineMurderCommandType::VoteMap) {
+            OfflineMurderState& murder = gs.offlineMurder;
+            if (murder.phase != OfflineMurderPhase::Vote) continue;
+            int choice = -1;
+            for (int i = 0; i < 3; ++i) {
+                if (command.payload == offlineMurderMapId(i)) { choice = i; break; }
+            }
+            if (choice < 0) continue;
+            if (murder.playerVote >= 0 && murder.playerVote < 3) --murder.votes[murder.playerVote];
+            murder.playerVote = choice;
+            ++murder.votes[choice];
+            const std::string message = std::string("Has votado por ") +
+                    offlineMurderMapName(choice) + ".";
+            setOfflineMurderEvent(gs, app, message, true);
+        } else if (command.type == OfflineMurderCommandType::Action) {
+            handleOfflineMurderPlayerAction(gs, app);
+        }
+    }
+}
+
+void resolveOfflineMurderBotActions(GameState& gs, android_app* app, float dt) {
+    OfflineMurderState& murder = gs.offlineMurder;
+    if (murder.phase != OfflineMurderPhase::Playing) return;
+
+    for (OfflineBot& bot : gs.offlineBots) {
+        bot.actionCooldown = std::max(0.f, bot.actionCooldown - dt);
+    }
+    murder.playerActionCooldown = std::max(0.f, murder.playerActionCooldown - dt);
+
+    for (size_t i = 0; i < gs.offlineBots.size(); ++i) {
+        OfflineBot& bot = gs.offlineBots[i];
+        if (!bot.alive || bot.actionCooldown > 0.f ||
+                bot.characterIndex >= gs.remotePlayers.size()) continue;
+        const Character& npc = gs.remotePlayers[bot.characterIndex];
+
+        if (bot.role == OfflineMurderRole::Killer) {
+            float closest = 1.42f;
+            bool targetPlayer = false;
+            size_t targetBot = gs.offlineBots.size();
+            if (murder.playerAlive && murder.playerRole != OfflineMurderRole::Killer) {
+                const float d = horizontalDistance(npc.body.position, gs.player.body.position);
+                if (d < closest) { closest = d; targetPlayer = true; targetBot = gs.offlineBots.size(); }
+            }
+            for (size_t other = 0; other < gs.offlineBots.size(); ++other) {
+                if (other == i || !gs.offlineBots[other].alive ||
+                        gs.offlineBots[other].role == OfflineMurderRole::Killer ||
+                        gs.offlineBots[other].characterIndex >= gs.remotePlayers.size()) continue;
+                const float d = horizontalDistance(npc.body.position,
+                        gs.remotePlayers[gs.offlineBots[other].characterIndex].body.position);
+                if (d < closest) { closest = d; targetPlayer = false; targetBot = other; }
+            }
+            if (closest < 1.42f) {
+                bot.actionCooldown = 2.25f;
+                if (targetPlayer) eliminateOfflinePlayer(gs, app, "¡El asesino te alcanzó! Ahora eres espectador.");
+                else if (targetBot < gs.offlineBots.size()) {
+                    eliminateOfflineBot(gs, targetBot, app, "Un participante fue eliminado de la ronda.");
+                }
+            }
+        } else if (bot.role == OfflineMurderRole::Sheriff) {
+            Vec3 target{};
+            bool found = false;
+            if (murder.killerIsPlayer && murder.playerAlive) {
+                target = gs.player.body.position;
+                found = true;
+            } else if (murder.killerBotIndex >= 0 &&
+                    static_cast<size_t>(murder.killerBotIndex) < gs.offlineBots.size()) {
+                const OfflineBot& killer = gs.offlineBots[static_cast<size_t>(murder.killerBotIndex)];
+                if (killer.alive && killer.characterIndex < gs.remotePlayers.size()) {
+                    target = gs.remotePlayers[killer.characterIndex].body.position;
+                    found = true;
+                }
+            }
+            if (found && horizontalDistance(npc.body.position, target) < 1.75f) {
+                bot.actionCooldown = 3.0f;
+                if (murder.killerIsPlayer) {
+                    eliminateOfflinePlayer(gs, app, "¡El Sheriff bot te encontró! Ronda terminada para ti.");
+                } else if (murder.killerBotIndex >= 0) {
+                    eliminateOfflineBot(gs, static_cast<size_t>(murder.killerBotIndex), app,
+                            "¡Un Sheriff bot encontró al asesino!");
+                }
+            }
+        }
+    }
+}
+
+void finishOfflineMurderRound(GameState& gs, android_app* app, const std::string& result) {
+    if (gs.offlineMurder.phase != OfflineMurderPhase::Playing) return;
+    gs.offlineMurder.phase = OfflineMurderPhase::Results;
+    gs.offlineMurder.phaseTimer = 9.f;
+    setOfflineMurderEvent(gs, app, result);
+}
+
+void updateOfflineMurder(GameState& gs, float dt, android_app* app) {
+    OfflineMurderState& murder = gs.offlineMurder;
+    if (!murder.active) return;
+
+    processOfflineMurderCommands(gs, app);
+
+    if (murder.phase == OfflineMurderPhase::Playing) {
+        resolveOfflineMurderBotActions(gs, app, dt);
+        bool killerAlive = false;
+        if (murder.killerIsPlayer) killerAlive = murder.playerAlive;
+        else if (murder.killerBotIndex >= 0 &&
+                static_cast<size_t>(murder.killerBotIndex) < gs.offlineBots.size()) {
+            killerAlive = gs.offlineBots[static_cast<size_t>(murder.killerBotIndex)].alive;
+        }
+
+        bool teamAlive = murder.playerAlive && murder.playerRole != OfflineMurderRole::Killer;
+        for (const OfflineBot& bot : gs.offlineBots) {
+            if (bot.alive && bot.role != OfflineMurderRole::Killer) teamAlive = true;
+        }
+
+        if (!killerAlive) {
+            finishOfflineMurderRound(gs, app, "¡Los inocentes ganan! El asesino fue detenido.");
+        } else if (!teamAlive) {
+            finishOfflineMurderRound(gs, app, "¡El asesino gana! No quedan inocentes en la ronda.");
+        } else {
+            murder.phaseTimer = std::max(0.f, murder.phaseTimer - dt);
+            if (murder.phaseTimer <= 0.f) {
+                finishOfflineMurderRound(gs, app, "¡Tiempo terminado! Los inocentes sobrevivieron.");
+            }
+        }
+    } else {
+        murder.phaseTimer = std::max(0.f, murder.phaseTimer - dt);
+        if (murder.phase == OfflineMurderPhase::Lobby && murder.phaseTimer <= 0.f) {
+            beginOfflineMurderVote(gs, app);
+        } else if (murder.phase == OfflineMurderPhase::Vote && murder.phaseTimer <= 0.f) {
+            beginOfflineMurderRound(gs, app);
+        } else if (murder.phase == OfflineMurderPhase::Results && murder.phaseTimer <= 0.f) {
+            resetOfflineMurderCharacters(gs);
+            murder.playerRole = OfflineMurderRole::Innocent;
+            murder.playerAlive = true;
+            murder.killerIsPlayer = false;
+            murder.sheriffIsPlayer = false;
+            murder.killerBotIndex = -1;
+            murder.sheriffBotIndex = -1;
+            murder.playerVote = -1;
+            murder.votes[0] = murder.votes[1] = murder.votes[2] = 0;
+            murder.phase = OfflineMurderPhase::Lobby;
+            murder.phaseTimer = 7.f;
+            setOfflineMurderEvent(gs, app, "Nueva ronda: el lobby está abierto. Prepárate para votar.");
+        }
+    }
+
+    murder.uiRefreshTimer -= dt;
+    if (murder.uiRefreshTimer <= 0.f) {
+        murder.uiRefreshTimer = 0.45f;
+        publishOfflineMurderState(gs, app);
+    }
+}
+
 void updateRemotePlayer(GameState& gs, const std::string& payload) {
     const size_t firstComma = payload.find(',');
     if (firstComma == std::string::npos) return;
