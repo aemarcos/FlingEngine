@@ -21,6 +21,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
+import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -68,6 +69,7 @@ public class GameNativeActivity extends NativeActivity {
     private TextView joiningStatusText;
     private TextView waitingServerText;
     private ImageView joiningThumbnail;
+    private Bitmap joinBackgroundBitmap;
     private View joiningThumbnailStack;
     private ObjectAnimator joiningThumbnailSpin;
     private boolean joinReadyAnimationStarted;
@@ -493,11 +495,44 @@ public class GameNativeActivity extends NativeActivity {
         chatTranscript.setText(transcript.toString());
     }
 
+    private Bitmap loadJoiningBackground() {
+        if (joinBackgroundBitmap != null && !joinBackgroundBitmap.isRecycled()) {
+            return joinBackgroundBitmap;
+        }
+        try (java.io.InputStream input = getAssets().open("robad_join_background.webp.b64");
+             java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream()) {
+            byte[] buffer = new byte[1024];
+            int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            byte[] encoded = Base64.decode(output.toByteArray(), Base64.DEFAULT);
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inPreferredConfig = Bitmap.Config.RGB_565;
+            options.inScaled = false;
+            joinBackgroundBitmap = BitmapFactory.decodeByteArray(encoded, 0, encoded.length, options);
+        } catch (Exception error) {
+            Log.w("RobadJoin", "No se pudo cargar el fondo suministrado para la pantalla de unión.", error);
+        }
+        return joinBackgroundBitmap;
+    }
+
     private void buildJoiningOverlay() {
         joiningOverlay = new FrameLayout(this);
         joiningOverlay.setClickable(true);
         joiningOverlay.setFocusable(true);
-        joiningOverlay.setBackgroundColor(0xFF0C111A);
+        joiningOverlay.setBackgroundColor(0xFF171A55);
+
+        ImageView background = new ImageView(this);
+        Bitmap texture = loadJoiningBackground();
+        if (texture != null) background.setImageBitmap(texture);
+        background.setScaleType(ImageView.ScaleType.FIT_XY);
+        FrameLayout.LayoutParams backgroundParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        joiningOverlay.addView(background, backgroundParams);
+
+        View tint = new View(this);
+        tint.setBackgroundColor(0x38101855);
+        joiningOverlay.addView(tint, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -514,14 +549,14 @@ public class GameNativeActivity extends NativeActivity {
         backCard.setBackground(rounded(Color.TRANSPARENT, 0xFF627087));
         backCard.setAlpha(0.68f);
         backCard.setRotation(11f);
-        FrameLayout.LayoutParams backCardParams = new FrameLayout.LayoutParams(dp(112), dp(82), Gravity.CENTER);
+        FrameLayout.LayoutParams backCardParams = new FrameLayout.LayoutParams(dp(122), dp(122), Gravity.CENTER);
         thumbnailCard.addView(backCard, backCardParams);
 
         View middleCard = new View(this);
         middleCard.setBackground(rounded(Color.TRANSPARENT, 0xFF778397));
         middleCard.setAlpha(0.56f);
         middleCard.setRotation(-9f);
-        FrameLayout.LayoutParams middleCardParams = new FrameLayout.LayoutParams(dp(112), dp(82), Gravity.CENTER);
+        FrameLayout.LayoutParams middleCardParams = new FrameLayout.LayoutParams(dp(116), dp(116), Gravity.CENTER);
         thumbnailCard.addView(middleCard, middleCardParams);
 
         joiningThumbnail = new ImageView(this);
@@ -531,22 +566,22 @@ public class GameNativeActivity extends NativeActivity {
             joiningThumbnail.setImageResource(R.drawable.classic_town_scene);
         }
         joiningThumbnail.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        joiningThumbnail.setBackground(rounded(0xFF101722, 0xFF101722));
+        joiningThumbnail.setBackground(rounded(0xFF11182E, 0xFFD6C9FF));
         joiningThumbnail.setClipToOutline(true);
-        joiningThumbnail.setRotation(-9f);
+        joiningThumbnail.setRotation(0f);
         joiningThumbnail.setCameraDistance(dp(1800));
-        FrameLayout.LayoutParams thumbnailParams = new FrameLayout.LayoutParams(dp(108), dp(80), Gravity.CENTER);
+        FrameLayout.LayoutParams thumbnailParams = new FrameLayout.LayoutParams(dp(112), dp(112), Gravity.CENTER);
         thumbnailCard.addView(joiningThumbnail, thumbnailParams);
 
         thumbnailCard.setCameraDistance(dp(1800));
-        LinearLayout.LayoutParams thumbnailCardParams = new LinearLayout.LayoutParams(dp(136), dp(102));
-        thumbnailCardParams.topMargin = dp(24);
+        LinearLayout.LayoutParams thumbnailCardParams = new LinearLayout.LayoutParams(dp(142), dp(142));
+        thumbnailCardParams.topMargin = dp(18);
         joiningThumbnailStack = thumbnailCard;
         content.addView(thumbnailCard, thumbnailCardParams);
 
-        // A slow side-to-side yaw gives the image a gentle 3D rocking motion.
-        joiningThumbnailSpin = ObjectAnimator.ofFloat(joiningThumbnail, View.ROTATION_Y, -9f, 9f);
-        joiningThumbnailSpin.setDuration(1900L);
+        // A restrained side-to-side 3D turn keeps the square cover readable.
+        joiningThumbnailSpin = ObjectAnimator.ofFloat(joiningThumbnail, View.ROTATION_Y, -7f, 7f);
+        joiningThumbnailSpin.setDuration(2200L);
         joiningThumbnailSpin.setInterpolator(new AccelerateDecelerateInterpolator());
         joiningThumbnailSpin.setRepeatCount(ValueAnimator.INFINITE);
         joiningThumbnailSpin.setRepeatMode(ValueAnimator.REVERSE);
@@ -601,7 +636,7 @@ public class GameNativeActivity extends NativeActivity {
         joiningDialog.show();
         Window joinWindow = joiningDialog.getWindow();
         if (joinWindow != null) {
-            joinWindow.setBackgroundDrawable(new ColorDrawable(0xFF0C111A));
+            joinWindow.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             joinWindow.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             joinWindow.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN);
             joinWindow.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
