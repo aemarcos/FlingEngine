@@ -580,7 +580,7 @@ public class GameNativeActivity extends NativeActivity {
         content.addView(thumbnailCard, thumbnailCardParams);
 
         // A restrained side-to-side 3D turn keeps the square cover readable.
-        joiningThumbnailSpin = ObjectAnimator.ofFloat(joiningThumbnail, View.ROTATION_Y, -7f, 7f);
+        joiningThumbnailSpin = ObjectAnimator.ofFloat(joiningThumbnail, View.ROTATION_Y, -9f, 9f);
         joiningThumbnailSpin.setDuration(2200L);
         joiningThumbnailSpin.setInterpolator(new AccelerateDecelerateInterpolator());
         joiningThumbnailSpin.setRepeatCount(ValueAnimator.INFINITE);
