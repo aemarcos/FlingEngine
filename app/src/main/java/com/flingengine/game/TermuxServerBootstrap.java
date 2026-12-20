@@ -69,7 +69,7 @@ public final class TermuxServerBootstrap {
             context.startService(intent);
             Log.i(TAG, "Requested automatic Robad server startup through Termux RUN_COMMAND.");
             return LaunchStatus.STARTED;
-        } catch (SecurityException | IllegalStateException | RuntimeException error) {
+        } catch (RuntimeException error) {
             launchRequested.set(false);
             Log.e(TAG, "Termux rejected the automatic server start request.", error);
             return LaunchStatus.START_FAILED;
@@ -104,6 +104,7 @@ public final class TermuxServerBootstrap {
             return true;
         } catch (PackageManager.NameNotFoundException missing) {
             return false;
+        }
     }
 
     private static String buildShellScript() {
