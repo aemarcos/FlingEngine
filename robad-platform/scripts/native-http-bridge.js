@@ -136,14 +136,8 @@ class NativeTcpConnection {
   }
 
   async request(type, payload, expectedTypes, timeoutMs = DEFAULT_RESPONSE_TIMEOUT_MS) {
-    const response = this.waitForMessage(expectedTypes, timeoutMs);
-    try {
-      await this.send(type, payload);
-    } catch (error) {
-      this.fail(error);
-      throw error;
-    }
-    return response;
+    await this.send(type, payload);
+    return this.waitForMessage(expectedTypes, timeoutMs);
   }
 
   fail(error) {
