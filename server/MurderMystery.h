@@ -237,7 +237,7 @@ public:
                 }
             }
 
-            if (now - room.lastStateSent >= std::chrono::seconds(1)) {
+            if (room.id == "murder-mystery-bots") broadcastBotPositions(room);\n\n            if (now - room.lastStateSent >= std::chrono::seconds(1)) {
                 sendStates(room);
                 room.lastStateSent = now;
             }
@@ -490,7 +490,7 @@ private:
         Clock::time_point phaseStarted{};
         Clock::time_point lastStateSent{};
         std::vector<Participant> players;
-        std::string mapId = "grand-hotel";
+        std::string mapId = "lobby";
         std::string event = "Esperando jugadores";
     };
 
