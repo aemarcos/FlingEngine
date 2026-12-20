@@ -524,7 +524,7 @@ public class GameNativeActivity extends NativeActivity {
         ImageView background = new ImageView(this);
         Bitmap texture = loadJoiningBackground();
         if (texture != null) background.setImageBitmap(texture);
-        background.setScaleType(ImageView.ScaleType.FIT_XY);
+        background.setScaleType(ImageView.ScaleType.CENTER_CROP);
         FrameLayout.LayoutParams backgroundParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         joiningOverlay.addView(background, backgroundParams);
