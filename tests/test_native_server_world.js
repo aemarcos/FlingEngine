@@ -209,7 +209,8 @@ async function main() {
     const selectedMap = await nextMatching((m) => m.type === 19, 22000, 'server-selected Neon Plaza world');
     assert.match(selectedMap.payload, /^SPAWN\|0\|1\|0\n/);
     assert.ok(selectedMap.payload.includes('BLOCK|400|-0.45|0|32|0.45|32'),
-      'The server should send the selected Neon Plaza geometry');
+      'The server should send the selected Neon Plaza geometry. Received world prefix: ' +
+      selectedMap.payload.slice(0, 1400));
     assert.match(selectedMap.payload, /^SPHERE\\|/m,
       'The voted map should include rounded decorative geometry, not only boxes');
     assert.match(selectedMap.payload, /^CYLINDER\\|/m,
