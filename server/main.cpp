@@ -83,6 +83,14 @@ void broadcastExcept(int exceptFd, const proto::Message& msg) {
     }
 }
 
+void broadcastGameExcept(int exceptFd, const std::string& gameId, const proto::Message& msg) {
+    std::lock_guard<std::mutex> lock(g_clientsMutex);
+    for (auto& [fd, conn] : g_clients) {
+        if (fd == exceptFd || conn.playerName.empty() || conn.gameId != gameId) continue;
+        sendMessage(fd, msg);
+    }
+}
+
 void broadcastAll(const proto::Message& msg) {
     std::lock_guard<std::mutex> lock(g_clientsMutex);
     for (auto& [fd, conn] : g_clients) {
@@ -330,7 +338,11 @@ void handleClient(int fd) {
                 }
                 if (playerName.empty()) break; // must be logged in to broadcast position
                 if (g_murderMystery) g_murderMystery->updatePosition(fd, gameId, payload);
-                broadcastExcept(fd, {proto::MsgType::PositionBroadcast, playerName + "," + payload});
+                if (gameId.empty()) {
+                    broadcastExcept(fd, {proto::MsgType::PositionBroadcast, playerName + "," + payload});
+                } else {
+                    broadcastGameExcept(fd, gameId, {proto::MsgType::PositionBroadcast, playerName + "," + payload});
+                }
                 break;
             }
             case proto::MsgType::MurderVote: {
@@ -355,12 +367,15 @@ void handleClient(int fd) {
             }
             case proto::MsgType::FlingEvent: {
                 std::string playerName;
+                std::string gameId;
                 {
                     std::lock_guard<std::mutex> lock(g_clientsMutex);
                     playerName = g_clients[fd].playerName;
+                    gameId = g_clients[fd].gameId;
                 }
                 if (playerName.empty()) break;
-                broadcastExcept(fd, {proto::MsgType::FlingEvent, playerName});
+                if (gameId.empty()) broadcastExcept(fd, {proto::MsgType::FlingEvent, playerName});
+                else broadcastGameExcept(fd, gameId, {proto::MsgType::FlingEvent, playerName});
                 break;
             }
             case proto::MsgType::ChatMessage: {
