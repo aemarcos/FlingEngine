@@ -462,6 +462,11 @@ float horizontalDistance(const Vec3& a, const Vec3& b) {
     return std::sqrt(dx * dx + dz * dz);
 }
 
+bool offlineMurderHasLineOfSight(const PhysicsWorld& world,
+                                 const Vec3& from, const Vec3& to) {
+    return !world.testCharacterSweep(from, to, 0.08f, 0.20f).hit;
+}
+
 bool offlineMurderKillerPosition(const GameState& gs, Vec3& outPosition) {
     const OfflineMurderState& murder = gs.offlineMurder;
     if (!murder.active || murder.phase != OfflineMurderPhase::Playing) return false;
@@ -492,7 +497,8 @@ bool offlineMurderTargetForBot(const GameState& gs, size_t botIndex,
         bool found = false;
         if (murder.playerAlive && murder.playerRole != OfflineMurderRole::Killer) {
             const float distance = horizontalDistance(npc.body.position, gs.player.body.position);
-            if (distance < nearestDistance) {
+            if (distance < nearestDistance &&
+                    offlineMurderHasLineOfSight(gs.world, npc.body.position, gs.player.body.position)) {
                 nearestDistance = distance;
                 outTarget = gs.player.body.position;
                 found = true;
@@ -504,7 +510,8 @@ bool offlineMurderTargetForBot(const GameState& gs, size_t botIndex,
                     gs.offlineBots[other].characterIndex >= gs.remotePlayers.size()) continue;
             const Vec3 candidate = gs.remotePlayers[gs.offlineBots[other].characterIndex].body.position;
             const float distance = horizontalDistance(npc.body.position, candidate);
-            if (distance < nearestDistance) {
+            if (distance < nearestDistance &&
+                    offlineMurderHasLineOfSight(gs.world, npc.body.position, candidate)) {
                 nearestDistance = distance;
                 outTarget = candidate;
                 found = true;
@@ -973,9 +980,10 @@ void handleOfflineMurderPlayerAction(GameState& gs, android_app* app) {
             const OfflineBot& bot = gs.offlineBots[i];
             if (!bot.alive || bot.role == OfflineMurderRole::Killer ||
                     bot.characterIndex >= gs.remotePlayers.size()) continue;
-            const float distance = horizontalDistance(gs.player.body.position,
-                    gs.remotePlayers[bot.characterIndex].body.position);
-            if (distance < closest) {
+            const Vec3 candidate = gs.remotePlayers[bot.characterIndex].body.position;
+            const float distance = horizontalDistance(gs.player.body.position, candidate);
+            if (distance < closest &&
+                    offlineMurderHasLineOfSight(gs.world, gs.player.body.position, candidate)) {
                 closest = distance;
                 targetIndex = i;
             }
@@ -992,7 +1000,9 @@ void handleOfflineMurderPlayerAction(GameState& gs, android_app* app) {
             const OfflineBot& killer = gs.offlineBots[static_cast<size_t>(murder.killerBotIndex)];
             if (killer.alive && killer.characterIndex < gs.remotePlayers.size() &&
                     horizontalDistance(gs.player.body.position,
-                        gs.remotePlayers[killer.characterIndex].body.position) <= 4.2f) {
+                        gs.remotePlayers[killer.characterIndex].body.position) <= 4.2f &&
+                    offlineMurderHasLineOfSight(gs.world, gs.player.body.position,
+                        gs.remotePlayers[killer.characterIndex].body.position)) {
                 eliminateOfflineBot(gs, static_cast<size_t>(murder.killerBotIndex), app,
                         "¡El Sheriff detuvo al asesino!");
             } else {
@@ -1047,7 +1057,10 @@ void resolveOfflineMurderBotActions(GameState& gs, android_app* app, float dt) {
             size_t targetBot = gs.offlineBots.size();
             if (murder.playerAlive && murder.playerRole != OfflineMurderRole::Killer) {
                 const float d = horizontalDistance(npc.body.position, gs.player.body.position);
-                if (d < closest) { closest = d; targetPlayer = true; targetBot = gs.offlineBots.size(); }
+                if (d < closest && offlineMurderHasLineOfSight(
+                        gs.world, npc.body.position, gs.player.body.position)) {
+                    closest = d; targetPlayer = true; targetBot = gs.offlineBots.size();
+                }
             }
             for (size_t other = 0; other < gs.offlineBots.size(); ++other) {
                 if (other == i || !gs.offlineBots[other].alive ||
@@ -1055,7 +1068,11 @@ void resolveOfflineMurderBotActions(GameState& gs, android_app* app, float dt) {
                         gs.offlineBots[other].characterIndex >= gs.remotePlayers.size()) continue;
                 const float d = horizontalDistance(npc.body.position,
                         gs.remotePlayers[gs.offlineBots[other].characterIndex].body.position);
-                if (d < closest) { closest = d; targetPlayer = false; targetBot = other; }
+                if (d < closest && offlineMurderHasLineOfSight(
+                        gs.world, npc.body.position,
+                        gs.remotePlayers[gs.offlineBots[other].characterIndex].body.position)) {
+                    closest = d; targetPlayer = false; targetBot = other;
+                }
             }
             if (closest < 1.42f) {
                 bot.actionCooldown = 2.25f;
@@ -1078,7 +1095,8 @@ void resolveOfflineMurderBotActions(GameState& gs, android_app* app, float dt) {
                     found = true;
                 }
             }
-            if (found && horizontalDistance(npc.body.position, target) < 1.75f) {
+            if (found && horizontalDistance(npc.body.position, target) < 1.75f &&
+                    offlineMurderHasLineOfSight(gs.world, npc.body.position, target)) {
                 bot.actionCooldown = 3.0f;
                 if (murder.killerIsPlayer) {
                     eliminateOfflinePlayer(gs, app, "¡El Sheriff bot te encontró! Ronda terminada para ti.");
