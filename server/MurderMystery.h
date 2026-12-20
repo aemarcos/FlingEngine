@@ -689,16 +689,19 @@ private:
             Participant* target = nullptr;
             float best = std::numeric_limits<float>::max();
             for (auto& candidate : room.players) {
-                if (candidate.bot || !candidate.alive || &candidate == &bot) continue;
+                if (&candidate == &bot || !candidate.alive) continue;
                 if (bot.role == "Asesino" && candidate.role == "Asesino") continue;
+                if (bot.role == "Sheriff" && candidate.role != "Asesino") continue;
+                if (bot.role == "Inocente" && candidate.bot) continue;
                 const float dx = candidate.position.x - bot.position.x;
                 const float dz = candidate.position.z - bot.position.z;
                 const float d2 = dx * dx + dz * dz;
                 if (d2 < best) { best = d2; target = &candidate; }
             }
-            if (!target) {
+            if (!target && bot.role != "Sheriff") {
                 for (auto& candidate : room.players) {
                     if (&candidate == &bot || !candidate.alive) continue;
+                    if (bot.role == "Asesino" && candidate.role == "Asesino") continue;
                     const float dx = candidate.position.x - bot.position.x;
                     const float dz = candidate.position.z - bot.position.z;
                     const float d2 = dx * dx + dz * dz;
@@ -709,7 +712,7 @@ private:
             const float dx = target->position.x - bot.position.x;
             const float dz = target->position.z - bot.position.z;
             const float distance = std::sqrt(dx * dx + dz * dz);
-            if (distance > 1.35f) {
+            if (distance > 1.35f && distance > 0.0001f) {
                 const float step = std::min(2.35f * dt, distance - 1.35f);
                 bot.position.x += (dx / distance) * step;
                 bot.position.z += (dz / distance) * step;
@@ -726,12 +729,17 @@ private:
     void botActions(Room& room, Clock::time_point now) {
         if (room.phase != Phase::Playing) return;
         for (auto& bot : room.players) {
-            if (!bot.bot || !bot.alive || bot.role != "Asesino" ||
+            if (!bot.bot || !bot.alive ||
+                (bot.role != "Asesino" && bot.role != "Sheriff") ||
                 now - bot.lastAction < std::chrono::seconds(3)) continue;
+
+            const bool sheriff = bot.role == "Sheriff";
             Participant* target = nullptr;
-            float best = 2.25f * 2.25f;
+            const float range = sheriff ? 22.f : 2.25f;
+            float best = range * range;
             for (auto& candidate : room.players) {
-                if (candidate.bot || !candidate.alive || candidate.role == "Asesino") continue;
+                if (&candidate == &bot || !candidate.alive) continue;
+                if (sheriff ? candidate.role != "Asesino" : candidate.role == "Asesino") continue;
                 const float dx = candidate.position.x - bot.position.x;
                 const float dy = candidate.position.y - bot.position.y;
                 const float dz = candidate.position.z - bot.position.z;
@@ -741,7 +749,9 @@ private:
             if (target) {
                 eliminate(room, *target);
                 bot.lastAction = now;
-                room.event = "Un bot asesino eliminó a un jugador";
+                room.event = sheriff
+                    ? "El Sheriff controlado por Robad detuvo al asesino"
+                    : "Un bot asesino eliminó a un jugador";
                 evaluateRound(room, now);
                 if (room.phase != Phase::Playing) return;
             }
