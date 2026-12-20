@@ -6,6 +6,7 @@
 #include "../app/src/main/cpp/network/Protocol.h"
 #include "Accounts.h"
 #include "GameList.h"
+#include "MurderMystery.h"
 
 #include <sys/socket.h>
 #include <netinet/in.h>
@@ -38,12 +39,14 @@ namespace {
 struct ClientConn {
     int fd = -1;
     std::string playerName; // empty until logged in
+    std::string gameId;
 };
 
 std::mutex g_clientsMutex;
 std::mutex g_sendMutex;
 std::unordered_map<int, ClientConn> g_clients;
 Accounts* g_accounts = nullptr;
+MurderMystery* g_murderMystery = nullptr;
 
 uint32_t decodeLenBE(const char* bytes) {
     uint8_t a = bytes[0], b = bytes[1], c = bytes[2], d = bytes[3];
@@ -97,6 +100,7 @@ bool validGameId(const std::string& id) {
 }
 
 std::string builtinNativeWorld(const std::string& gameId) {
+    if (MurderMystery::isMurderGame(gameId)) return MurderMystery::buildWorld();
     if (gameId != "classic-baseplate" && gameId != "classic-obby" &&
         gameId != "classic-stairs") return {};
 
@@ -289,11 +293,20 @@ void handleClient(int fd) {
             }
             case proto::MsgType::GameWorldRequest: {
                 std::string playerName;
+                std::string previousGameId;
                 {
                     std::lock_guard<std::mutex> lock(g_clientsMutex);
                     playerName = g_clients[fd].playerName;
+                    previousGameId = g_clients[fd].gameId;
+                    if (!playerName.empty()) g_clients[fd].gameId = payload;
                 }
                 if (playerName.empty()) break;
+                if (g_murderMystery && !previousGameId.empty() && previousGameId != payload) {
+                    g_murderMystery->leave(fd, previousGameId);
+                }
+                if (g_murderMystery && MurderMystery::isMurderGame(payload)) {
+                    g_murderMystery->join(fd, playerName, payload);
+                }
                 printf("[WorldSync] request from %s for game '%s'\\n", playerName.c_str(), payload.c_str());
                 fflush(stdout);
                 // Confirm the request before reading/serializing the world. A current
@@ -309,12 +322,35 @@ void handleClient(int fd) {
             }
             case proto::MsgType::PositionUpdate: {
                 std::string playerName;
+                std::string gameId;
                 {
                     std::lock_guard<std::mutex> lock(g_clientsMutex);
                     playerName = g_clients[fd].playerName;
+                    gameId = g_clients[fd].gameId;
                 }
                 if (playerName.empty()) break; // must be logged in to broadcast position
+                if (g_murderMystery) g_murderMystery->updatePosition(fd, gameId, payload);
                 broadcastExcept(fd, {proto::MsgType::PositionBroadcast, playerName + "," + payload});
+                break;
+            }
+            case proto::MsgType::MurderVote: {
+                std::string gameId;
+                {
+                    std::lock_guard<std::mutex> lock(g_clientsMutex);
+                    if (g_clients[fd].playerName.empty()) break;
+                    gameId = g_clients[fd].gameId;
+                }
+                if (g_murderMystery) g_murderMystery->vote(fd, gameId, payload);
+                break;
+            }
+            case proto::MsgType::MurderAction: {
+                std::string gameId;
+                {
+                    std::lock_guard<std::mutex> lock(g_clientsMutex);
+                    if (g_clients[fd].playerName.empty()) break;
+                    gameId = g_clients[fd].gameId;
+                }
+                if (g_murderMystery) g_murderMystery->action(fd, gameId);
                 break;
             }
             case proto::MsgType::FlingEvent: {
@@ -344,11 +380,19 @@ void handleClient(int fd) {
         }
     }
 
+    std::string leavingGameId;
     {
         std::lock_guard<std::mutex> lock(g_clientsMutex);
-        printf("[-] client disconnected: %s (fd=%d)\n",
-               g_clients[fd].playerName.c_str(), fd);
-        g_clients.erase(fd);
+        auto it = g_clients.find(fd);
+        if (it != g_clients.end()) {
+            leavingGameId = it->second.gameId;
+            printf("[-] client disconnected: %s (fd=%d)\n",
+                   it->second.playerName.c_str(), fd);
+            g_clients.erase(it);
+        }
+    }
+    if (g_murderMystery && !leavingGameId.empty()) {
+        g_murderMystery->leave(fd, leavingGameId);
     }
     close(fd);
 }
@@ -361,6 +405,17 @@ int main(int argc, char** argv) {
 
     Accounts accounts(accountsPath);
     g_accounts = &accounts;
+
+    MurderMystery murderMystery([](int fd, const proto::Message& message) {
+        sendMessage(fd, message);
+    });
+    g_murderMystery = &murderMystery;
+    std::thread([&murderMystery]() {
+        while (true) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(250));
+            murderMystery.tick();
+        }
+    }).detach();
 
     int listenFd = socket(AF_INET, SOCK_STREAM, 0);
     if (listenFd < 0) { perror("socket"); return 1; }
