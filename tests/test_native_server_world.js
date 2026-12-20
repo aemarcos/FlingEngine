@@ -208,16 +208,27 @@ async function main() {
 
     const selectedMap = await nextMatching((m) => m.type === 19, 22000, 'server-selected Neon Plaza world');
     assert.match(selectedMap.payload, /^SPAWN\|0\|1\|0\n/);
-    assert.ok(selectedMap.payload.includes('BLOCK|400|-0.45|0|32|0.45|32'),
-      'The server should send the selected Neon Plaza geometry. Received world prefix: ' +
-      selectedMap.payload.slice(0, 1400));
+    const blockLines = selectedMap.payload.split('\\n')
+      .filter((line) => line.startsWith('BLOCK|'));
+    const hasMapFootprint = (centerX) => blockLines.some((line) => {
+      const values = line.split('|').slice(1, 7).map(Number);
+      return values.length === 6 &&
+        Math.abs(values[0] - centerX) < 0.001 &&
+        Math.abs(values[1] + 0.45) < 0.001 &&
+        Math.abs(values[2]) < 0.001 &&
+        Math.abs(values[3] - 32) < 0.001 &&
+        Math.abs(values[4] - 0.45) < 0.001 &&
+        Math.abs(values[5] - 32) < 0.001;
+    });
+    assert.ok(hasMapFootprint(400),
+      'The server should send the selected Neon Plaza geometry');
     assert.match(selectedMap.payload, /^SPHERE\\|/m,
       'The voted map should include rounded decorative geometry, not only boxes');
     assert.match(selectedMap.payload, /^CYLINDER\\|/m,
       'The voted map should include cylindrical details such as columns and lamps');
-    assert.ok(!selectedMap.payload.includes('BLOCK|120|-0.45|0|32|0.45|32'),
+    assert.ok(!hasMapFootprint(120),
       'Unselected hotel geometry must not be sent');
-    assert.ok(!selectedMap.payload.includes('BLOCK|260|-0.45|0|32|0.45|32'),
+    assert.ok(!hasMapFootprint(260),
       'Unselected mansion geometry must not be sent');
 
     const mapTeleport = await nextMatching((m) => m.type === 18, 5000, 'teleport into voted map');
