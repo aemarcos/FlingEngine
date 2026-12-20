@@ -28,6 +28,7 @@ public final class TermuxServerBootstrap {
 
     public enum LaunchStatus {
         NOT_LOCAL,
+        ALREADY_RUNNING,
         STARTED,
         ALREADY_REQUESTED,
         TERMUX_NOT_INSTALLED,
@@ -47,6 +48,10 @@ public final class TermuxServerBootstrap {
 
     public static LaunchStatus startIfNeeded(Context context, String host, int port) {
         if (!isManagedLocalServer(host, port)) return LaunchStatus.NOT_LOCAL;
+
+        // A server that the user already started in Termux must remain usable
+        // without granting the separate permission needed only for auto-start.
+        if (isTcpAvailable(host, port)) return LaunchStatus.ALREADY_RUNNING;
 
         if (!isTermuxInstalled(context)) return LaunchStatus.TERMUX_NOT_INSTALLED;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
@@ -73,6 +78,15 @@ public final class TermuxServerBootstrap {
             launchRequested.set(false);
             Log.e(TAG, "Termux rejected the automatic server start request.", error);
             return LaunchStatus.START_FAILED;
+        }
+    }
+
+    private static boolean isTcpAvailable(String host, int port) {
+        try (Socket socket = new Socket()) {
+            socket.connect(new InetSocketAddress(host, port), 350);
+            return true;
+        } catch (Exception ignored) {
+            return false;
         }
     }
 

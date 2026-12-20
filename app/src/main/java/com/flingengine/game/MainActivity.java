@@ -1066,6 +1066,7 @@ public class MainActivity extends Activity {
                 connecting = false;
                 connected = ok;
                 socketAuthenticated = false;
+                if (!ok && localTermuxServer) TermuxServerBootstrap.resetLaunchGuard();
                 nextReconnectAtMs = ok ? 0L : SystemClock.uptimeMillis() + 5000L;
                 if (connectButton != null) connectButton.setText("Conectar / Reintentar");
 
@@ -1181,6 +1182,9 @@ public class MainActivity extends Activity {
             if (connected && !nativeConnected) {
                 connected = false;
                 socketAuthenticated = false;
+                if (TermuxServerBootstrap.isManagedLocalServer(serverHost, serverPort)) {
+                    TermuxServerBootstrap.resetLaunchGuard();
+                }
                 if (loggedInUser != null && activePassword != null) {
                     persistActiveSession("socket-disconnect");
                     rememberedUsername = loggedInUser;
@@ -1837,6 +1841,18 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        // RUN_COMMAND may be granted manually in Robad's App Info > Additional permissions.
+        // Recheck it when returning from Settings so the player does not need to reopen Robad.
+        if (termuxPermissionRequestInFlight
+                && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                && checkSelfPermission(TermuxServerBootstrap.RUN_COMMAND_PERMISSION)
+                        == PackageManager.PERMISSION_GRANTED) {
+            termuxPermissionRequestInFlight = false;
+            TermuxServerBootstrap.resetLaunchGuard();
+            if (!offlineMode && !connected && !connecting && hostField != null && portField != null) {
+                connectToServer(false);
+            }
+        }
         if (apiReady && "aemarcos".equalsIgnoreCase(loggedInUser)) handler.removeCallbacks(supportNotificationPoll);
         if (apiReady && "aemarcos".equalsIgnoreCase(loggedInUser)) handler.post(supportNotificationPoll);
         if (apiReady) {
