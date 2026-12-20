@@ -892,7 +892,7 @@ void beginOfflineMurderVote(GameState& gs, android_app* app) {
     murder.phaseTimer = 12.f;
     murder.playerVote = -1;
     murder.votes[0] = murder.votes[1] = murder.votes[2] = 0;
-    for (OfflineBot& bot : gs.offlineBots) {
+    for (size_t i = 0; i < gs.offlineBots.size(); ++i) {
         const int choice = static_cast<int>(nextMurderRandom(gs) % 3u);
         ++murder.votes[choice];
     }
