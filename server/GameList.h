@@ -43,7 +43,7 @@ inline std::vector<GameEntry> publishedGames() {
     const std::vector<GameEntry> builtins = {
         {"classic-baseplate", "Robad Baseplate", "El mundo clásico para explorar y construir.", 0},
         {"classic-obby", "Obby clásico", "Una ruta de plataformas cuadradas y saltos.", 0},
-        {"classic-stairs", "Escaleras 2008", "Una escalera de bloques con movimiento clásico.", 0}
+        {"classic-stairs", "Escaleras 2008", "Una escalera de bloques con movimiento clásico.", 0},\n        {"murder-mystery", "Robad Murder Mystery", "Encuentra al asesino, vota mapas y juega con Sheriff e inocentes.", 0},\n        {"murder-mystery-bots", "Murder Mystery: Prueba con bots", "Entrena en mapas completos contra bots controlados por el servidor.", 0}
     };
     for (const auto& builtin : builtins) {
         if (seen.insert(builtin.id).second) games.push_back(builtin);
