@@ -8,6 +8,8 @@
 
 namespace fling {
 
+enum class PrimitiveShape { Box, Sphere, Cylinder };
+
 struct Block {
     Vec3 center{0.f, 0.f, 0.f};
     Vec3 halfExtents{0.5f, 0.5f, 0.5f};
@@ -16,6 +18,7 @@ struct Block {
     bool crazyCollision = false;
     float flingForceMultiplier = 1.f;
     std::string id;
+    PrimitiveShape shape = PrimitiveShape::Box;
 };
 
 struct CollisionHit {
