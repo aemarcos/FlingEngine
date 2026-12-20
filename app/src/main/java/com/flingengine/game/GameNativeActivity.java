@@ -519,7 +519,7 @@ public class GameNativeActivity extends NativeActivity {
         joiningOverlay = new FrameLayout(this);
         joiningOverlay.setClickable(true);
         joiningOverlay.setFocusable(true);
-        joiningOverlay.setBackgroundColor(0xFF171A55);
+        joiningOverlay.setBackgroundColor(0xFF0C111A);
 
         ImageView background = new ImageView(this);
         Bitmap texture = loadJoiningBackground();
