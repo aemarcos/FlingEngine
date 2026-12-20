@@ -49,6 +49,7 @@ const { normalizePaidObject, settleCreatorPurchase, MAX_CREATOR_OBJECT_PRICE, MI
 const { normalizeAllowedOrigins, isOriginAllowed, sessionTokenDigest, validSessionRecord, createFixedWindowLimiter, clientIpKey } = require('./scripts/security-hardening');
 const { createSessionRecord, publicSession } = require('./scripts/device-sessions');
 const { buildLocalResponse, buildProviderResponse } = require('./scripts/robad-ai');
+const createNativeHttpBridge = require('./scripts/native-http-bridge');
 const { DEFAULT_SYSTEM_SERVICES, normalizeSystemServices, updateSystemServices } = require('./scripts/system-services');
 const { NATIVE_WORLD_MAX_BLOCKS, serializeNativeCatalog, serializeNativeWorld } = require('./scripts/native-game-sync');
 
@@ -2985,6 +2986,11 @@ app.use((req, res, next) => {
 });
 // Studio chunks are saved by sector. Keep ordinary JSON requests bounded to reduce memory exhaustion risk.
 app.use(express.json({ limit: '16mb', strict: true, type: 'application/json' }));
+app.use('/api/native-bridge', createNativeHttpBridge({
+  accountFromRequest,
+  host: process.env.ROBAD_NATIVE_HOST || '127.0.0.1',
+  port: Number(process.env.ROBAD_NATIVE_PORT) || 7777
+}));
 app.use((req, res, next) => {
   if (!systemServices.maintenance || req.method !== 'GET'
       || req.path.startsWith('/api/') || req.path.startsWith('/socket.io/')
