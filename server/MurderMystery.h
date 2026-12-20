@@ -246,7 +246,7 @@ public:
         for (const auto& id : emptyRooms) rooms_.erase(id);
     }
 
-    static std::string buildWorld() {
+    static std::string buildWorld(const std::string& selectedMap = {}) {
         std::ostringstream out;
         out << std::setprecision(8);
         auto box = [&](float x, float y, float z, float hx, float hy, float hz,
@@ -299,6 +299,7 @@ public:
             }
         }
 
+        if (selectedMap.empty() || selectedMap == "grand-hotel") {
         // GRAND HOTEL: stone forecourt, multi-level hotel, windows, awning and lobby.
         const float hx = 120.f;
         box(hx, -.45f, 0, 32, .45f, 32, .42f, .45f, .49f);
@@ -349,6 +350,9 @@ public:
             }
         }
 
+        }
+
+        if (selectedMap.empty() || selectedMap == "moonlit-mansion") {
         // MOONLIT MANSION: pale stone manor, upper balcony, garden paths and pool.
         const float mx = 260.f;
         box(mx, -.45f, 0, 32, .45f, 32, .25f, .31f, .29f);
@@ -388,6 +392,9 @@ public:
             }
         }
 
+        }
+
+        if (selectedMap.empty() || selectedMap == "neon-plaza") {
         // NEON PLAZA: colorful arcade storefronts, central tower and street furniture.
         const float nx = 400.f;
         box(nx, -.45f, 0, 32, .45f, 32, .20f, .24f, .32f);
@@ -425,6 +432,7 @@ public:
             }
         }
 
+        }
         return out.str();
     }
 
@@ -621,11 +629,17 @@ private:
             player.vote.clear();
             player.role = i == murderer ? "Asesino" : (i == sheriff ? "Sheriff" : "Inocente");
             player.position = mapSpawn(room, i);
-            if (!player.bot) sendTeleport(player, player.position);
         }
         room.phase = Phase::Playing;
         room.phaseStarted = now;
         room.event = std::string("Mapa: ") + mapTitle(room.mapId) + " · Encuentra a los demás";
+        const std::string selectedWorld = buildWorld(room.mapId);
+        for (const auto& player : room.players) {
+            if (!player.bot) sendRaw(player.fd, proto::MsgType::MurderMapWorld, selectedWorld);
+        }
+        for (const auto& player : room.players) {
+            if (!player.bot) sendTeleport(player, player.position);
+        }
         sendStates(room);
         broadcastBotPositions(room);
     }
