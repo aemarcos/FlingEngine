@@ -278,6 +278,11 @@ public class GameNativeActivity extends NativeActivity {
             attributes.y = dp(18);
             window.setAttributes(attributes);
         }
+
+        if (presenceGameId != null &&
+                (presenceGameId.equals("murder-mystery") || presenceGameId.equals("murder-mystery-bots"))) {
+            buildMurderMysteryHud();
+        }
     }
 
     private Button createMurderButton(String title, String mapId, int color) {
@@ -469,10 +474,6 @@ public class GameNativeActivity extends NativeActivity {
         if ("moonlit-mansion".equals(id)) return "Moonlit Mansion";
         if ("neon-plaza".equals(id)) return "Neon Plaza";
         return "Lobby Robad";
-        if (presenceGameId != null &&
-                (presenceGameId.equals("murder-mystery") || presenceGameId.equals("murder-mystery-bots"))) {
-            buildMurderMysteryHud();
-        }
     }
 
 
