@@ -63,6 +63,7 @@ import org.json.JSONObject;
 /** FlingEngine login, server settings and published-games menu. */
 public class MainActivity extends Activity {
     private static final int DEFAULT_PORT = 7777;
+    private static final int REQUEST_TERMUX_RUN_COMMAND = 9401;
     private static final String PREFS = "fling_engine_settings";
 
     private final NetBridge net = new NetBridge();
@@ -112,6 +113,7 @@ public class MainActivity extends Activity {
     private boolean authScreenVisible = true;
     private boolean outageScreenVisible = false;
     private boolean offlineMode = false;
+    private boolean termuxPermissionRequestInFlight = false;
     private int connectionGeneration = 0;
     private int graphicsQuality = 0;
     private Bitmap officialAvatarBitmap;
@@ -1019,20 +1021,43 @@ public class MainActivity extends Activity {
             return;
         }
 
+        final boolean localTermuxServer = TermuxServerBootstrap.isManagedLocalServer(host, port);
+        final TermuxServerBootstrap.LaunchStatus termuxLaunchStatus =
+                TermuxServerBootstrap.startIfNeeded(this, host, port);
+        if (termuxLaunchStatus == TermuxServerBootstrap.LaunchStatus.PERMISSION_REQUIRED) {
+            setStatus("Permite a Robad ejecutar comandos en Termux una sola vez para iniciar sus servidores automáticamente.", true);
+            nextReconnectAtMs = SystemClock.uptimeMillis() + 60_000L;
+            if (!termuxPermissionRequestInFlight && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                termuxPermissionRequestInFlight = true;
+                requestPermissions(new String[]{TermuxServerBootstrap.RUN_COMMAND_PERMISSION},
+                        REQUEST_TERMUX_RUN_COMMAND);
+            }
+            return;
+        }
+
         serverHost = host;
         serverPort = port;
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("host", host).putInt("port", port).apply();
         final int attemptGeneration = ++connectionGeneration;
+        final boolean waitForTermux = localTermuxServer
+                && termuxLaunchStatus == TermuxServerBootstrap.LaunchStatus.STARTED;
         connecting = true;
         connected = false;
         socketAuthenticated = false;
         updateAuthControls();
         if (connectButton != null) connectButton.setText("Conectando...");
-        setStatus("Conectando con " + host + ":" + port + "...", false);
+        setStatus(waitForTermux
+                ? "Iniciando Robad automáticamente desde Termux…"
+                : "Conectando con " + host + ":" + port + "...", false);
 
         io.execute(() -> {
             net.nativeDisconnect();
+            boolean termuxReady = true;
+            if (waitForTermux) {
+                termuxReady = TermuxServerBootstrap.waitForTcp(host, port, 45_000L);
+            }
             boolean ok = net.nativeConnect(host, port);
+            final boolean serverStartTimedOut = waitForTermux && !termuxReady;
             runOnUiThread(() -> {
                 if (attemptGeneration != connectionGeneration || offlineMode || isFinishing()) {
                     io.execute(net::nativeDisconnect);
@@ -1043,8 +1068,20 @@ public class MainActivity extends Activity {
                 socketAuthenticated = false;
                 nextReconnectAtMs = ok ? 0L : SystemClock.uptimeMillis() + 5000L;
                 if (connectButton != null) connectButton.setText("Conectar / Reintentar");
-                setStatus(ok ? "Conectado a " + host + ":" + port + ". Ya puedes entrar o registrarte." :
-                        "No se pudo conectar con los servidores de Robad.", !ok);
+
+                String failureMessage;
+                if (ok) {
+                    failureMessage = "Conectado a " + host + ":" + port + ". Ya puedes entrar o registrarte.";
+                } else if (termuxLaunchStatus == TermuxServerBootstrap.LaunchStatus.TERMUX_NOT_INSTALLED) {
+                    failureMessage = "No se encontró Termux. Instálalo o configura la dirección del servidor.";
+                } else if (termuxLaunchStatus == TermuxServerBootstrap.LaunchStatus.START_FAILED) {
+                    failureMessage = "Android rechazó el inicio automático de Termux. Revisa el permiso RUN_COMMAND de Robad.";
+                } else if (serverStartTimedOut) {
+                    failureMessage = "Termux no inició los servidores. Activa allow-external-apps = true en ~/.termux/termux.properties y vuelve a abrir Robad.";
+                } else {
+                    failureMessage = "No se pudo conectar con los servidores de Robad.";
+                }
+                setStatus(failureMessage, !ok);
                 updateAuthControls();
                 if (ok) {
                     if (outageScreenVisible && rememberedUsername == null && loggedInUser == null) showAuthScreen();
@@ -1779,6 +1816,23 @@ public class MainActivity extends Activity {
     @Override protected void onStop() {
         persistActiveSession("onStop");
         super.onStop();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != REQUEST_TERMUX_RUN_COMMAND) return;
+        termuxPermissionRequestInFlight = false;
+        boolean granted = grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        if (granted) {
+            TermuxServerBootstrap.resetLaunchGuard();
+            nextReconnectAtMs = 0L;
+            connectToServer(true);
+        } else {
+            nextReconnectAtMs = SystemClock.uptimeMillis() + 60_000L;
+            setStatus("Permiso no concedido. En Ajustes de Android > Aplicaciones > Robad > Permisos adicionales, permite ejecutar comandos en Termux.", true);
+        }
     }
 
     @Override protected void onResume() {
