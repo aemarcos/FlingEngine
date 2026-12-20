@@ -210,14 +210,13 @@ public:
                     break;
                 }
                 case Phase::Playing: {
-                    moveBots(room, 0.25f, now);
+                    moveBots(room, 0.25f);
                     botActions(room, now);
                     evaluateRound(room, now);
                     if (room.phase == Phase::Playing &&
                         now - room.phaseStarted >= std::chrono::seconds(150)) {
                         finishRound(room, "Se acabó el tiempo: ganaron los inocentes", now);
                     }
-                    broadcastBotPositions(room);
                     break;
                 }
                 case Phase::Intermission: {
@@ -720,7 +719,7 @@ private:
         }
     }
 
-    void moveBots(Room& room, float dt, Clock::time_point now) {
+    void moveBots(Room& room, float dt) {
         if (room.phase != Phase::Playing) return;
         for (auto& bot : room.players) {
             if (!bot.bot || !bot.alive) continue;
