@@ -299,7 +299,7 @@ public:
             }
         }
 
-        if (selectedMap.empty() || selectedMap == "grand-hotel") {
+        if (selectedMap == "grand-hotel") {
         // GRAND HOTEL: stone forecourt, multi-level hotel, windows, awning and lobby.
         const float hx = 120.f;
         box(hx, -.45f, 0, 32, .45f, 32, .42f, .45f, .49f);
@@ -352,7 +352,7 @@ public:
 
         }
 
-        if (selectedMap.empty() || selectedMap == "moonlit-mansion") {
+        if (selectedMap == "moonlit-mansion") {
         // MOONLIT MANSION: pale stone manor, upper balcony, garden paths and pool.
         const float mx = 260.f;
         box(mx, -.45f, 0, 32, .45f, 32, .25f, .31f, .29f);
@@ -394,7 +394,7 @@ public:
 
         }
 
-        if (selectedMap.empty() || selectedMap == "neon-plaza") {
+        if (selectedMap == "neon-plaza") {
         // NEON PLAZA: colorful arcade storefronts, central tower and street furniture.
         const float nx = 400.f;
         box(nx, -.45f, 0, 32, .45f, 32, .20f, .24f, .32f);
