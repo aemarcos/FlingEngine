@@ -568,7 +568,7 @@ public class GameNativeActivity extends NativeActivity {
         joiningThumbnail.setScaleType(ImageView.ScaleType.CENTER_CROP);
         joiningThumbnail.setBackground(rounded(0xFF11182E, 0xFFD6C9FF));
         joiningThumbnail.setClipToOutline(true);
-        joiningThumbnail.setRotation(0f);
+        joiningThumbnail.setRotation(-9f);
         joiningThumbnail.setCameraDistance(dp(1800));
         FrameLayout.LayoutParams thumbnailParams = new FrameLayout.LayoutParams(dp(112), dp(112), Gravity.CENTER);
         thumbnailCard.addView(joiningThumbnail, thumbnailParams);
