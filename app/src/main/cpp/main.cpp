@@ -450,6 +450,25 @@ void handleNetMessages(GameState& gs, android_app* app) {
                 callActivityString(app, "onGameLoadingStatus", "Construyendo el escenario 3D...");
                 applyNativeGameWorld(gs, msg.payload, app);
                 break;
+            case proto::MsgType::MurderState:
+                callActivityString(app, "onMurderMysteryState", msg.payload);
+                break;
+            case proto::MsgType::MurderTeleport: {
+                std::istringstream teleport(msg.payload);
+                float x = 0.f, y = 0.f, z = 0.f;
+                char comma1 = 0, comma2 = 0;
+                if ((teleport >> x >> comma1 >> y >> comma2 >> z) &&
+                    comma1 == ',' && comma2 == ',' &&
+                    std::isfinite(x) && std::isfinite(y) && std::isfinite(z)) {
+                    gs.spawnPosition = {x, y, z};
+                    gs.player.resetToSpawn(gs.spawnPosition);
+                    gs.flingSystem.reset();
+                    gs.jumpQueued = false;
+                    gs.previousAnimState = AnimState::Normal;
+                    LOGI("Murder Mystery server teleport: %.2f %.2f %.2f", x, y, z);
+                }
+                break;
+            }
             case proto::MsgType::Error:
                 failNativeGameWorld(gs, app, msg.payload.empty()
                         ? "El servidor rechazó la petición del mundo."
