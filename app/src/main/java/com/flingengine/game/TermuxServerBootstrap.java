@@ -136,8 +136,15 @@ public final class TermuxServerBootstrap {
                 + "s.on(\"error\",()=>process.exit(1));s.on(\"timeout\",()=>{s.destroy();process.exit(1)})' "
                 + ">/dev/null 2>&1; then TCP_OK=1; fi; "
                 + "if [ \"$WEB_OK\" = 1 ] && [ \"$TCP_OK\" = 1 ]; then exit 0; fi; "
+                + "LOCK_DIR=\"$ROOT/.robad-auto-start.lock\"; "
+                + "if [ -d \"$LOCK_DIR\" ]; then "
+                + "LOCK_PID=\"$(cat \"$LOCK_DIR/pid\" 2>/dev/null || true)\"; "
+                + "if [ -n \"$LOCK_PID\" ] && kill -0 \"$LOCK_PID\" 2>/dev/null; then exit 0; fi; "
+                + "rm -f \"$LOCK_DIR/pid\"; rmdir \"$LOCK_DIR\" 2>/dev/null || true; fi; "
+                + "if ! mkdir \"$LOCK_DIR\" 2>/dev/null; then exit 0; fi; "
                 + "nohup bash \"$ROOT/start-all-termux.sh\" 7777 "
                 + ">> \"$ROOT/robad-auto-start.log\" 2>&1 </dev/null & "
+                + "echo $! > \"$LOCK_DIR/pid\"; "
                 + "echo ROBAD_START_REQUESTED";
     }
 }
