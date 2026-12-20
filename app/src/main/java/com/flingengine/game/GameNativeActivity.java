@@ -21,6 +21,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.util.Log;
+import android.util.Base64;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
@@ -57,6 +58,8 @@ public class GameNativeActivity extends NativeActivity {
     private TextView voiceStatusText;
     private RobadVoiceChat voiceChat;
     private boolean remoteAudioMuted = false;
+    private boolean offlineMode = false;
+    private boolean accessoryLoadStarted = false;
     private static final int REQUEST_GAME_MICROPHONE = 7301;
     private TextView chatTranscript;
     private EditText gameChatInput;
@@ -66,6 +69,7 @@ public class GameNativeActivity extends NativeActivity {
     private TextView joiningStatusText;
     private TextView waitingServerText;
     private ImageView joiningThumbnail;
+    private Bitmap joinBackgroundBitmap;
     private View joiningThumbnailStack;
     private ObjectAnimator joiningThumbnailSpin;
     private boolean joinReadyAnimationStarted;
@@ -113,33 +117,24 @@ public class GameNativeActivity extends NativeActivity {
         hideSystemBars();
         joiningStartedAt = SystemClock.uptimeMillis();
         try { nativeClearAvatarAccessory(); } catch (UnsatisfiedLinkError ignored) { }
+        offlineMode = getIntent().getBooleanExtra("offline_mode", false);
         presenceApiBase = getIntent().getStringExtra("api_base");
         presenceApiToken = getIntent().getStringExtra("api_token");
         presenceGameId = getIntent().getStringExtra("game_id");
         presenceGameTitle = getIntent().getStringExtra("game_title");
         buildOverlay();
         buildJoiningOverlay();
-        if (presenceApiBase != null && presenceApiToken != null
+        if (!offlineMode && presenceApiBase != null && presenceApiToken != null
                 && presenceGameId != null && !presenceGameId.trim().isEmpty()) {
             reportGamePresence(true);
             ui.postDelayed(presenceHeartbeat, 20_000L);
-            voiceChat = new RobadVoiceChat(getApplicationContext(), presenceApiBase,
-                    presenceApiToken, presenceGameId, new RobadVoiceChat.Listener() {
-                @Override public void onVoiceState(String state, boolean active) {
-                    ui.post(() -> updateVoiceUi(state, active));
-                }
-                @Override public void onVoiceError(String error) {
-                    ui.post(() -> {
-                        updateVoiceUi(error, false);
-                        Log.w("RobadVoice", error);
-                    });
-                }
-            });
-            voiceChat.connect();
-            requestMicrophonePermissionForGame();
-            loadEquippedAvatarAccessory();
+            // Do not start WebRTC/Socket.IO while the native renderer is booting.
+            // Voice is initialized only when the player explicitly taps MIC/AUDIO.
+            updateVoiceUi("Chat de voz disponible · pulsa MIC para conectar", false);
         } else {
-            updateVoiceUi("Inicia sesión en Robad para usar la voz.", false);
+            updateVoiceUi(offlineMode
+                    ? "Modo offline · chat de voz desactivado"
+                    : "Inicia sesión en Robad para usar la voz.", false);
         }
 
         BitmapFactory.Options faceOptions = new BitmapFactory.Options();
@@ -273,19 +268,47 @@ public class GameNativeActivity extends NativeActivity {
         }
     }
 
+    private void ensureVoiceChat() {
+        if (offlineMode || voiceChat != null || presenceApiBase == null
+                || presenceApiToken == null || presenceGameId == null || presenceGameId.trim().isEmpty()) return;
+        voiceChat = new RobadVoiceChat(getApplicationContext(), presenceApiBase,
+                presenceApiToken, presenceGameId, new RobadVoiceChat.Listener() {
+            @Override public void onVoiceState(String state, boolean active) {
+                ui.post(() -> updateVoiceUi(state, active));
+            }
+            @Override public void onVoiceError(String error) {
+                ui.post(() -> {
+                    updateVoiceUi(error, false);
+                    Log.w("RobadVoice", error);
+                });
+            }
+        });
+        voiceChat.connect();
+        voiceChat.setRemoteAudioMuted(remoteAudioMuted);
+    }
+
     private void toggleGameMicrophone() {
-        if (voiceChat == null) {
-            updateVoiceUi("Inicia sesión para usar el chat de voz.", false);
+        if (offlineMode) {
+            updateVoiceUi("El chat de voz requiere conexión a Robad.", false);
             return;
         }
-        if (voiceChat.isMicrophoneEnabled()) {
+        if (voiceChat != null && voiceChat.isMicrophoneEnabled()) {
             voiceChat.setMicrophoneEnabled(false);
             updateVoiceUi("Micrófono silenciado", false);
+            return;
+        }
+        if (presenceApiBase == null || presenceApiToken == null || presenceGameId == null) {
+            updateVoiceUi("Inicia sesión en Robad para usar el chat de voz.", false);
             return;
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQUEST_GAME_MICROPHONE);
             updateVoiceUi("Permite el micrófono y vuelve a tocar MIC.", false);
+            return;
+        }
+        ensureVoiceChat();
+        if (voiceChat == null) {
+            updateVoiceUi("No se pudo iniciar el chat de voz.", false);
             return;
         }
         voiceChat.setMicrophoneEnabled(true);
@@ -294,6 +317,7 @@ public class GameNativeActivity extends NativeActivity {
 
     private void toggleRemoteGameAudio() {
         remoteAudioMuted = !remoteAudioMuted;
+        if (!offlineMode) ensureVoiceChat();
         if (voiceChat != null) voiceChat.setRemoteAudioMuted(remoteAudioMuted);
         if (remoteAudioToggleButton != null) {
             remoteAudioToggleButton.setText(remoteAudioMuted ? "AUDIO OFF" : "AUDIO ON");
@@ -471,11 +495,44 @@ public class GameNativeActivity extends NativeActivity {
         chatTranscript.setText(transcript.toString());
     }
 
+    private Bitmap loadJoiningBackground() {
+        if (joinBackgroundBitmap != null && !joinBackgroundBitmap.isRecycled()) {
+            return joinBackgroundBitmap;
+        }
+        try (java.io.InputStream input = getAssets().open("robad_join_background.webp.b64");
+             java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream()) {
+            byte[] buffer = new byte[1024];
+            int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            byte[] encoded = Base64.decode(output.toByteArray(), Base64.DEFAULT);
+            BitmapFactory.Options options = new BitmapFactory.Options();
+            options.inPreferredConfig = Bitmap.Config.RGB_565;
+            options.inScaled = false;
+            joinBackgroundBitmap = BitmapFactory.decodeByteArray(encoded, 0, encoded.length, options);
+        } catch (Exception error) {
+            Log.w("RobadJoin", "No se pudo cargar el fondo suministrado para la pantalla de unión.", error);
+        }
+        return joinBackgroundBitmap;
+    }
+
     private void buildJoiningOverlay() {
         joiningOverlay = new FrameLayout(this);
         joiningOverlay.setClickable(true);
         joiningOverlay.setFocusable(true);
         joiningOverlay.setBackgroundColor(0xFF0C111A);
+
+        ImageView background = new ImageView(this);
+        Bitmap texture = loadJoiningBackground();
+        if (texture != null) background.setImageBitmap(texture);
+        background.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        FrameLayout.LayoutParams backgroundParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        joiningOverlay.addView(background, backgroundParams);
+
+        View tint = new View(this);
+        tint.setBackgroundColor(0x38101855);
+        joiningOverlay.addView(tint, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -492,14 +549,14 @@ public class GameNativeActivity extends NativeActivity {
         backCard.setBackground(rounded(Color.TRANSPARENT, 0xFF627087));
         backCard.setAlpha(0.68f);
         backCard.setRotation(11f);
-        FrameLayout.LayoutParams backCardParams = new FrameLayout.LayoutParams(dp(112), dp(82), Gravity.CENTER);
+        FrameLayout.LayoutParams backCardParams = new FrameLayout.LayoutParams(dp(122), dp(122), Gravity.CENTER);
         thumbnailCard.addView(backCard, backCardParams);
 
         View middleCard = new View(this);
         middleCard.setBackground(rounded(Color.TRANSPARENT, 0xFF778397));
         middleCard.setAlpha(0.56f);
         middleCard.setRotation(-9f);
-        FrameLayout.LayoutParams middleCardParams = new FrameLayout.LayoutParams(dp(112), dp(82), Gravity.CENTER);
+        FrameLayout.LayoutParams middleCardParams = new FrameLayout.LayoutParams(dp(116), dp(116), Gravity.CENTER);
         thumbnailCard.addView(middleCard, middleCardParams);
 
         joiningThumbnail = new ImageView(this);
@@ -509,20 +566,20 @@ public class GameNativeActivity extends NativeActivity {
             joiningThumbnail.setImageResource(R.drawable.classic_town_scene);
         }
         joiningThumbnail.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        joiningThumbnail.setBackground(rounded(0xFF101722, 0xFF101722));
+        joiningThumbnail.setBackground(rounded(0xFF11182E, 0xFFD6C9FF));
         joiningThumbnail.setClipToOutline(true);
         joiningThumbnail.setRotation(-9f);
         joiningThumbnail.setCameraDistance(dp(1800));
-        FrameLayout.LayoutParams thumbnailParams = new FrameLayout.LayoutParams(dp(108), dp(80), Gravity.CENTER);
+        FrameLayout.LayoutParams thumbnailParams = new FrameLayout.LayoutParams(dp(112), dp(112), Gravity.CENTER);
         thumbnailCard.addView(joiningThumbnail, thumbnailParams);
 
         thumbnailCard.setCameraDistance(dp(1800));
-        LinearLayout.LayoutParams thumbnailCardParams = new LinearLayout.LayoutParams(dp(136), dp(102));
-        thumbnailCardParams.topMargin = dp(24);
+        LinearLayout.LayoutParams thumbnailCardParams = new LinearLayout.LayoutParams(dp(142), dp(142));
+        thumbnailCardParams.topMargin = dp(18);
         joiningThumbnailStack = thumbnailCard;
         content.addView(thumbnailCard, thumbnailCardParams);
 
-        // A slow side-to-side yaw gives the image a gentle 3D rocking motion.
+        // A restrained side-to-side 3D turn keeps the square cover readable.
         joiningThumbnailSpin = ObjectAnimator.ofFloat(joiningThumbnail, View.ROTATION_Y, -9f, 9f);
         joiningThumbnailSpin.setDuration(1900L);
         joiningThumbnailSpin.setInterpolator(new AccelerateDecelerateInterpolator());
@@ -579,7 +636,7 @@ public class GameNativeActivity extends NativeActivity {
         joiningDialog.show();
         Window joinWindow = joiningDialog.getWindow();
         if (joinWindow != null) {
-            joinWindow.setBackgroundDrawable(new ColorDrawable(0xFF0C111A));
+            joinWindow.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             joinWindow.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
             joinWindow.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN);
             joinWindow.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
@@ -783,10 +840,14 @@ public class GameNativeActivity extends NativeActivity {
     public void onGameReady() {
         ui.post(() -> {
             if (joiningOverlay == null || joinReadyAnimationStarted) return;
-            if (!gameStartReported) {
+            if (!offlineMode && !gameStartReported) {
                 gameStartReported = true;
                 gameStartedAtElapsed = SystemClock.elapsedRealtime();
                 reportGameStarted();
+            }
+            if (!offlineMode && !accessoryLoadStarted && presenceApiBase != null && presenceApiToken != null) {
+                accessoryLoadStarted = true;
+                ui.postDelayed(this::loadEquippedAvatarAccessory, 600L);
             }
             long elapsed = SystemClock.uptimeMillis() - joiningStartedAt;
             long minimumDisplay = 2100L;

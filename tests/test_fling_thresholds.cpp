@@ -20,8 +20,34 @@ int main() {
     impactPlayer.applyMoveInput({1.f, 0.f, 0.f}, dt);
     impactPlayer.update(impactFling, wallWorld, dt);
     const bool hardImpactTriggered = impactPlayer.anim.state() == AnimState::Flinging;
-    const bool rocketLaunchAndSpin = impactPlayer.body.speed() > 18.f &&
-                                     impactPlayer.body.angularVelocity.length() > 5.f;
+    const bool visibleLaunchAndSpin = impactPlayer.body.speed() > 12.f &&
+                                      impactPlayer.body.angularVelocity.length() > 5.f;
+
+    // A moderate wall hit should trigger, close to a normal running speed.
+    Character moderatePlayer;
+    moderatePlayer.body.position = {0.12f, 0.90f, 0.f};
+    moderatePlayer.body.velocity = {6.0f, 0.f, 0.f};
+    moderatePlayer.applyMoveInput({1.f, 0.f, 0.f}, dt);
+    FlingSystem moderateFling;
+    moderatePlayer.update(moderateFling, wallWorld, dt);
+    const bool moderateImpactTriggered = moderatePlayer.anim.state() == AnimState::Flinging;
+
+    // A contact at walking speed should not automatically trigger Fling.
+    Character walkingPlayer;
+    walkingPlayer.body.position = {0.20f, 0.90f, 0.f};
+    walkingPlayer.body.velocity = {3.8f, 0.f, 0.f};
+    walkingPlayer.applyMoveInput({1.f, 0.f, 0.f}, dt);
+    FlingSystem walkingFling;
+    walkingPlayer.update(walkingFling, wallWorld, dt);
+    const bool walkingContactStayedNormal = walkingPlayer.anim.state() == AnimState::Normal;
+
+    // The same linear impulse spins the body only when applied off-centre.
+    RigidBody offCentreBody;
+    offCentreBody.applyImpulse({0.f, 100.f, 0.f}, {0.2f, 0.f, 0.f});
+    RigidBody centreBody;
+    centreBody.applyImpulse({0.f, 100.f, 0.f}, {0.f, 0.f, 0.f});
+    const bool contactPointCreatesSpin = offCentreBody.angularVelocity.length() > 0.5f &&
+                                         centreBody.angularVelocity.length() < 0.001f;
 
     // An excessive free-flight velocity can also trigger without touching a block.
     PhysicsWorld openWorld;
@@ -50,11 +76,15 @@ int main() {
     noPadFling.update(slowBody, slowAnim, noPadWorld, dt, slowBody.position);
     const bool specialPadDoesNotTrigger = slowAnim.state() == AnimState::Normal;
 
-    std::printf("ordinaryHighSpeedCollision=%s rocketLaunchAndSpin=%s highSpeedMovement=%s legacyPadNoTrigger=%s\n",
+    std::printf("ordinaryHighSpeedCollision=%s visibleLaunchAndSpin=%s moderateImpact=%s walkingContactNoFling=%s contactPointSpin=%s highSpeedMovement=%s legacyPadNoTrigger=%s\n",
         hardImpactTriggered ? "OK" : "FAIL",
-        rocketLaunchAndSpin ? "OK" : "FAIL",
+        visibleLaunchAndSpin ? "OK" : "FAIL",
+        moderateImpactTriggered ? "OK" : "FAIL",
+        walkingContactStayedNormal ? "OK" : "FAIL",
+        contactPointCreatesSpin ? "OK" : "FAIL",
         freeSpeedTriggered ? "OK" : "FAIL",
         specialPadDoesNotTrigger ? "OK" : "FAIL");
-    return hardImpactTriggered && rocketLaunchAndSpin &&
+    return hardImpactTriggered && visibleLaunchAndSpin && moderateImpactTriggered &&
+           walkingContactStayedNormal && contactPointCreatesSpin &&
            freeSpeedTriggered && specialPadDoesNotTrigger ? 0 : 1;
 }

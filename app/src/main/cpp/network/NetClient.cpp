@@ -15,7 +15,8 @@
 
 namespace fling {
 
-bool NetClient::connectToServer(const std::string& host, int port, std::string& errorOut) {
+bool NetClient::connectToServer(const std::string& host, int port, std::string& errorOut,
+                                 const std::atomic<bool>* cancelFlag) {
     disconnect();
     if (host.empty() || port < 1 || port > 65535) {
         errorOut = "host or port is invalid";
@@ -43,7 +44,8 @@ bool NetClient::connectToServer(const std::string& host, int port, std::string& 
     int connectedFlags = 0;
     bool socketConnected = false;
 
-    while (!socketConnected && std::chrono::steady_clock::now() < deadline) {
+    while (!socketConnected && std::chrono::steady_clock::now() < deadline &&
+           !(cancelFlag && cancelFlag->load(std::memory_order_relaxed))) {
         sockFd_ = socket(AF_INET, SOCK_STREAM, 0);
         if (sockFd_ < 0) {
             lastError = errno;
@@ -67,11 +69,12 @@ bool NetClient::connectToServer(const std::string& host, int port, std::string& 
             descriptor.fd = sockFd_;
             descriptor.events = POLLOUT;
 
-            while (std::chrono::steady_clock::now() < deadline) {
+            while (std::chrono::steady_clock::now() < deadline &&
+                   !(cancelFlag && cancelFlag->load(std::memory_order_relaxed))) {
                 const auto remaining = std::chrono::duration_cast<std::chrono::milliseconds>(
                         deadline - std::chrono::steady_clock::now()).count();
                 const int waitMs = static_cast<int>(std::max<std::int64_t>(1,
-                        std::min<std::int64_t>(remaining, 1000)));
+                        std::min<std::int64_t>(remaining, 250)));
                 descriptor.revents = 0;
                 int pollResult = ::poll(&descriptor, 1, waitMs);
                 if (pollResult == 0) continue;
@@ -104,15 +107,18 @@ bool NetClient::connectToServer(const std::string& host, int port, std::string& 
             close(sockFd_);
             sockFd_ = -1;
             if (std::chrono::steady_clock::now() < deadline) {
-                ::poll(nullptr, 0, retryPauseMs);
+                ::poll(nullptr, 0, std::min(retryPauseMs, 100));
             }
         }
     }
 
     freeaddrinfo(res);
     if (!socketConnected) {
-        errorOut = "Termux server did not accept a connection within 50 seconds ("
-                + std::string(std::strerror(lastError)) + ")";
+        const bool cancelled = cancelFlag && cancelFlag->load(std::memory_order_relaxed);
+        errorOut = cancelled
+                ? "connection cancelled"
+                : "Termux server did not accept a connection within 50 seconds ("
+                    + std::string(std::strerror(lastError)) + ")";
         if (sockFd_ >= 0) {
             close(sockFd_);
             sockFd_ = -1;

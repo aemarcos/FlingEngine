@@ -9,6 +9,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.Manifest;
 import android.os.Build;
 import android.content.Intent;
@@ -22,6 +23,11 @@ import android.graphics.Paint;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.BitmapDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.LayerDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.content.res.ColorStateList;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.SystemClock;
@@ -35,6 +41,7 @@ import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageView;
+import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -104,6 +111,11 @@ public class MainActivity extends Activity {
     private volatile long apiSyncGeneration = 0L;
     private boolean authScreenVisible = true;
     private boolean outageScreenVisible = false;
+    private boolean offlineMode = false;
+    private int connectionGeneration = 0;
+    private int graphicsQuality = 0;
+    private Bitmap officialAvatarBitmap;
+    private Bitmap buttonTextureBitmap;
     private final Runnable supportNotificationPoll = new Runnable() {
         @Override public void run() {
             if (isFinishing() || !apiReady || loggedInUser == null || !"aemarcos".equalsIgnoreCase(loggedInUser)) return;
@@ -188,6 +200,7 @@ public class MainActivity extends Activity {
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         serverHost = prefs.getString("host", "127.0.0.1");
         serverPort = prefs.getInt("port", DEFAULT_PORT);
+        graphicsQuality = Math.max(0, Math.min(2, prefs.getInt("graphics_quality", 0)));
         acceptGameDeepLink(getIntent());
         hasRememberedSession = SessionStore.hasStoredSession(this);
         SessionStore.Credentials remembered = SessionStore.load(this);
@@ -284,6 +297,12 @@ public class MainActivity extends Activity {
         settingsParams.topMargin = dp(8);
         root.addView(serverSettings, settingsParams);
 
+        Button offlineButton = actionButton("Probar juegos oficiales sin conexión", Color.rgb(27, 145, 104));
+        offlineButton.setOnClickListener(v -> enterOfflineMode());
+        LinearLayout.LayoutParams offlineParams = new LinearLayout.LayoutParams(-1, dp(50));
+        offlineParams.topMargin = dp(10);
+        root.addView(offlineButton, offlineParams);
+
         // Retain the host/port fields for the existing connection settings dialog.
         LinearLayout hiddenConnectionFields = new LinearLayout(this);
         hiddenConnectionFields.setVisibility(View.GONE);
@@ -370,6 +389,12 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams loginParams = new LinearLayout.LayoutParams(-1, dp(48));
         loginParams.topMargin = dp(9);
         root.addView(login, loginParams);
+
+        Button offline = actionButton("Probar juegos oficiales sin Internet", Color.rgb(27, 145, 104));
+        offline.setOnClickListener(v -> enterOfflineMode());
+        LinearLayout.LayoutParams offlineParams = new LinearLayout.LayoutParams(-1, dp(50));
+        offlineParams.topMargin = dp(10);
+        root.addView(offline, offlineParams);
 
         setContentView(root);
     }
@@ -476,13 +501,14 @@ public class MainActivity extends Activity {
     }
 
     private View buildUi() {
+        FrameLayout page = new FrameLayout(this);
         scrollView = new ScrollView(this);
         scrollView.setFillViewport(true);
         scrollView.setBackgroundColor(Color.rgb(17, 17, 22));
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16), dp(18), dp(16), dp(28));
+        root.setPadding(dp(16), dp(18), dp(16), dp(108));
         scrollView.addView(root);
 
         LinearLayout header = new LinearLayout(this);
@@ -545,15 +571,25 @@ public class MainActivity extends Activity {
         profileLabels.setOrientation(LinearLayout.VERTICAL);
         profileLabels.setPadding(dp(12), 0, 0, 0);
         profileLabels.addView(label("Tu perfil", 18, Color.WHITE, true));
-        profileLabels.addView(label(loggedInUser == null ? "Cuenta de Robad" : loggedInUser,
+        profileLabels.addView(label(offlineMode ? "Invitado · Modo offline"
+                : loggedInUser == null ? "Cuenta de Robad" : loggedInUser,
                 13, Color.rgb(185, 185, 197), false));
         profileRow.addView(profileLabels, new LinearLayout.LayoutParams(0, -2, 1));
         accountCard.addView(profileRow);
-        accountText = label(loggedInUser == null ? "No has iniciado sesión" : "Sesión iniciada",
+        accountText = label(offlineMode ? "Modo offline · juegos oficiales solamente"
+                : loggedInUser == null ? "No has iniciado sesión" : "Sesión iniciada",
                 13, Color.rgb(190, 207, 224), false);
         accountCard.addView(accountText);
         Button changeAccount = actionButton("Cambiar de cuenta", Color.rgb(68, 72, 88));
-        changeAccount.setOnClickListener(v -> signOutAndShowAuth());
+        changeAccount.setOnClickListener(v -> {
+            if (offlineMode) {
+                offlineMode = false;
+                showAuthScreen();
+                connectToServer(false);
+            } else {
+                signOutAndShowAuth();
+            }
+        });
         LinearLayout.LayoutParams changeParams = new LinearLayout.LayoutParams(-1, dp(46));
         changeParams.topMargin = dp(10);
         accountCard.addView(changeAccount, changeParams);
@@ -596,6 +632,8 @@ public class MainActivity extends Activity {
         quickRow.addView(actionTile(R.drawable.profile_button_icon, "Catálogo 3D", () -> openNativeCatalog()));
         quickRow.addView(actionTile(R.drawable.profile_button_icon, "Servicios", () -> openServiceStatus()));
         quickRow.addView(actionTile(R.drawable.profile_button_icon, "Perfil", () -> showProfile()));
+        quickRow.addView(actionTile(R.drawable.settings_button_icon, "Gráficos", () -> showGraphicsSettings()));
+        quickRow.addView(actionTile(R.drawable.play_button_icon, "Modo Offline", () -> enterOfflineMode()));
         quickRow.addView(actionTile(R.drawable.settings_button_icon, "Ajustes", () -> showSettings()));
         quickScroll.addView(quickRow, new HorizontalScrollView.LayoutParams(-2, -2));
         root.addView(quickScroll, new LinearLayout.LayoutParams(-1, -2));
@@ -634,7 +672,10 @@ public class MainActivity extends Activity {
 
         LinearLayout gamesCard = card();
         gamesCard.addView(sectionTitle("JUEGOS PUBLICADOS"));
-        gamesEmptyText = label("Conéctate e inicia sesión para cargar los juegos.", 13, Color.rgb(187, 204, 222), false);
+        gamesEmptyText = label(offlineMode
+                ? "Modo offline: prueba los juegos oficiales incluidos en Robad."
+                : "Conéctate e inicia sesión para cargar los juegos.",
+                13, Color.rgb(187, 204, 222), false);
         gamesEmptyText.setPadding(0, dp(4), 0, dp(8));
         gamesCard.addView(gamesEmptyText);
         gamesContainer = new LinearLayout(this);
@@ -652,7 +693,120 @@ public class MainActivity extends Activity {
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(16), 0, 0);
         root.addView(footer);
-        return scrollView;
+        page.addView(scrollView, new FrameLayout.LayoutParams(-1, -1));
+        FrameLayout.LayoutParams bottomParams = new FrameLayout.LayoutParams(-1, dp(72), Gravity.BOTTOM);
+        bottomParams.setMargins(dp(10), 0, dp(10), dp(8));
+        page.addView(buildOfficialProfileBar(), bottomParams);
+        return page;
+    }
+
+    private View buildOfficialProfileBar() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(10), dp(7), dp(10), dp(7));
+        GradientDrawable glass = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.rgb(54, 91, 125), Color.rgb(19, 42, 65), Color.rgb(12, 29, 47)});
+        glass.setCornerRadius(dp(20));
+        glass.setStroke(dp(1), 0x887BC7F4);
+        bar.setBackground(glass);
+        bar.setElevation(dp(8));
+
+        ImageView avatar = officialAvatarView();
+        LinearLayout.LayoutParams avatarParams = new LinearLayout.LayoutParams(dp(44), dp(44));
+        avatarParams.rightMargin = dp(8);
+        bar.addView(avatar, avatarParams);
+
+        LinearLayout identity = new LinearLayout(this);
+        identity.setOrientation(LinearLayout.VERTICAL);
+        identity.addView(label("Robad  ✓", 14, Color.WHITE, true));
+        identity.addView(label("Cuenta oficial", 10, Color.rgb(190, 221, 244), false));
+        bar.addView(identity, new LinearLayout.LayoutParams(0, -2, 1));
+        identity.setOnClickListener(v -> showOfficialRobadProfile());
+        avatar.setOnClickListener(v -> showOfficialRobadProfile());
+
+        Button home = actionButton("Inicio", Color.rgb(31, 115, 184));
+        home.setOnClickListener(v -> scrollView.smoothScrollTo(0, 0));
+        home.setTextSize(11);
+        LinearLayout.LayoutParams navHome = new LinearLayout.LayoutParams(dp(54), dp(44));
+        navHome.leftMargin = dp(4);
+        bar.addView(home, navHome);
+
+        Button gamesButton = actionButton("Juegos", Color.rgb(31, 145, 104));
+        gamesButton.setOnClickListener(v -> showGames());
+        gamesButton.setTextSize(11);
+        LinearLayout.LayoutParams navGames = new LinearLayout.LayoutParams(dp(56), dp(44));
+        navGames.leftMargin = dp(4);
+        bar.addView(gamesButton, navGames);
+
+        Button profileButton = actionButton("Perfil", Color.rgb(100, 83, 154));
+        profileButton.setOnClickListener(v -> showProfile());
+        profileButton.setTextSize(11);
+        LinearLayout.LayoutParams navProfile = new LinearLayout.LayoutParams(dp(52), dp(44));
+        navProfile.leftMargin = dp(4);
+        bar.addView(profileButton, navProfile);
+        return bar;
+    }
+
+    private Bitmap officialAvatarBitmap() {
+        if (officialAvatarBitmap != null && !officialAvatarBitmap.isRecycled()) return officialAvatarBitmap;
+        try (java.io.InputStream input = getAssets().open("robad_official_avatar.webp.b64");
+             java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream()) {
+            byte[] buffer = new byte[4096];
+            int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            byte[] encoded = Base64.decode(output.toByteArray(), Base64.DEFAULT);
+            officialAvatarBitmap = BitmapFactory.decodeByteArray(encoded, 0, encoded.length);
+        } catch (Exception error) {
+            Log.w("RobadAvatar", "No se pudo cargar el retrato 3D generado de la cuenta oficial.", error);
+        }
+        return officialAvatarBitmap;
+    }
+
+    private Bitmap buttonTextureBitmap() {
+        if (buttonTextureBitmap != null && !buttonTextureBitmap.isRecycled()) return buttonTextureBitmap;
+        try (java.io.InputStream input = getAssets().open("robad_button_texture.webp.b64");
+             java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream()) {
+            byte[] buffer = new byte[2048];
+            int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            byte[] encoded = Base64.decode(output.toByteArray(), Base64.DEFAULT);
+            buttonTextureBitmap = BitmapFactory.decodeByteArray(encoded, 0, encoded.length);
+        } catch (Exception error) {
+            Log.w("RobadTexture", "No se pudo cargar la textura generada de los botones.", error);
+        }
+        return buttonTextureBitmap;
+    }
+
+    private int withAlpha(int color, int alpha) {
+        return (color & 0x00FFFFFF) | ((alpha & 0xFF) << 24);
+    }
+
+    private ImageView officialAvatarView() {
+        ImageView view = new ImageView(this);
+        Bitmap bitmap = officialAvatarBitmap();
+        if (bitmap != null) view.setImageBitmap(bitmap);
+        else view.setImageResource(R.drawable.classic_avatar);
+        view.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        view.setBackground(rounded(Color.rgb(25, 70, 104), 0xFF74D2FF, 16));
+        view.setClipToOutline(true);
+        view.setContentDescription("Avatar 3D de Robad con gorra roja");
+        return view;
+    }
+
+    private void showOfficialRobadProfile() {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setGravity(Gravity.CENTER);
+        card.setPadding(dp(22), dp(16), dp(22), dp(16));
+        ImageView avatar = officialAvatarView();
+        card.addView(avatar, new LinearLayout.LayoutParams(dp(132), dp(132)));
+        TextView title = label("Robad  ✓", 22, Color.WHITE, true);
+        title.setPadding(0, dp(10), 0, dp(3));
+        card.addView(title);
+        card.addView(label("@robad · Cuenta oficial de la plataforma", 13, Color.rgb(194, 219, 238), false));
+        new AlertDialog.Builder(this).setTitle("Perfil oficial").setView(card)
+                .setPositiveButton("Cerrar", null).show();
     }
 
     private LinearLayout card() {
@@ -702,7 +856,29 @@ public class MainActivity extends Activity {
         b.setTextColor(Color.WHITE);
         b.setGravity(Gravity.CENTER);
         b.setPadding(dp(10), 0, dp(10), 0);
-        b.setBackground(rounded(color, 0, 12));
+        GradientDrawable glossy = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{blend(color, Color.WHITE, 0.22f), color, blend(color, Color.BLACK, 0.16f)});
+        glossy.setCornerRadius(dp(12));
+        glossy.setStroke(dp(1), 0x66FFFFFF);
+        Bitmap texture = buttonTextureBitmap();
+        if (texture != null) {
+            BitmapDrawable material = new BitmapDrawable(getResources(), texture);
+            material.setGravity(Gravity.FILL);
+            GradientDrawable colorWash = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                    new int[]{withAlpha(blend(color, Color.WHITE, 0.18f), 0xA8),
+                            withAlpha(color, 0x9A),
+                            withAlpha(blend(color, Color.BLACK, 0.18f), 0xB0)});
+            colorWash.setCornerRadius(dp(12));
+            colorWash.setStroke(dp(1), 0x66FFFFFF);
+            LayerDrawable layers = new LayerDrawable(new Drawable[]{material, colorWash});
+            GradientDrawable mask = new GradientDrawable();
+            mask.setColor(Color.WHITE);
+            mask.setCornerRadius(dp(12));
+            b.setBackground(new RippleDrawable(ColorStateList.valueOf(0x66FFFFFF), layers, mask));
+        } else {
+            b.setBackground(glossy);
+        }
+        b.setElevation(dp(2));
         return b;
     }
 
@@ -764,7 +940,73 @@ public class MainActivity extends Activity {
 
     private int dp(float value) { return (int) (value * getResources().getDisplayMetrics().density + 0.5f); }
 
+    private int blend(int base, int overlay, float amount) {
+        float t = Math.max(0f, Math.min(1f, amount));
+        return Color.rgb(
+                Math.round(Color.red(base) * (1f - t) + Color.red(overlay) * t),
+                Math.round(Color.green(base) * (1f - t) + Color.green(overlay) * t),
+                Math.round(Color.blue(base) * (1f - t) + Color.blue(overlay) * t));
+    }
+
+    private String graphicsQualityName() {
+        return graphicsQuality == 0 ? "Baja" : graphicsQuality == 1 ? "Media" : "Alta";
+    }
+
+    private void showGraphicsSettings() {
+        String[] options = new String[]{
+                "Baja · prioriza estabilidad y batería",
+                "Media · equilibrio visual y rendimiento",
+                "Alta · iluminación 3D completa"
+        };
+        new AlertDialog.Builder(this).setTitle("Gráficos de Robad")
+                .setSingleChoiceItems(options, graphicsQuality, (dialog, which) -> {
+                    graphicsQuality = Math.max(0, Math.min(2, which));
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                            .putInt("graphics_quality", graphicsQuality).apply();
+                    Toast.makeText(this, "Gráficos guardados: " + graphicsQualityName()
+                            + ". Se aplicarán al próximo juego.", Toast.LENGTH_LONG).show();
+                    dialog.dismiss();
+                }).setNegativeButton("Cerrar", null).show();
+    }
+
+    private void enterOfflineMode() {
+        offlineMode = true;
+        connectionGeneration++;
+        connected = false;
+        connecting = false;
+        socketAuthenticated = false;
+        rememberedLoginInFlight = false;
+        pendingPassword = null;
+        apiSyncGeneration++;
+        apiSyncInFlight = false;
+        apiReady = false;
+        apiToken = null;
+        apiBase = null;
+        handler.removeCallbacks(apiSyncRetry);
+        handler.removeCallbacks(friendPresencePoll);
+        handler.removeCallbacks(supportNotificationPoll);
+        nextReconnectAtMs = Long.MAX_VALUE;
+        io.execute(net::nativeDisconnect);
+
+        games.clear();
+        games.add(new String[]{"classic-baseplate", "Robad Baseplate",
+                "Mundo clásico oficial de Robad para explorar sin conexión.", "0"});
+        games.add(new String[]{"classic-obby", "Obby clásico",
+                "Circuito de obstáculos incluido en Robad.", "0"});
+        games.add(new String[]{"classic-stairs", "Escaleras 2008",
+                "Escalera de bloques incluida en Robad.", "0"});
+        authScreenVisible = false;
+        outageScreenVisible = false;
+        showHomeScreen();
+        renderGames();
+        if (gamesContainer != null && gamesContainer.getChildCount() > 0) {
+            gamesContainer.getChildAt(0).performClick();
+        }
+        setStatus("Modo offline activado. No se necesita iniciar sesión ni conectarse a Internet.", false);
+    }
+
     private void connectToServer(boolean fromButton) {
+        offlineMode = false;
         if (connecting) return;
         String host = hostField == null ? serverHost : hostField.getText().toString().trim();
         String portValue = portField == null ? String.valueOf(serverPort) : portField.getText().toString().trim();
@@ -780,6 +1022,7 @@ public class MainActivity extends Activity {
         serverHost = host;
         serverPort = port;
         getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("host", host).putInt("port", port).apply();
+        final int attemptGeneration = ++connectionGeneration;
         connecting = true;
         connected = false;
         socketAuthenticated = false;
@@ -791,6 +1034,10 @@ public class MainActivity extends Activity {
             net.nativeDisconnect();
             boolean ok = net.nativeConnect(host, port);
             runOnUiThread(() -> {
+                if (attemptGeneration != connectionGeneration || offlineMode || isFinishing()) {
+                    io.execute(net::nativeDisconnect);
+                    return;
+                }
                 connecting = false;
                 connected = ok;
                 socketAuthenticated = false;
@@ -868,13 +1115,18 @@ public class MainActivity extends Activity {
         if (registerButton != null) registerButton.setEnabled(connected && !connecting);
         if (loginButton != null) loginButton.setEnabled(connected && !connecting);
         if (connectButton != null) connectButton.setEnabled(!connecting);
-        if (playButton != null) playButton.setEnabled(connected && socketAuthenticated
-                && loggedInUser != null && activePassword != null && apiReady && selectedGameIndex >= 0);
-        if (accountText != null) accountText.setText(loggedInUser == null ? "No has iniciado sesión" :
-                (apiReady ? "Sesión iniciada: " + loggedInUser + " · Robad conectado" : "Sesión nativa: " + loggedInUser + " · Sincronizando Robad…"));
-        if (coinsButton != null) coinsButton.setEnabled(apiReady);
-        if (friendsButton != null) friendsButton.setEnabled(apiReady);
-        if (supportButton != null) supportButton.setEnabled(apiReady);
+        if (playButton != null) playButton.setEnabled(offlineMode
+                ? selectedGameIndex >= 0
+                : connected && socketAuthenticated && loggedInUser != null
+                        && activePassword != null && apiReady && selectedGameIndex >= 0);
+        if (accountText != null) accountText.setText(offlineMode
+                ? "Modo offline · Invitado · sin cuenta ni Internet"
+                : loggedInUser == null ? "No has iniciado sesión"
+                : (apiReady ? "Sesión iniciada: " + loggedInUser + " · Robad conectado"
+                : "Sesión nativa: " + loggedInUser + " · Sincronizando Robad…"));
+        if (coinsButton != null) coinsButton.setEnabled(apiReady && !offlineMode);
+        if (friendsButton != null) friendsButton.setEnabled(apiReady && !offlineMode);
+        if (supportButton != null) supportButton.setEnabled(apiReady && !offlineMode);
     }
 
     private void setStatus(String message, boolean error) {
@@ -906,7 +1158,7 @@ public class MainActivity extends Activity {
                 updateAuthControls();
                 if (hasWindowFocus()) showFatalOutageScreen();
             }
-            if (!connected && !connecting && !isFinishing() &&
+            if (!offlineMode && !connected && !connecting && !isFinishing() &&
                     (outageScreenVisible || hasRememberedSession || rememberedUsername != null ||
                             (loggedInUser != null && activePassword != null)) &&
                     SystemClock.uptimeMillis() >= nextReconnectAtMs) {
@@ -1096,9 +1348,10 @@ public class MainActivity extends Activity {
 
     /** Shows the transparent dot loader before opening the native join screen. */
     private void launchSelectedGame() {
-        if (!connected || loggedInUser == null || activePassword == null ||
+        if ((!offlineMode && (!connected || loggedInUser == null || activePassword == null)) ||
                 selectedGameIndex < 0 || selectedGameIndex >= games.size()) {
-            setStatus("Conecta el servidor, inicia sesión y selecciona un juego.", true);
+            setStatus(offlineMode ? "Selecciona un juego oficial de Robad." :
+                    "Conecta el servidor, inicia sesión y selecciona un juego.", true);
             return;
         }
 
@@ -1195,12 +1448,13 @@ public class MainActivity extends Activity {
     }
 
     private void launchSelectedGameNow() {
-        if (!connected || loggedInUser == null || activePassword == null ||
+        if ((!offlineMode && (!connected || loggedInUser == null || activePassword == null)) ||
                 selectedGameIndex < 0 || selectedGameIndex >= games.size()) {
-            setStatus("Conecta el servidor, inicia sesión y selecciona un juego.", true);
+            setStatus(offlineMode ? "Selecciona un juego oficial de Robad." :
+                    "Conecta el servidor, inicia sesión y selecciona un juego.", true);
             return;
         }
-        persistActiveSession("launchGame");
+        if (!offlineMode) persistActiveSession("launchGame");
         String[] selectedGame = games.get(selectedGameIndex);
         String gameId = selectedGame[0];
         Intent intent = new Intent(this, GameNativeActivity.class);
@@ -1209,8 +1463,10 @@ public class MainActivity extends Activity {
         intent.putExtra("game_thumbnail_res", gameThumbnail(selectedGame));
         intent.putExtra("server_host", serverHost);
         intent.putExtra("server_port", serverPort);
-        intent.putExtra("player_name", loggedInUser);
-        intent.putExtra("player_password", activePassword == null ? "" : activePassword);
+        intent.putExtra("offline_mode", offlineMode);
+        intent.putExtra("graphics_quality", graphicsQuality);
+        intent.putExtra("player_name", offlineMode ? "Invitado" : loggedInUser);
+        intent.putExtra("player_password", offlineMode || activePassword == null ? "" : activePassword);
         if (apiReady && apiBase != null && apiToken != null) {
             intent.putExtra("api_base", apiBase);
             intent.putExtra("api_token", apiToken);
@@ -1400,8 +1656,13 @@ public class MainActivity extends Activity {
 
     private void showGames() {
         scrollView.smoothScrollTo(0, gamesContainer.getTop());
-        if (connected && loggedInUser != null) io.execute(net::nativeRequestGameList);
-        else Toast.makeText(this, "Conecta e inicia sesión para cargar los juegos", Toast.LENGTH_SHORT).show();
+        if (offlineMode) {
+            Toast.makeText(this, "Juegos oficiales disponibles sin conexión.", Toast.LENGTH_SHORT).show();
+        } else if (connected && loggedInUser != null) {
+            io.execute(net::nativeRequestGameList);
+        } else {
+            Toast.makeText(this, "Conecta e inicia sesión para cargar los juegos", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void openAvatarEditor() {
@@ -1456,8 +1717,10 @@ public class MainActivity extends Activity {
     }
 
     private void showProfile() {
-        String name = loggedInUser == null ? "No has iniciado sesión" : "Usuario: " + loggedInUser;
-        new AlertDialog.Builder(this).setTitle("Perfil FlingEngine").setMessage(name + "\nServidor: " + serverHost + ":" + serverPort)
+        String name = offlineMode ? "Invitado · modo offline"
+                : loggedInUser == null ? "No has iniciado sesión" : "Usuario: " + loggedInUser;
+        new AlertDialog.Builder(this).setTitle("Tu perfil").setMessage(name
+                + (offlineMode ? "\nSolo experiencias oficiales locales." : "\nServidor: " + serverHost + ":" + serverPort))
                 .setPositiveButton("Cerrar", null).show();
     }
 
@@ -1494,6 +1757,20 @@ public class MainActivity extends Activity {
         }
     }
 
+    @Override public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        // Keep the existing Activity, account session, socket and selected game.
+        // Android remeasures the current Views without rebuilding the login screen.
+        if (scrollView != null) scrollView.requestLayout();
+    }
+
+    @Override public void onBackPressed() {
+        persistActiveSession("back-to-background");
+        // Back from Home minimises Robad instead of finishing the Activity.
+        // The task stays in Recents and can be restored without signing in again.
+        moveTaskToBack(true);
+    }
+
     @Override protected void onPause() {
         persistActiveSession("onPause");
         super.onPause();
@@ -1518,7 +1795,7 @@ public class MainActivity extends Activity {
         }
         // Returning from a native game may find the home-screen socket closed.
         // Reconnect and authenticate again without asking the player to log in.
-        if (!connected && !connecting && hostField != null && portField != null) {
+        if (!offlineMode && !connected && !connecting && hostField != null && portField != null) {
             connectToServer(false);
         }
     }

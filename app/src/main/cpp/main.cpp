@@ -3,7 +3,10 @@
 #include <jni.h>
 #include <chrono>
 #include <algorithm>
+#include <atomic>
+#include <thread>
 #include <cmath>
+#include <exception>
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
@@ -43,6 +46,14 @@ struct GameState {
 
     bool rendererReady = false;
     bool worldLoaded = false;
+    bool offlineMode = false;
+    bool connectionHandled = false;
+    int graphicsQuality = 0;
+    std::atomic<bool> cancelConnection{false};
+    std::atomic<bool> connectionFinished{false};
+    std::atomic<bool> connectionSucceeded{false};
+    std::thread connectionThread;
+    std::string connectionError;
     bool nativeSocketConnected = false;
     bool loginReceived = false;
     bool loginRequestPending = false;
@@ -73,6 +84,8 @@ struct IntentExtras {
     std::string playerName;
     std::string playerPassword;
     int serverPort = 7777;
+    int graphicsQuality = 0;
+    bool offlineMode = false;
 };
 
 class ScopedJniEnv {
@@ -185,6 +198,7 @@ IntentExtras readIntentExtras(android_app* app) {
             jmethodID getStringExtraMethod = env->GetMethodID(
                 intentClass, "getStringExtra", "(Ljava/lang/String;)Ljava/lang/String;");
             jmethodID getIntExtraMethod = env->GetMethodID(intentClass, "getIntExtra", "(Ljava/lang/String;I)I");
+            jmethodID getBooleanExtraMethod = env->GetMethodID(intentClass, "getBooleanExtra", "(Ljava/lang/String;Z)Z");
             clearJniException(env);
             auto readString = [&](const char* key) -> std::string {
                 if (!getStringExtraMethod) return {};
@@ -216,7 +230,22 @@ IntentExtras readIntentExtras(android_app* app) {
                     env->DeleteLocalRef(key);
                     clearJniException(env);
                 }
+                key = env->NewStringUTF("graphics_quality");
+                if (key) {
+                    extras.graphicsQuality = env->CallIntMethod(intent, getIntExtraMethod, key, 0);
+                    env->DeleteLocalRef(key);
+                    clearJniException(env);
+                }
             }
+            if (getBooleanExtraMethod) {
+                jstring key = env->NewStringUTF("offline_mode");
+                if (key) {
+                    extras.offlineMode = env->CallBooleanMethod(intent, getBooleanExtraMethod, key, JNI_FALSE) == JNI_TRUE;
+                    env->DeleteLocalRef(key);
+                    clearJniException(env);
+                }
+            }
+            extras.graphicsQuality = std::max(0, std::min(2, extras.graphicsQuality));
             env->DeleteLocalRef(intentClass);
         }
         env->DeleteLocalRef(intent);
@@ -263,6 +292,59 @@ void setupWorld(PhysicsWorld& world) {
         addBlock(world, "tree_trunk", {x, 0.80f, 6.f}, {0.22f, 0.80f, 0.22f}, {0.39f, 0.22f, 0.08f}, false);
         addBlock(world, "tree_crown", {x, 2.05f, 6.f}, {0.90f, 0.72f, 0.90f}, {0.10f, 0.48f, 0.15f}, false);
     }
+}
+ 
+void setupOfflineWorld(GameState& gs) {
+    gs.world.clearBlocks();
+    gs.remotePlayers.clear();
+    gs.remoteIndices.clear();
+    gs.flingSystem.reset();
+
+    if (gs.gameId == "classic-obby") {
+        setupWorld(gs.world);
+    } else if (gs.gameId == "classic-stairs") {
+        addBlock(gs.world, "offline_stairs_ground", {0.f, -0.25f, 0.f},
+                 {42.f, 0.25f, 42.f}, {0.22f, 0.57f, 0.24f});
+        addBlock(gs.world, "offline_stairs_spawn", {0.f, 0.02f, -4.f},
+                 {2.1f, 0.02f, 2.1f}, {0.33f, 0.68f, 0.32f}, false);
+        for (int i = 0; i < 12; ++i) {
+            const std::string id = "offline_stair_" + std::to_string(i);
+            const float z = 3.f + static_cast<float>(i) * 2.2f;
+            const float y = 0.24f + static_cast<float>(i) * 0.42f;
+            addBlock(gs.world, id.c_str(), {0.f, y, z},
+                     {2.5f, 0.24f, 1.05f},
+                     i % 2 == 0 ? Vec3{0.16f, 0.48f, 0.88f} : Vec3{0.92f, 0.67f, 0.13f});
+        }
+        addBlock(gs.world, "offline_stairs_finish", {0.f, 5.55f, 30.f},
+                 {5.f, 0.35f, 3.f}, {0.18f, 0.68f, 0.34f});
+    } else {
+        addBlock(gs.world, "offline_baseplate_ground", {0.f, -0.25f, 0.f},
+                 {42.f, 0.25f, 42.f}, {0.23f, 0.58f, 0.22f});
+        addBlock(gs.world, "offline_baseplate_spawn", {0.f, 0.02f, -5.f},
+                 {2.2f, 0.02f, 2.2f}, {0.36f, 0.66f, 0.30f}, false);
+        for (int i = 0; i < 3; ++i) {
+            const std::string id = "offline_classic_block_" + std::to_string(i);
+            addBlock(gs.world, id.c_str(), {-5.f, 0.5f + static_cast<float>(i), 2.f},
+                     {1.f, 0.5f, 1.f}, {0.72f - 0.07f * i, 0.72f - 0.07f * i, 0.68f - 0.07f * i});
+        }
+        for (int i = 0; i < 4; ++i) {
+            const std::string trunk = "offline_tree_trunk_" + std::to_string(i);
+            const std::string crown = "offline_tree_crown_" + std::to_string(i);
+            const float x = -12.f + static_cast<float>(i) * 8.f;
+            addBlock(gs.world, trunk.c_str(), {x, 0.8f, 7.f},
+                     {0.23f, 0.8f, 0.23f}, {0.39f, 0.22f, 0.08f}, false);
+            addBlock(gs.world, crown.c_str(), {x, 2.0f, 7.f},
+                     {0.9f, 0.7f, 0.9f}, {0.10f, 0.48f, 0.15f}, false);
+        }
+    }
+
+    gs.spawnPosition = {0.f, 0.90f, gs.gameId == "classic-stairs" ? -4.f : -5.f};
+    gs.player.resetToSpawn(gs.spawnPosition);
+    gs.worldLoaded = true;
+    gs.worldLoadFailed = false;
+    gs.worldRequestPending = false;
+    gs.worldTransferStarted = false;
+    gs.nativeSocketConnected = false;
 }
 
 Character makeRemoteCharacter(const std::string& name) {
@@ -573,14 +655,14 @@ void onAppCmd(struct android_app* app, int32_t cmd) {
         case APP_CMD_INIT_WINDOW:
             if (app->window) {
                 LOGI("APP_CMD_INIT_WINDOW: initializing EGL/GLES renderer");
-                gs->rendererReady = gs->renderer.init(app->window);
+                gs->rendererReady = gs->renderer.init(app->window, gs->graphicsQuality);
                 if (!gs->rendererReady) {
                     const std::string detail = gs->renderer.lastError().empty()
                             ? "No se pudo crear la superficie OpenGL ES 3." : gs->renderer.lastError();
                     LOGW("renderer initialization failed: %s", detail.c_str());
                     callActivityString(app, "onGameRendererError", detail);
                 } else {
-                    LOGI("EGL/GLES renderer ready; entering gameplay loop at 30 FPS");
+                    LOGI("EGL/GLES renderer ready; graphics quality %d", gs->graphicsQuality);
                 }
             }
             break;
@@ -596,6 +678,14 @@ void onAppCmd(struct android_app* app, int32_t cmd) {
     }
 }
 
+void stopGameState(GameState& gs) {
+    gs.cancelConnection.store(true, std::memory_order_relaxed);
+    if (gs.connectionThread.joinable()) gs.connectionThread.join();
+    setActiveGameChatClient(nullptr);
+    gs.net.disconnect();
+    gs.renderer.shutdown();
+}
+
 } // namespace
 
 void android_main(struct android_app* app) {
@@ -607,43 +697,50 @@ void android_main(struct android_app* app) {
 
     IntentExtras extras = readIntentExtras(app);
     gs.gameId = extras.gameId;
-    gs.player.playerName = extras.playerName;
+    gs.offlineMode = extras.offlineMode;
+    gs.graphicsQuality = extras.graphicsQuality;
+    gs.player.playerName = extras.offlineMode ? "Invitado" : extras.playerName;
     gs.player.resetToSpawn(gs.spawnPosition);
-    LOGI("starting game '%s' as '%s', server %s:%d",
-         extras.gameId.c_str(), extras.playerName.c_str(), extras.serverHost.c_str(), extras.serverPort);
+    LOGI("starting game '%s' as '%s', server %s:%d, offline=%d, graphics=%d",
+         extras.gameId.c_str(), gs.player.playerName.c_str(), extras.serverHost.c_str(),
+         extras.serverPort, extras.offlineMode ? 1 : 0, extras.graphicsQuality);
 
     const auto serverConnectStartedAt = std::chrono::steady_clock::now();
-    std::string netErr;
-    callActivityString(app, "onGameLoadingStatus", "Conectando con el servidor...");
-    if (gs.net.connectToServer(extras.serverHost, extras.serverPort, netErr)) {
-        gs.serverResponseElapsedSeconds = std::chrono::duration<float>(
-                std::chrono::steady_clock::now() - serverConnectStartedAt).count();
-        gs.nativeSocketConnected = true;
-        setActiveGameChatClient(&gs.net);
-        if (!extras.playerName.empty() && !extras.playerPassword.empty()) {
-            // NativeActivity opens its own socket, so it must authenticate this
-            // socket before requesting the selected game's independent world.
-            gs.loginPayload = extras.playerName + "|" + extras.playerPassword;
-            gs.serverResponseElapsedSeconds = 0.f;
-            callActivityString(app, "onGameLoadingStatus", "Autenticando tu cuenta...");
-            gs.net.send({proto::MsgType::Login, gs.loginPayload});
-            gs.loginRequestPending = true;
-            gs.loginRetryCount = 1;
-            gs.loginRetryTimer = 0.f;
-        } else {
-            failNativeGameWorld(gs, app,
-                    "No hay una sesión iniciada. Vuelve al menú de Robad e inicia sesión antes de entrar a un juego.");
-        }
+    if (gs.offlineMode) {
+        callActivityString(app, "onGameLoadingStatus", "Cargando el juego local de Robad...");
+        setupOfflineWorld(gs);
+        callActivityString(app, "onGameLoadingStatus", "Preparando el mundo sin conexión...");
     } else {
-        LOGW("could not connect to server: %s", netErr.c_str());
-        failNativeGameWorld(gs, app,
-                "No se pudo conectar al servidor nativo del juego: " + netErr);
+        callActivityString(app, "onGameLoadingStatus", "Conectando con el servidor...");
+        try {
+            gs.connectionThread = std::thread([&gs, app, host = extras.serverHost, port = extras.serverPort]() {
+                std::string error;
+                bool ok = false;
+                try {
+                    ok = gs.net.connectToServer(host, port, error, &gs.cancelConnection);
+                } catch (const std::exception& failure) {
+                    error = std::string("native connect exception: ") + failure.what();
+                    try { gs.net.disconnect(); } catch (...) { }
+                } catch (...) {
+                    error = "unknown native connect exception";
+                    try { gs.net.disconnect(); } catch (...) { }
+                }
+                gs.connectionError = error;
+                gs.connectionSucceeded.store(ok, std::memory_order_release);
+                gs.connectionFinished.store(true, std::memory_order_release);
+                if (app && app->looper) ALooper_wake(app->looper);
+            });
+        } catch (const std::exception& error) {
+            gs.connectionError = std::string("No se pudo iniciar el hilo de conexión: ") + error.what();
+            gs.connectionSucceeded.store(false, std::memory_order_release);
+            gs.connectionFinished.store(true, std::memory_order_release);
+        }
     }
 
     using Clock = std::chrono::steady_clock;
-    // Conservative 30 FPS cap keeps the PowerVR-class mobile GPU below sustained
-    // load spikes during shader compilation and the first several gameplay frames.
-    constexpr auto frameInterval = std::chrono::microseconds(33333);
+    // Lower graphics presets deliberately reduce both shader cost and frame rate.
+    const int frameIntervalMs = gs.graphicsQuality == 0 ? 50 : (gs.graphicsQuality == 1 ? 40 : 33);
+    const auto frameInterval = std::chrono::microseconds(frameIntervalMs * 1000);
     auto lastTime = Clock::now();
     auto nextFrame = lastTime;
     float joinElapsedSeconds = 0.f;
@@ -672,19 +769,43 @@ void android_main(struct android_app* app) {
             source = nullptr;
             timeoutMs = 0; // drain pending lifecycle/input events without blocking again
             if (app->destroyRequested) {
-                setActiveGameChatClient(nullptr);
-                gs.net.disconnect();
-                gs.renderer.shutdown();
+                stopGameState(gs);
                 return;
             }
         }
 
         if (app->destroyRequested) {
-            setActiveGameChatClient(nullptr);
-            gs.net.disconnect();
-            gs.renderer.shutdown();
+            stopGameState(gs);
             return;
         }
+
+        if (!gs.offlineMode && !gs.connectionHandled &&
+                gs.connectionFinished.load(std::memory_order_acquire)) {
+            gs.connectionHandled = true;
+            if (gs.connectionSucceeded.load(std::memory_order_acquire)) {
+                gs.serverResponseElapsedSeconds = std::chrono::duration<float>(
+                        Clock::now() - serverConnectStartedAt).count();
+                gs.nativeSocketConnected = true;
+                setActiveGameChatClient(&gs.net);
+                if (!extras.playerName.empty() && !extras.playerPassword.empty()) {
+                    gs.loginPayload = extras.playerName + "|" + extras.playerPassword;
+                    gs.serverResponseElapsedSeconds = 0.f;
+                    callActivityString(app, "onGameLoadingStatus", "Autenticando tu cuenta...");
+                    gs.net.send({proto::MsgType::Login, gs.loginPayload});
+                    gs.loginRequestPending = true;
+                    gs.loginRetryCount = 1;
+                    gs.loginRetryTimer = 0.f;
+                } else {
+                    failNativeGameWorld(gs, app,
+                            "No hay una sesión iniciada. Vuelve al menú de Robad e inicia sesión antes de entrar a un juego.");
+                }
+            } else {
+                LOGW("could not connect to server: %s", gs.connectionError.c_str());
+                failNativeGameWorld(gs, app,
+                        "No se pudo conectar al servidor nativo del juego: " + gs.connectionError);
+            }
+        }
+
         // Do not simulate or spin the CPU while Android has no renderable window.
         if (!gs.rendererReady) continue;
 
