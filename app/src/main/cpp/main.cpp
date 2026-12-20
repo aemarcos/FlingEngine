@@ -446,7 +446,12 @@ void applyNativeGameWorld(GameState& gs, const std::string& payload, android_app
             }
             continue;
         }
-        if (fields.size() != 11 || fields[0] != "BLOCK") continue;
+        if (fields.size() != 11) continue;
+        PrimitiveShape shape = PrimitiveShape::Box;
+        if (fields[0] == "SPHERE") shape = PrimitiveShape::Sphere;
+        else if (fields[0] == "CYLINDER") shape = PrimitiveShape::Cylinder;
+        else if (fields[0] != "BLOCK") continue;
+
         float values[10]{};
         bool valid = true;
         for (size_t i = 0; i < 10; ++i) {
@@ -454,13 +459,14 @@ void applyNativeGameWorld(GameState& gs, const std::string& payload, android_app
         }
         if (!valid || values[3] <= 0.f || values[4] <= 0.f || values[5] <= 0.f) continue;
         Block block;
-        block.id = "studio-block-" + std::to_string(blockIndex++);
+        block.id = "studio-primitive-" + std::to_string(blockIndex++);
         block.center = {values[0], values[1], values[2]};
         block.halfExtents = {values[3], values[4], values[5]};
         block.color = {std::max(0.f, std::min(1.f, values[6])),
                        std::max(0.f, std::min(1.f, values[7])),
                        std::max(0.f, std::min(1.f, values[8]))};
         block.collidable = values[9] >= 0.5f;
+        block.shape = shape;
         block.crazyCollision = false;
         block.flingForceMultiplier = 1.f;
         blocks.push_back(std::move(block));
@@ -532,6 +538,30 @@ void handleNetMessages(GameState& gs, android_app* app) {
                 callActivityString(app, "onGameLoadingStatus", "Construyendo el escenario 3D...");
                 applyNativeGameWorld(gs, msg.payload, app);
                 break;
+            case proto::MsgType::MurderState:
+                callActivityString(app, "onMurderMysteryState", msg.payload);
+                break;
+            case proto::MsgType::MurderMapWorld:
+                callActivityString(app, "onGameLoadingStatus", "El servidor está cargando el mapa votado...");
+                applyNativeGameWorld(gs, msg.payload, app);
+                LOGI("loaded server-selected Murder Mystery map for '%s'", gs.gameId.c_str());
+                break;
+            case proto::MsgType::MurderTeleport: {
+                std::istringstream teleport(msg.payload);
+                float x = 0.f, y = 0.f, z = 0.f;
+                char comma1 = 0, comma2 = 0;
+                if ((teleport >> x >> comma1 >> y >> comma2 >> z) &&
+                    comma1 == ',' && comma2 == ',' &&
+                    std::isfinite(x) && std::isfinite(y) && std::isfinite(z)) {
+                    gs.spawnPosition = {x, y, z};
+                    gs.player.resetToSpawn(gs.spawnPosition);
+                    gs.flingSystem.reset();
+                    gs.jumpQueued = false;
+                    gs.previousAnimState = AnimState::Normal;
+                    LOGI("Murder Mystery server teleport: %.2f %.2f %.2f", x, y, z);
+                }
+                break;
+            }
             case proto::MsgType::Error:
                 failNativeGameWorld(gs, app, msg.payload.empty()
                         ? "El servidor rechazó la petición del mundo."

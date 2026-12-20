@@ -24,6 +24,11 @@ enum class MsgType : uint8_t {
     GameWorldRequest = 12,  // authenticated client -> server: game id
     GameWorldResponse = 13, // server -> client: serialized native world
     GameWorldLoading = 14,  // server -> client: acknowledged world request; transfer may take any time
+    MurderState = 15,       // server -> client: phase, server timer, map, role, scores and votes
+    MurderVote = 16,        // client -> server: selected map id
+    MurderAction = 17,      // client -> server: server-validated role action
+    MurderTeleport = 18,    // server -> client: authoritative spawn x,y,z
+    MurderMapWorld = 19,    // server -> client: replace lobby scene with the voted map
     Error = 99,
 };
 
