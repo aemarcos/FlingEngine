@@ -24,7 +24,7 @@ enum class MsgType : uint8_t {
     GameWorldRequest = 12,  // authenticated client -> server: game id
     GameWorldResponse = 13, // server -> client: serialized native world
     GameWorldLoading = 14,  // server -> client: acknowledged world request; transfer may take any time
-    Error = 99,
+    MurderState = 15,       // server -> client: phase, server timer, map, role, scores and votes\n    MurderVote = 16,        // client -> server: selected map id\n    MurderAction = 17,      // client -> server: server-validated role action\n    MurderTeleport = 18,    // server -> client: authoritative spawn x,y,z\n    Error = 99,
 };
 
 struct Message {
