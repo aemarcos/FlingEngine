@@ -453,6 +453,11 @@ void handleNetMessages(GameState& gs, android_app* app) {
             case proto::MsgType::MurderState:
                 callActivityString(app, "onMurderMysteryState", msg.payload);
                 break;
+            case proto::MsgType::MurderMapWorld:
+                callActivityString(app, "onGameLoadingStatus", "El servidor está cargando el mapa votado...");
+                applyNativeGameWorld(gs, msg.payload, app);
+                LOGI("loaded server-selected Murder Mystery map for '%s'", gs.gameId.c_str());
+                break;
             case proto::MsgType::MurderTeleport: {
                 std::istringstream teleport(msg.payload);
                 float x = 0.f, y = 0.f, z = 0.f;
