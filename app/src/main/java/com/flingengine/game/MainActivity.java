@@ -997,6 +997,8 @@ public class MainActivity extends Activity {
                 "Circuito de obstáculos incluido en Robad.", "0"});
         games.add(new String[]{"classic-stairs", "Escaleras 2008",
                 "Escalera de bloques incluida en Robad.", "0"});
+        games.add(new String[]{"murder-mystery", "Murder Mystery",
+                "Rondas locales con 10 bots, roles aleatorios y votación de mapas.", "0"});
         authScreenVisible = false;
         outageScreenVisible = false;
         showHomeScreen();
