@@ -326,7 +326,7 @@ public class GameNativeActivity extends NativeActivity {
         murderHud.addView(heading);
 
         murderPhaseText = new TextView(this);
-        murderPhaseText.setText("CONECTANDO CON EL SERVIDOR");
+        murderPhaseText.setText(offlineMode ? "LOBBY LOCAL" : "CONECTANDO CON EL SERVIDOR");
         murderPhaseText.setTextColor(Color.WHITE);
         murderPhaseText.setTextSize(13);
         murderPhaseText.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
@@ -349,7 +349,9 @@ public class GameNativeActivity extends NativeActivity {
         murderHud.addView(murderRoleText);
 
         murderEventText = new TextView(this);
-        murderEventText.setText("El servidor controla las rondas y los bots.");
+        murderEventText.setText(offlineMode
+                ? "Los 10 bots participan en rondas locales."
+                : "El servidor controla las rondas y los bots.");
         murderEventText.setTextColor(0xFFD3DFEA);
         murderEventText.setTextSize(10);
         murderEventText.setMaxLines(2);
