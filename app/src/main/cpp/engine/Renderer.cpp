@@ -560,7 +560,18 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
         } else {
             shader_.setVec3("uColor", block.color.x, block.color.y, block.color.z);
         }
-        boxMesh_.draw();
+        switch (block.shape) {
+            case PrimitiveShape::Sphere:
+                sphereMesh_.draw();
+                break;
+            case PrimitiveShape::Cylinder:
+                cylinderMesh_.draw();
+                break;
+            case PrimitiveShape::Box:
+            default:
+                boxMesh_.draw();
+                break;
+        }
     }
 
     for (const Character& remote : remotePlayers) drawAvatar(remote, false);
