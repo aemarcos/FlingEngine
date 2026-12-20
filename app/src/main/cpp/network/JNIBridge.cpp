@@ -8,7 +8,9 @@
 #include <algorithm>
 #include <cmath>
 #include <utility>
+#include <deque>
 #include "NetClient.h"
+#include "GameChatBridge.h"
 #include "../engine/FaceTextureBridge.h"
 #include "../engine/AvatarAccessoryBridge.h"
 
@@ -71,11 +73,27 @@ bool consumeAvatarAccessoryMesh(std::vector<float>& vertices,
 namespace {
 std::mutex g_gameChatMutex;
 NetClient* g_gameChatClient = nullptr;
+bool g_offlineGameChatMode = false;
+std::deque<OfflineMurderCommand> g_offlineMurderCommands;
 }
 
 void setActiveGameChatClient(NetClient* client) {
     std::lock_guard<std::mutex> lock(g_gameChatMutex);
     g_gameChatClient = client;
+}
+
+void setOfflineGameChatMode(bool enabled) {
+    std::lock_guard<std::mutex> lock(g_gameChatMutex);
+    g_offlineGameChatMode = enabled;
+    if (!enabled) g_offlineMurderCommands.clear();
+}
+
+bool popOfflineMurderCommand(OfflineMurderCommand& command) {
+    std::lock_guard<std::mutex> lock(g_gameChatMutex);
+    if (g_offlineMurderCommands.empty()) return false;
+    command = std::move(g_offlineMurderCommands.front());
+    g_offlineMurderCommands.pop_front();
+    return true;
 }
 }
 
@@ -176,7 +194,12 @@ Java_com_flingengine_game_GameNativeActivity_nativeMurderVote(JNIEnv* env, jclas
     if (mapId != "grand-hotel" && mapId != "moonlit-mansion" && mapId != "neon-plaza") return;
 
     std::lock_guard<std::mutex> lock(fling::g_gameChatMutex);
-    if (fling::g_gameChatClient && fling::g_gameChatClient->isConnected()) {
+    if (fling::g_offlineGameChatMode) {
+        if (fling::g_offlineMurderCommands.size() < 16) {
+            fling::g_offlineMurderCommands.push_back(
+                    {fling::OfflineMurderCommandType::VoteMap, mapId});
+        }
+    } else if (fling::g_gameChatClient && fling::g_gameChatClient->isConnected()) {
         fling::g_gameChatClient->send({fling::proto::MsgType::MurderVote, mapId});
     }
 }
@@ -184,7 +207,12 @@ Java_com_flingengine_game_GameNativeActivity_nativeMurderVote(JNIEnv* env, jclas
 extern "C" JNIEXPORT void JNICALL
 Java_com_flingengine_game_GameNativeActivity_nativeMurderAction(JNIEnv*, jclass) {
     std::lock_guard<std::mutex> lock(fling::g_gameChatMutex);
-    if (fling::g_gameChatClient && fling::g_gameChatClient->isConnected()) {
+    if (fling::g_offlineGameChatMode) {
+        if (fling::g_offlineMurderCommands.size() < 16) {
+            fling::g_offlineMurderCommands.push_back(
+                    {fling::OfflineMurderCommandType::Action, ""});
+        }
+    } else if (fling::g_gameChatClient && fling::g_gameChatClient->isConnected()) {
         fling::g_gameChatClient->send({fling::proto::MsgType::MurderAction, "tag"});
     }
 }
