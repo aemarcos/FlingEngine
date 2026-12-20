@@ -8,14 +8,14 @@
 
 namespace fling {
 
-struct Block {
+enum class PrimitiveShape { Box, Sphere, Cylinder };\n\nstruct Block {
     Vec3 center{0.f, 0.f, 0.f};
     Vec3 halfExtents{0.5f, 0.5f, 0.5f};
     Vec3 color{0.55f, 0.58f, 0.62f};
     bool collidable = true;
     bool crazyCollision = false;
     float flingForceMultiplier = 1.f;
-    std::string id;
+    std::string id;\n    PrimitiveShape shape = PrimitiveShape::Box;
 };
 
 struct CollisionHit {
