@@ -15,15 +15,17 @@ public:
         bounceEnergyScale_ = 1.f;
     }
 
-    float impactSpeedThreshold = 8.5f;
-    float freeFlightSpeedThreshold = 14.0f;
+    // Moderate collisions now enter the stiff whole-body Fling state, while
+    // ordinary 4.5-stud/s walking contacts stay below the trigger.
+    float impactSpeedThreshold = 4.7f;
+    float freeFlightSpeedThreshold = 11.5f;
     float baseImpulseStrength = 560.f;
     float maxLinearSpeed = 58.f;
     float maxAngularSpeed = 28.f;
     float launchBlockGraceTime = 0.16f;
-    float impactTangentRetention = 0.74f;
-    float impactSpinRetention = 0.76f;
-    float bounceEnergyRetention = 0.78f;
+    float impactTangentRetention = 0.82f;
+    float impactSpinRetention = 0.86f;
+    float bounceEnergyRetention = 0.84f;
 
     void update(RigidBody& body, AnimationController& anim, const PhysicsWorld& world,
                 float dt, const Vec3& previousPosition) {
@@ -78,7 +80,7 @@ public:
                     hit.contactNormal.z * hit.contactNormal.z);
                 const bool cornerImpact = hit.contactNormal.y > 0.08f &&
                                           horizontalNormal > 0.22f &&
-                                          measuredVelocity.y < -6.5f;
+                                          measuredVelocity.y < -4.5f;
                 launchFling(body, anim, hit, normalImpactSpeed, cornerImpact,
                             hit.contactNormal);
             } else if (excessiveFreeSpeed) {
@@ -178,11 +180,12 @@ private:
         if (offset.length() < 0.05f) offset = {0.16f, 0.18f, 0.12f};
         body.applyImpulse(impulse, offset);
 
-        // Three-axis tumble makes the stiff R6 avatar spin visibly even when
-        // the contact point is close to its center.
-        const float spin = std::min(22.f, 7.f + impactSpeed * 0.65f) *
-                           (cornerImpact ? 1.22f : 1.0f);
-        body.angularVelocity += Vec3{spin * 0.72f, spin * 0.94f, -spin * 0.58f};
+        // Contact offset supplies the main spin through the body's inertia.
+        // A small bias keeps near-centre hits visibly tumbling without turning
+        // every collision into a scripted full-speed spin.
+        const float spin = std::min(10.f, 2.f + impactSpeed * 0.35f) *
+                           (cornerImpact ? 1.12f : 0.90f);
+        body.angularVelocity += Vec3{spin * 0.28f, spin * 0.42f, -spin * 0.22f};
 
         clampSpeeds(body);
         launchedFromBlock_ = hit.block;
