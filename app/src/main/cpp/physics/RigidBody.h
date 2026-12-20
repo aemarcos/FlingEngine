@@ -21,9 +21,22 @@ struct RigidBody {
     float height = 1.7f;
 
     void applyImpulse(const Vec3& impulse, const Vec3& contactPointOffset) {
-        velocity += impulse * (1.f / mass);
-        const Vec3 torque = Vec3::cross(contactPointOffset, impulse);
-        angularVelocity += torque * (1.f / mass);
+        const float safeMass = std::max(0.01f, mass);
+        velocity += impulse * (1.f / safeMass);
+
+        // Approximate the classic whole-avatar body as a solid capsule/cylinder.
+        // An off-centre collision creates angular impulse r x J, divided by the
+        // body inertia (not by mass); this keeps spin dependent on hit position.
+        const float safeRadius = std::max(0.01f, radius);
+        const float safeHeight = std::max(height, safeRadius * 2.f);
+        const float transverseInertia = std::max(0.01f,
+                safeMass * (3.f * safeRadius * safeRadius + safeHeight * safeHeight) / 12.f);
+        const float verticalInertia = std::max(0.01f,
+                0.5f * safeMass * safeRadius * safeRadius);
+        const Vec3 angularImpulse = Vec3::cross(contactPointOffset, impulse);
+        angularVelocity.x += angularImpulse.x / transverseInertia;
+        angularVelocity.y += angularImpulse.y / verticalInertia;
+        angularVelocity.z += angularImpulse.z / transverseInertia;
     }
 
     void integrate(float dt, float gravity) {
