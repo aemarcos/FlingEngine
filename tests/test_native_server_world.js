@@ -208,7 +208,7 @@ async function main() {
 
     const selectedMap = await nextMatching((m) => m.type === 19, 22000, 'server-selected Neon Plaza world');
     assert.match(selectedMap.payload, /^SPAWN\|0\|1\|0\n/);
-    const blockLines = selectedMap.payload.split('\\n')
+    const blockLines = selectedMap.payload.split('\n')
       .filter((line) => line.startsWith('BLOCK|'));
     const hasMapFootprint = (centerX) => blockLines.some((line) => {
       const values = line.split('|').slice(1, 7).map(Number);
