@@ -279,11 +279,11 @@ void handleClient(int fd) {
                 if (fields.size() == 2 && g_accounts->checkLogin(fields[0], fields[1])) {
                     std::lock_guard<std::mutex> lock(g_clientsMutex);
                     g_clients[fd].playerName = fields[0];
-                    printf("[Auth] login accepted for %s (fd=%d)\\n", fields[0].c_str(), fd);
+                    printf("[Auth] login accepted for %s (fd=%d)\n", fields[0].c_str(), fd);
                     fflush(stdout);
                     sendMessage(fd, {proto::MsgType::LoginOk, fields[0]});
                 } else {
-                    printf("[Auth] login rejected (fd=%d)\\n", fd);
+                    printf("[Auth] login rejected (fd=%d)\n", fd);
                     fflush(stdout);
                     sendMessage(fd, {proto::MsgType::LoginFail, "invalid credentials"});
                 }
@@ -315,7 +315,7 @@ void handleClient(int fd) {
                 if (g_murderMystery && MurderMystery::isMurderGame(payload)) {
                     g_murderMystery->join(fd, playerName, payload);
                 }
-                printf("[WorldSync] request from %s for game '%s'\\n", playerName.c_str(), payload.c_str());
+                printf("[WorldSync] request from %s for game '%s'\n", playerName.c_str(), payload.c_str());
                 fflush(stdout);
                 // Confirm the request before reading/serializing the world. A current
                 // client can distinguish an older server that ignores message type 12
@@ -323,7 +323,7 @@ void handleClient(int fd) {
                 // arbitrary loading timeout in the Android client.
                 sendMessage(fd, {proto::MsgType::GameWorldLoading, payload});
                 const std::string world = loadNativeGameWorld(payload);
-                printf("[WorldSync] response for '%s': %zu bytes\\n", payload.c_str(), world.size());
+                printf("[WorldSync] response for '%s': %zu bytes\n", payload.c_str(), world.size());
                 fflush(stdout);
                 sendMessage(fd, {proto::MsgType::GameWorldResponse, world});
                 break;
