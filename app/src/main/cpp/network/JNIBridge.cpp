@@ -87,3 +87,27 @@ Java_com_flingengine_game_GameNativeActivity_nativeSendChat(JNIEnv* env, jclass,
         fling::g_gameChatClient->send({fling::proto::MsgType::ChatMessage, clean});
     }
 }
+
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_flingengine_game_GameNativeActivity_nativeMurderVote(JNIEnv* env, jclass, jstring jMapId) {
+    if (!jMapId) return;
+    const char* chars = env->GetStringUTFChars(jMapId, nullptr);
+    if (!chars) return;
+    const std::string mapId(chars);
+    env->ReleaseStringUTFChars(jMapId, chars);
+    if (mapId != "grand-hotel" && mapId != "moonlit-mansion" && mapId != "neon-plaza") return;
+
+    std::lock_guard<std::mutex> lock(fling::g_gameChatMutex);
+    if (fling::g_gameChatClient && fling::g_gameChatClient->isConnected()) {
+        fling::g_gameChatClient->send({fling::proto::MsgType::MurderVote, mapId});
+    }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_flingengine_game_GameNativeActivity_nativeMurderAction(JNIEnv*, jclass) {
+    std::lock_guard<std::mutex> lock(fling::g_gameChatMutex);
+    if (fling::g_gameChatClient && fling::g_gameChatClient->isConnected()) {
+        fling::g_gameChatClient->send({fling::proto::MsgType::MurderAction, "tag"});
+    }
+}
