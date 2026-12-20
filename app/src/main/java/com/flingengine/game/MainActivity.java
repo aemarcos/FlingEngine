@@ -9,6 +9,7 @@ import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.Context;
 import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.Manifest;
 import android.os.Build;
 import android.content.Intent;
@@ -1754,6 +1755,20 @@ public class MainActivity extends Activity {
         } catch (Exception error) {
             Log.e("FlingSession", "Could not persist session during " + reason, error);
         }
+    }
+
+    @Override public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        // Keep the existing Activity, account session, socket and selected game.
+        // Android remeasures the current Views without rebuilding the login screen.
+        if (scrollView != null) scrollView.requestLayout();
+    }
+
+    @Override public void onBackPressed() {
+        persistActiveSession("back-to-background");
+        // Back from Home minimises Robad instead of finishing the Activity.
+        // The task stays in Recents and can be restored without signing in again.
+        moveTaskToBack(true);
     }
 
     @Override protected void onPause() {
