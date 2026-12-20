@@ -132,6 +132,19 @@ async function main() {
       });
     }
 
+    async function nextMatching(predicate, timeoutMs, label) {
+      const deadline = Date.now() + timeoutMs;
+      while (Date.now() < deadline) {
+        try {
+          const message = await nextMessage();
+          if (predicate(message)) return message;
+        } catch (error) {
+          if (!String(error.message).includes('Timed out waiting for native server message')) throw error;
+        }
+      }
+      throw new Error('Timed out waiting for ' + label);
+    }
+
     socket.write(frame(1, 'RobadIntegration|test-password'));
     const login = await nextMessage();
     assert.equal(login.type, 3, 'Registration should authenticate the test socket');
@@ -158,7 +171,78 @@ async function main() {
     assert.ok((builtinResponse.payload.match(/^BLOCK\|/gm) || []).length >= 10,
       'Default Obby fallback must contain its platforms, not just an empty spawn');
 
-    console.log('Native server world checks passed (custom file + built-in Obby fallback).');
+    // The native game catalogue must expose both the full game and its bot test room.
+    socket.write(frame(5, ''));
+    const catalog = await nextMessage();
+    assert.equal(catalog.type, 6, 'Authenticated clients should receive the native game catalogue');
+    assert.match(catalog.payload, /murder-mystery,Robad Murder Mystery/,
+      'Murder Mystery must appear in the published native game list');
+    assert.match(catalog.payload, /murder-mystery-bots,Murder Mystery: Prueba con bots/,
+      'The bot practice room must appear in the published native game list');
+
+    // The bot room starts with a real lobby-only world, then the server owns
+    // the vote timer and streams just the selected map before teleporting.
+    socket.write(frame(12, 'murder-mystery-bots'));
+    const lobbyTeleport = await nextMatching((m) => m.type === 18, 5000, 'Murder Mystery lobby teleport');
+    assert.match(lobbyTeleport.payload, /^0\.000,1\.000,0\.000$/,
+      'Murder Mystery players should first enter the lobby');
+    const lobbyState = await nextMatching((m) => m.type === 15 && m.payload.startsWith('LOBBY|'),
+      5000, 'Murder Mystery lobby state');
+    assert.match(lobbyState.payload, /\|6\|6\|/,
+      'Bot practice room should contain the human player and five server bots');
+    const murderLoading = await nextMatching((m) => m.type === 14, 5000, 'Murder Mystery world acknowledgement');
+    assert.equal(murderLoading.payload, 'murder-mystery-bots');
+    const lobbyWorld = await nextMatching((m) => m.type === 13, 5000, 'Murder Mystery lobby world');
+    assert.match(lobbyWorld.payload, /^SPAWN\|0\|1\|0\n/);
+    assert.ok(!lobbyWorld.payload.includes('BLOCK|120|-0.45|0|32|0.45|32'),
+      'The full map should not be sent before map voting finishes');
+
+    const voteState = await nextMatching((m) => m.type === 15 && m.payload.startsWith('VOTE|'),
+      12000, 'server-controlled map vote phase');
+    assert.match(voteState.payload, /^VOTE\|\d+\|/);
+    socket.write(frame(16, 'neon-plaza'));
+    const updatedVote = await nextMatching((m) => m.type === 15 &&
+      m.payload.startsWith('VOTE|') && m.payload.includes('|0,0,1|'),
+      5000, 'map vote acknowledgement with the selected Neon Plaza count');
+    assert.match(updatedVote.payload, /\|0,0,1\|/);
+
+    const selectedMap = await nextMatching((m) => m.type === 19, 22000, 'server-selected Neon Plaza world');
+    assert.match(selectedMap.payload, /^SPAWN\|0\|1\|0\n/);
+    const mapTeleport = await nextMatching((m) => m.type === 18, 5000, 'teleport into voted map');
+    assert.match(mapTeleport.payload, /^4\d\d\.\d+,1\.050,/,
+      'Players should be teleported only after the selected map is streamed');
+    const playingState = await nextMatching((m) => m.type === 15 && m.payload.startsWith('PLAYING|'),
+      5000, 'Murder Mystery role assignment');
+    assert.equal(playingState.payload.split('|')[2], 'neon-plaza',
+      'The server must retain the voted map id in its authoritative PLAYING state');
+    const blockLines = selectedMap.payload.split('\n')
+      .filter((line) => line.startsWith('BLOCK|'));
+    const hasMapFootprint = (centerX) => blockLines.some((line) => {
+      const values = line.split('|').slice(1, 7).map(Number);
+      return values.length === 6 &&
+        Math.abs(values[0] - centerX) < 0.001 &&
+        Math.abs(values[1] + 0.45) < 0.001 &&
+        Math.abs(values[2]) < 0.001 &&
+        Math.abs(values[3] - 32) < 0.001 &&
+        Math.abs(values[4] - 0.45) < 0.001 &&
+        Math.abs(values[5] - 32) < 0.001;
+    });
+    assert.ok(hasMapFootprint(400),
+      'The server should send the selected Neon Plaza geometry');
+    assert.match(selectedMap.payload, /^SPHERE\|/m,
+      'The voted map should include rounded decorative geometry, not only boxes');
+    assert.match(selectedMap.payload, /^CYLINDER\|/m,
+      'The voted map should include cylindrical details such as columns and lamps');
+    assert.ok(!hasMapFootprint(120),
+      'Unselected hotel geometry must not be sent');
+    assert.ok(!hasMapFootprint(260),
+      'Unselected mansion geometry must not be sent');
+
+    const botPosition = await nextMatching((m) => m.type === 8 && m.payload.startsWith('RobadBot_'),
+      5000, 'server-controlled bot position');
+    assert.match(botPosition.payload, /^RobadBot_\d+,/);
+
+    console.log('Native server checks passed (custom world, built-ins, lobby, server map vote, map streaming, roles and bots).');
   } finally {
     if (socket) socket.destroy();
     child.kill('SIGTERM');
