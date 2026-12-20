@@ -1508,6 +1508,7 @@ void onAppCmd(struct android_app* app, int32_t cmd) {
 void stopGameState(GameState& gs) {
     gs.cancelConnection.store(true, std::memory_order_relaxed);
     if (gs.connectionThread.joinable()) gs.connectionThread.join();
+    setOfflineGameChatMode(false);
     setActiveGameChatClient(nullptr);
     gs.net.disconnect();
     gs.renderer.shutdown();
@@ -1525,6 +1526,7 @@ void android_main(struct android_app* app) {
     IntentExtras extras = readIntentExtras(app);
     gs.gameId = extras.gameId;
     gs.offlineMode = extras.offlineMode;
+    setOfflineGameChatMode(gs.offlineMode && gs.gameId == "murder-mystery");
     gs.graphicsQuality = extras.graphicsQuality;
     gs.player.playerName = extras.offlineMode ? "Invitado" : extras.playerName;
     gs.player.resetToSpawn(gs.spawnPosition);
@@ -1537,6 +1539,7 @@ void android_main(struct android_app* app) {
         callActivityString(app, "onGameLoadingStatus", "Cargando el juego local de Robad...");
         setupOfflineWorld(gs);
         showJavaChatMessage(app, "Robad: 10 bots se unieron a tu partida offline.");
+        initializeOfflineMurder(gs, app);
         callActivityString(app, "onGameLoadingStatus", "Preparando el mundo sin conexión...");
     } else {
         callActivityString(app, "onGameLoadingStatus", "Conectando con el servidor...");
@@ -1712,6 +1715,7 @@ void android_main(struct android_app* app) {
 
         if (gs.offlineMode) {
             updateOfflineBots(gs, dt, app);
+            updateOfflineMurder(gs, dt, app);
         } else {
             for (Character& remote : gs.remotePlayers) remote.updateRemoteVisual(dt);
         }
