@@ -222,9 +222,9 @@ async function main() {
     });
     assert.ok(hasMapFootprint(400),
       'The server should send the selected Neon Plaza geometry');
-    assert.match(selectedMap.payload, /^SPHERE\\|/m,
+    assert.match(selectedMap.payload, /^SPHERE\|/m,
       'The voted map should include rounded decorative geometry, not only boxes');
-    assert.match(selectedMap.payload, /^CYLINDER\\|/m,
+    assert.match(selectedMap.payload, /^CYLINDER\|/m,
       'The voted map should include cylindrical details such as columns and lamps');
     assert.ok(!hasMapFootprint(120),
       'Unselected hotel geometry must not be sent');
