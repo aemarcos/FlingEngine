@@ -98,13 +98,13 @@ jobs:
             echo "FLINGENGINE_KEY_PASSWORD=$FLINGENGINE_KEYSTORE_PASSWORD"
           } >> "$GITHUB_ENV"
 
-      - name: Compile Robad 0.5.27 debug APK, signed release APK and Play-ready Android App Bundle
+      - name: Compile Robad 0.5.28 debug APK, signed release APK and Play-ready Android App Bundle
         run: bash ./gradlew --no-daemon --stacktrace clean assembleDebug assembleRelease bundleRelease
 
       - name: Upload debug APK for device testing
         uses: actions/upload-artifact@v4
         with:
-          name: Robad-v0.5.27-debug-apk
+          name: Robad-v0.5.28-debug-apk
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
@@ -112,7 +112,7 @@ jobs:
       - name: Upload signed release APK
         uses: actions/upload-artifact@v4
         with:
-          name: Robad-v0.5.27-release-apk
+          name: Robad-v0.5.28-release-apk
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
@@ -120,7 +120,7 @@ jobs:
       - name: Upload signed Play-ready AAB
         uses: actions/upload-artifact@v4
         with:
-          name: Robad-v0.5.27-release-aab
+          name: Robad-v0.5.28-release-aab
           path: app/build/outputs/bundle/release/*.aab
           if-no-files-found: error
           retention-days: 14
