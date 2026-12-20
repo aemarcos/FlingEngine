@@ -403,7 +403,7 @@ public:
         box(mx, .02f, 0, 23, .03f, 23, .48f, .52f, .45f, false);
         box(mx, 3.4f, -1.f, 12.f, 3.4f, 9.f, .79f, .79f, .72f);
         box(mx, 7.2f, -1.f, 12.4f, .36f, 9.4f, .18f, .20f, .24f, false);
-        box(mx, 6.0f, -11.2f, 6.2f, .26f, .26f, 2.4f, .87f, .84f, .70f, false);
+        box(mx, 6.0f, -11.2f, 6.2f, .26f, 2.4f, .87f, .84f, .70f, false);
         box(mx - 14.f, 2.5f, -2.f, 3.5f, 2.5f, 8.f, .74f, .74f, .68f);
         box(mx + 14.f, 2.5f, -2.f, 3.5f, 2.5f, 8.f, .74f, .74f, .68f);
         for (int level = 0; level < 2; ++level) {
