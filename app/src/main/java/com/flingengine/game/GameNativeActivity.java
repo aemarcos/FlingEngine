@@ -25,6 +25,7 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.view.animation.AccelerateDecelerateInterpolator;
+import android.widget.Button;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
@@ -42,6 +43,15 @@ public class GameNativeActivity extends NativeActivity {
     private final Handler ui = new Handler(Looper.getMainLooper());
     private final ArrayDeque<String> chatLines = new ArrayDeque<>();
     private TextView chatPanel;
+    private LinearLayout murderHud;
+    private TextView murderPhaseText;
+    private TextView murderRoleText;
+    private TextView murderEventText;
+    private TextView murderMapText;
+    private Button murderVoteHotel;
+    private Button murderVoteMansion;
+    private Button murderVoteNeon;
+    private Button murderActionButton;
     private FrameLayout overlayRoot;
     private FrameLayout joiningOverlay;
     private Dialog joiningDialog;
@@ -82,6 +92,8 @@ public class GameNativeActivity extends NativeActivity {
 
     private static native void nativeSendChat(String message);
     private static native void nativeSetFaceBitmap(Bitmap bitmap);
+    private static native void nativeMurderVote(String mapId);
+    private static native void nativeMurderAction();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -167,6 +179,203 @@ public class GameNativeActivity extends NativeActivity {
         chatParams.leftMargin = dp(12);
         chatParams.topMargin = dp(112);
         overlayRoot.addView(chatPanel, chatParams);
+
+        if (presenceGameId != null &&
+                (presenceGameId.equals("murder-mystery") || presenceGameId.equals("murder-mystery-bots"))) {
+            buildMurderMysteryHud();
+        }
+    }
+
+    private Button createMurderButton(String title, String mapId, int color) {
+        Button button = new Button(this);
+        button.setText(title);
+        button.setAllCaps(false);
+        button.setTextColor(Color.WHITE);
+        button.setTextSize(10);
+        button.setMinHeight(dp(32));
+        button.setMinimumHeight(dp(32));
+        button.setPadding(dp(4), 0, dp(4), 0);
+        button.setBackground(rounded(color, 0x665B7696));
+        if (mapId != null) {
+            button.setOnClickListener(v -> {
+                try {
+                    nativeMurderVote(mapId);
+                    button.setAlpha(0.72f);
+                    ui.postDelayed(() -> button.setAlpha(1f), 280L);
+                } catch (UnsatisfiedLinkError | RuntimeException error) {
+                    Log.e("MurderMystery", "No se pudo enviar el voto", error);
+                }
+            });
+        }
+        return button;
+    }
+
+    private void buildMurderMysteryHud() {
+        murderHud = new LinearLayout(this);
+        murderHud.setOrientation(LinearLayout.VERTICAL);
+        murderHud.setPadding(dp(11), dp(9), dp(11), dp(9));
+        murderHud.setBackground(rounded(0xE8172435, 0xAA6EA6D8));
+        murderHud.setElevation(dp(8));
+        murderHud.setClickable(true);
+        murderHud.setFocusable(false);
+
+        TextView heading = new TextView(this);
+        heading.setText("ROBAD  /  MURDER MYSTERY");
+        heading.setTextColor(0xFFBBDFFF);
+        heading.setTextSize(10);
+        heading.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        murderHud.addView(heading);
+
+        murderPhaseText = new TextView(this);
+        murderPhaseText.setText("CONECTANDO CON EL SERVIDOR");
+        murderPhaseText.setTextColor(Color.WHITE);
+        murderPhaseText.setTextSize(13);
+        murderPhaseText.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        murderPhaseText.setPadding(0, dp(3), 0, 0);
+        murderHud.addView(murderPhaseText);
+
+        murderMapText = new TextView(this);
+        murderMapText.setText("Preparando lobby");
+        murderMapText.setTextColor(0xFF9DB6CF);
+        murderMapText.setTextSize(10);
+        murderMapText.setPadding(0, dp(2), 0, 0);
+        murderHud.addView(murderMapText);
+
+        murderRoleText = new TextView(this);
+        murderRoleText.setText("ROL: PENDIENTE");
+        murderRoleText.setTextColor(0xFFFFD58B);
+        murderRoleText.setTextSize(11);
+        murderRoleText.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        murderRoleText.setPadding(0, dp(4), 0, 0);
+        murderHud.addView(murderRoleText);
+
+        murderEventText = new TextView(this);
+        murderEventText.setText("El servidor controla las rondas y los bots.");
+        murderEventText.setTextColor(0xFFD3DFEA);
+        murderEventText.setTextSize(10);
+        murderEventText.setMaxLines(2);
+        murderEventText.setPadding(0, dp(3), 0, dp(5));
+        murderHud.addView(murderEventText);
+
+        LinearLayout voteRow = new LinearLayout(this);
+        voteRow.setOrientation(LinearLayout.HORIZONTAL);
+        voteRow.setGravity(Gravity.CENTER);
+        murderVoteHotel = createMurderButton("Hotel 0", "grand-hotel", 0xFF315B7C);
+        murderVoteMansion = createMurderButton("Mansión 0", "moonlit-mansion", 0xFF53634F);
+        murderVoteNeon = createMurderButton("Neón 0", "neon-plaza", 0xFF663D78);
+        voteRow.addView(murderVoteHotel, new LinearLayout.LayoutParams(0, dp(34), 1f));
+        LinearLayout.LayoutParams mansionParams = new LinearLayout.LayoutParams(0, dp(34), 1f);
+        mansionParams.leftMargin = dp(4);
+        voteRow.addView(murderVoteMansion, mansionParams);
+        LinearLayout.LayoutParams neonParams = new LinearLayout.LayoutParams(0, dp(34), 1f);
+        neonParams.leftMargin = dp(4);
+        voteRow.addView(murderVoteNeon, neonParams);
+        murderHud.addView(voteRow);
+        voteRow.setVisibility(View.GONE);
+
+        murderActionButton = createMurderButton("USAR HABILIDAD", null, 0xFF9A4D35);
+        LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(-1, dp(36));
+        actionParams.topMargin = dp(5);
+        murderHud.addView(murderActionButton, actionParams);
+        murderActionButton.setVisibility(View.GONE);
+        murderActionButton.setOnClickListener(v -> {
+            murderActionButton.setEnabled(false);
+            try {
+                nativeMurderAction();
+            } catch (UnsatisfiedLinkError | RuntimeException error) {
+                Log.e("MurderMystery", "No se pudo enviar la acción", error);
+            }
+            ui.postDelayed(() -> {
+                if (murderActionButton != null) murderActionButton.setEnabled(true);
+            }, 900L);
+        });
+
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(dp(238), -2,
+                Gravity.TOP | Gravity.RIGHT);
+        params.topMargin = dp(10);
+        params.rightMargin = dp(10);
+        overlayRoot.addView(murderHud, params);
+        murderHud.setTag(voteRow);
+    }
+
+    /** Server-owned phase, timer, role, elimination count and map vote UI. */
+    public void onMurderMysteryState(String encoded) {
+        ui.post(() -> {
+            if (murderHud == null || encoded == null) return;
+            String[] fields = encoded.split("\\|", -1);
+            if (fields.length < 9) return;
+
+            String phase = fields[0];
+            int seconds;
+            int alive;
+            int total;
+            try {
+                seconds = Integer.parseInt(fields[1]);
+                alive = Integer.parseInt(fields[4]);
+                total = Integer.parseInt(fields[5]);
+            } catch (NumberFormatException invalidState) {
+                return;
+            }
+            String mapId = fields[2];
+            String role = fields[3];
+            String event = fields[6];
+            String[] voteCounts = fields[7].split(",", -1);
+            boolean selfAlive = "1".equals(fields[8]);
+            int hotelVotes = voteCounts.length > 0 ? safeInt(voteCounts[0]) : 0;
+            int mansionVotes = voteCounts.length > 1 ? safeInt(voteCounts[1]) : 0;
+            int neonVotes = voteCounts.length > 2 ? safeInt(voteCounts[2]) : 0;
+
+            String phaseLabel;
+            if ("LOBBY".equals(phase)) phaseLabel = "LOBBY  ·  " + (seconds > 0 ? seconds + " s" : "ESPERANDO");
+            else if ("VOTE".equals(phase)) phaseLabel = "VOTACIÓN  ·  " + seconds + " s";
+            else if ("PLAYING".equals(phase)) phaseLabel = "RONDA EN CURSO  ·  " + seconds + " s";
+            else phaseLabel = "RESULTADOS  ·  " + seconds + " s";
+            murderPhaseText.setText(phaseLabel);
+            murderMapText.setText(mapTitle(mapId) + "    ·    " + alive + "/" + total + " activos");
+
+            String roleLabel = role;
+            if ("Asesino".equals(role)) roleLabel = "ASESINO";
+            else if ("Sheriff".equals(role)) roleLabel = "SHERIFF";
+            else if ("Inocente".equals(role)) roleLabel = "INOCENTE";
+            else if ("Espectador".equals(role)) roleLabel = "ESPECTADOR";
+            if (!selfAlive && "PLAYING".equals(phase)) roleLabel += "  ·  ELIMINADO";
+            murderRoleText.setText("ROL: " + roleLabel);
+            murderRoleText.setTextColor("Asesino".equals(role) ? 0xFFFF8585 :
+                    ("Sheriff".equals(role) ? 0xFFFFD58B : 0xFFB8D7F4));
+            murderEventText.setText(event);
+
+            View voteRow = (View) ((LinearLayout) murderHud).getChildAt(5);
+            if ("VOTE".equals(phase)) {
+                voteRow.setVisibility(View.VISIBLE);
+                murderVoteHotel.setText("Hotel " + hotelVotes);
+                murderVoteMansion.setText("Mansión " + mansionVotes);
+                murderVoteNeon.setText("Neón " + neonVotes);
+            } else {
+                voteRow.setVisibility(View.GONE);
+            }
+
+            boolean canAct = "PLAYING".equals(phase) && selfAlive &&
+                    ("Sheriff".equals(role) || "Asesino".equals(role));
+            murderActionButton.setVisibility(canAct ? View.VISIBLE : View.GONE);
+            if (canAct) {
+                murderActionButton.setText("Asesino".equals(role)
+                        ? "ETIQUETAR OBJETIVO" : "SHERIFF  ·  MARCAR AL ASESINO");
+                murderActionButton.setBackground(rounded(
+                        "Asesino".equals(role) ? 0xFF8C3445 : 0xFF8A6630, 0x887FA5C7));
+            }
+        });
+    }
+
+    private int safeInt(String value) {
+        try { return Integer.parseInt(value); }
+        catch (NumberFormatException ignored) { return 0; }
+    }
+
+    private String mapTitle(String id) {
+        if ("grand-hotel".equals(id)) return "Grand Hotel";
+        if ("moonlit-mansion".equals(id)) return "Moonlit Mansion";
+        if ("neon-plaza".equals(id)) return "Neon Plaza";
+        return "Lobby Robad";
     }
 
     private void buildJoiningOverlay() {
