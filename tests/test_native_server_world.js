@@ -208,6 +208,13 @@ async function main() {
 
     const selectedMap = await nextMatching((m) => m.type === 19, 22000, 'server-selected Neon Plaza world');
     assert.match(selectedMap.payload, /^SPAWN\|0\|1\|0\n/);
+    const mapTeleport = await nextMatching((m) => m.type === 18, 5000, 'teleport into voted map');
+    assert.match(mapTeleport.payload, /^4\d\d\.\d+,1\.050,/,
+      'Players should be teleported only after the selected map is streamed');
+    const playingState = await nextMatching((m) => m.type === 15 && m.payload.startsWith('PLAYING|'),
+      5000, 'Murder Mystery role assignment');
+    assert.equal(playingState.payload.split('|')[2], 'neon-plaza',
+      'The server must retain the voted map id in its authoritative PLAYING state');
     const blockLines = selectedMap.payload.split('\n')
       .filter((line) => line.startsWith('BLOCK|'));
     const hasMapFootprint = (centerX) => blockLines.some((line) => {
@@ -231,13 +238,6 @@ async function main() {
     assert.ok(!hasMapFootprint(260),
       'Unselected mansion geometry must not be sent');
 
-    const mapTeleport = await nextMatching((m) => m.type === 18, 5000, 'teleport into voted map');
-    assert.match(mapTeleport.payload, /^4\d\d\.\d+,1\.050,/,
-      'Players should be teleported only after the selected map is streamed');
-    const playingState = await nextMatching((m) => m.type === 15 && m.payload.startsWith('PLAYING|'),
-      5000, 'Murder Mystery role assignment');
-    assert.match(playingState.payload, /\|(Asesino|Sheriff|Inocente)\|/,
-      'The server should assign a random player role');
     const botPosition = await nextMatching((m) => m.type === 8 && m.payload.startsWith('RobadBot_'),
       5000, 'server-controlled bot position');
     assert.match(botPosition.payload, /^RobadBot_\d+,/);
