@@ -18,7 +18,7 @@ contains(main, /setOfflineGameChatMode\(gs\.offlineMode\s*&&\s*gs\.gameId\s*==\s
   'Only offline Murder Mystery may enable the local HUD command queue.');
 contains(main, /initializeOfflineMurder\(gs,\s*app\)/, 'Offline Murder Mystery must initialize its local rounds.');
 contains(main, /updateOfflineMurder\(gs,\s*dt,\s*app\)/, 'Offline Murder Mystery must update without a server tick.');
-contains(main, /gs\.offlineBots\.size\(\)\s*\+\s*1/, 'The player and ten bots must participate in role assignment.');
+contains(main, /offlineBots\\.size\\(\\)\\)\\s*\\+\\s*1/, 'The player and ten bots must participate in role assignment.');
 contains(main, /murder\.phaseTimer\s*=\s*180\.f/, 'Offline rounds must use a local round timer.');
 contains(main, /murder\.phaseTimer\s*=\s*12\.f/, 'Offline map voting must have its own timer.');
 contains(main, /"grand-hotel".*"moonlit-mansion".*"neon-plaza"/s, 'All three offline maps must be available.');
