@@ -359,7 +359,7 @@ public class GameNativeActivity extends NativeActivity {
             murderActionButton.setVisibility(canAct ? View.VISIBLE : View.GONE);
             if (canAct) {
                 murderActionButton.setText("Asesino".equals(role)
-                        ? "ETIQUETAR OBJETIVO" : "SHERIFF  ·  MARCAR AL ASESINO");
+                        ? "ETIQUETAR OBJETIVO" : "SHERIFF  ·  DISPARAR AL ASESINO");
                 murderActionButton.setBackground(rounded(
                         "Asesino".equals(role) ? 0xFF8C3445 : 0xFF8A6630, 0x887FA5C7));
             }
