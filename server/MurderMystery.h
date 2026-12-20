@@ -1,6 +1,7 @@
 #pragma once
 
 #include "../app/src/main/cpp/network/Protocol.h"
+#include "../app/src/main/cpp/math/Vec3.h"
 
 #include <algorithm>
 #include <array>
@@ -8,6 +9,8 @@
 #include <cmath>
 #include <cstdint>
 #include <functional>
+#include <limits>
+#include <mutex>
 #include <iomanip>
 #include <random>
 #include <sstream>
