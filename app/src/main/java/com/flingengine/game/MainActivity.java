@@ -1066,6 +1066,7 @@ public class MainActivity extends Activity {
                 connecting = false;
                 connected = ok;
                 socketAuthenticated = false;
+                if (!ok && localTermuxServer) TermuxServerBootstrap.resetLaunchGuard();
                 nextReconnectAtMs = ok ? 0L : SystemClock.uptimeMillis() + 5000L;
                 if (connectButton != null) connectButton.setText("Conectar / Reintentar");
 
@@ -1181,6 +1182,9 @@ public class MainActivity extends Activity {
             if (connected && !nativeConnected) {
                 connected = false;
                 socketAuthenticated = false;
+                if (TermuxServerBootstrap.isManagedLocalServer(serverHost, serverPort)) {
+                    TermuxServerBootstrap.resetLaunchGuard();
+                }
                 if (loggedInUser != null && activePassword != null) {
                     persistActiveSession("socket-disconnect");
                     rememberedUsername = loggedInUser;
