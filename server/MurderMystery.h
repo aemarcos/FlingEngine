@@ -257,6 +257,22 @@ public:
                 << r << '|' << g << '|' << b << '|' << (solid ? 1 : 0) << '\n';
         };
 
+
+        auto sphere = [&](float x, float y, float z, float rx, float ry, float rz,
+                          float r, float g, float b) {
+            if (rx <= 0.f || ry <= 0.f || rz <= 0.f) return;
+            out << "SPHERE|" << x << '|' << y << '|' << z << '|'
+                << rx << '|' << ry << '|' << rz << '|'
+                << r << '|' << g << '|' << b << "|0\\n";
+        };
+        auto cylinder = [&](float x, float y, float z, float rx, float hy, float rz,
+                            float r, float g, float b) {
+            if (rx <= 0.f || hy <= 0.f || rz <= 0.f) return;
+            out << "CYLINDER|" << x << '|' << y << '|' << z << '|'
+                << rx << '|' << hy << '|' << rz << '|'
+                << r << '|' << g << '|' << b << "|0\\n";
+        };
+
         out << "SPAWN|0|1|0\n";
 
         // ROBAD LOUNGE: a proper arrival plaza, fountain, seating, lamps and trees.
@@ -270,6 +286,9 @@ public:
         box(0, .34f, 0, 4.4f, .12f, 4.4f, .20f, .48f, .66f);
         box(0, .62f, 0, 3.0f, .16f, 3.0f, .32f, .70f, .80f, false);
         box(0, .95f, 0, 1.15f, .20f, 1.15f, .72f, .88f, .96f, false);
+        cylinder(0, .78f, 0, .35f, .78f, .35f, .24f, .49f, .61f);
+        sphere(0, 1.45f, 0, .82f, .27f, .82f, .46f, .80f, .93f);
+        sphere(0, 1.86f, 0, .28f, .30f, .28f, .80f, .91f, .98f);
         for (int i = 0; i < 8; ++i) {
             const float a = static_cast<float>(i) * 0.785398163f;
             const float x = std::cos(a) * 13.f;
@@ -284,6 +303,10 @@ public:
             box(x, 2.45f, -28.f, 1.25f, 1.45f, 1.25f, .10f, .43f, .27f, false);
             box(x, .8f, 28.f, .34f, .8f, .34f, .35f, .23f, .13f, false);
             box(x, 2.45f, 28.f, 1.25f, 1.45f, 1.25f, .10f, .43f, .27f, false);
+            cylinder(x, 1.0f, -28.f, .25f, .92f, .25f, .33f, .22f, .13f);
+            sphere(x, 2.6f, -28.f, 1.3f, 1.45f, 1.3f, .12f, .48f, .28f);
+            cylinder(x, 1.0f, 28.f, .25f, .92f, .25f, .33f, .22f, .13f);
+            sphere(x, 2.6f, 28.f, 1.3f, 1.45f, 1.3f, .12f, .48f, .28f);
         }
         // Two lounge pavilions and benches.
         for (int side : {-1, 1}) {
@@ -292,6 +315,8 @@ public:
             for (int z = -5; z <= 5; z += 5) {
                 box(x - 4.7f, 2.7f, static_cast<float>(z), .25f, 2.7f, .25f, .30f, .38f, .48f, false);
                 box(x + 4.7f, 2.7f, static_cast<float>(z), .25f, 2.7f, .25f, .30f, .38f, .48f, false);
+                cylinder(x - 4.7f, 2.7f, static_cast<float>(z), .28f, 2.7f, .28f, .38f, .43f, .49f);
+                cylinder(x + 4.7f, 2.7f, static_cast<float>(z), .28f, 2.7f, .28f, .38f, .43f, .49f);
             }
             box(x, 5.55f, 0, 5.7f, .32f, 7.5f, .16f, .29f, .44f, false);
             for (int z = -4; z <= 4; z += 4) {
@@ -340,6 +365,8 @@ public:
         // Courtyard garden, hedges, lamps and a small fountain.
         box(hx, .20f, 21.f, 6.f, .20f, 5.f, .22f, .33f, .36f, false);
         box(hx, .62f, 21.f, 2.2f, .22f, 2.2f, .35f, .66f, .73f, false);
+        cylinder(hx, .75f, 21.f, .72f, .54f, .72f, .25f, .67f, .76f);
+        sphere(hx, 1.48f, 21.f, .42f, .42f, .42f, .72f, .91f, .94f);
         for (int side : {-1, 1}) {
             for (int i = 0; i < 5; ++i) {
                 const float x = hx + side * (23.f + (i % 2) * 2.f);
@@ -347,6 +374,7 @@ public:
                 box(x, .65f, z, 1.0f, .65f, 1.0f, .10f, .37f, .24f, false);
                 box(x, 1.9f, z, .15f, 1.2f, .15f, .38f, .26f, .15f, false);
                 box(x, 3.3f, z, .28f, .12f, .28f, .95f, .77f, .42f, false);
+            sphere(x, 3.38f, z, .34f, .34f, .34f, .98f, .84f, .57f);
             }
         }
 
@@ -389,6 +417,8 @@ public:
                 box(px, .65f, pz, 1.6f, .65f, 1.6f, .09f, .32f, .18f, false);
                 box(px, 2.0f, pz, .18f, 1.25f, .18f, .35f, .23f, .13f, false);
                 box(px, 3.35f, pz, .34f, .12f, .34f, .96f, .84f, .60f, false);
+                cylinder(px, 1.7f, pz, .20f, 1.1f, .20f, .32f, .25f, .16f);
+                sphere(px, 3.5f, pz, .45f, .45f, .45f, .12f, .39f, .22f);
             }
         }
 
@@ -409,6 +439,7 @@ public:
             box(x, 7.0f, -17.f, 6.5f, .25f, 5.5f, .13f, .15f, .24f, false);
             box(x, 1.1f, -22.3f, 2.6f, 1.0f, .16f, .08f, .82f, .91f, false);
             box(x, 3.7f, -11.65f, 4.8f, .12f, .12f, .90f, .36f, .78f, false);
+            sphere(x, 3.9f, -11.4f, 1.15f, .45f, .35f, .94f, .39f, .78f);
         }
         // Neon gateway and central sculpture.
         for (int side : {-1, 1}) {
@@ -417,6 +448,8 @@ public:
         }
         box(nx, 8.3f, 3.f, 12.3f, .35f, .35f, .83f, .23f, .72f, false);
         box(nx, 2.3f, 2.f, 2.5f, 2.3f, 2.5f, .82f, .23f, .62f, false);
+        sphere(nx, 5.2f, 2.f, 1.35f, 1.35f, 1.35f, .13f, .79f, .94f);
+        sphere(nx, 7.0f, 2.f, .72f, .72f, .72f, .96f, .83f, .35f);
         box(nx, 5.2f, 2.f, 1.45f, 1.2f, 1.45f, .13f, .77f, .92f, false);
         box(nx, 7.0f, 2.f, .7f, .65f, .7f, .94f, .84f, .30f, false);
         for (int i = 0; i < 6; ++i) {
