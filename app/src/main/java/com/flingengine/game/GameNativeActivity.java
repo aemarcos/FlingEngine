@@ -44,6 +44,7 @@ public class GameNativeActivity extends NativeActivity {
     private final ArrayDeque<String> chatLines = new ArrayDeque<>();
     private TextView chatPanel;
     private LinearLayout murderHud;
+    private LinearLayout murderVoteRow;
     private TextView murderPhaseText;
     private TextView murderRoleText;
     private TextView murderEventText;
@@ -257,21 +258,21 @@ public class GameNativeActivity extends NativeActivity {
         murderEventText.setPadding(0, dp(3), 0, dp(5));
         murderHud.addView(murderEventText);
 
-        LinearLayout voteRow = new LinearLayout(this);
-        voteRow.setOrientation(LinearLayout.HORIZONTAL);
-        voteRow.setGravity(Gravity.CENTER);
+        murderVoteRow = new LinearLayout(this);
+        murderVoteRow.setOrientation(LinearLayout.HORIZONTAL);
+        murderVoteRow.setGravity(Gravity.CENTER);
         murderVoteHotel = createMurderButton("Hotel 0", "grand-hotel", 0xFF315B7C);
         murderVoteMansion = createMurderButton("Mansión 0", "moonlit-mansion", 0xFF53634F);
         murderVoteNeon = createMurderButton("Neón 0", "neon-plaza", 0xFF663D78);
-        voteRow.addView(murderVoteHotel, new LinearLayout.LayoutParams(0, dp(34), 1f));
+        murderVoteRow.addView(murderVoteHotel, new LinearLayout.LayoutParams(0, dp(34), 1f));
         LinearLayout.LayoutParams mansionParams = new LinearLayout.LayoutParams(0, dp(34), 1f);
         mansionParams.leftMargin = dp(4);
-        voteRow.addView(murderVoteMansion, mansionParams);
+        murderVoteRow.addView(murderVoteMansion, mansionParams);
         LinearLayout.LayoutParams neonParams = new LinearLayout.LayoutParams(0, dp(34), 1f);
         neonParams.leftMargin = dp(4);
-        voteRow.addView(murderVoteNeon, neonParams);
-        murderHud.addView(voteRow);
-        voteRow.setVisibility(View.GONE);
+        murderVoteRow.addView(murderVoteNeon, neonParams);
+        murderHud.addView(murderVoteRow);
+        murderVoteRow.setVisibility(View.GONE);
 
         murderActionButton = createMurderButton("USAR HABILIDAD", null, 0xFF9A4D35);
         LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(-1, dp(36));
@@ -295,7 +296,7 @@ public class GameNativeActivity extends NativeActivity {
         params.topMargin = dp(10);
         params.rightMargin = dp(10);
         overlayRoot.addView(murderHud, params);
-        murderHud.setTag(voteRow);
+
     }
 
     /** Server-owned phase, timer, role, elimination count and map vote UI. */
@@ -344,14 +345,13 @@ public class GameNativeActivity extends NativeActivity {
                     ("Sheriff".equals(role) ? 0xFFFFD58B : 0xFFB8D7F4));
             murderEventText.setText(event);
 
-            View voteRow = (View) ((LinearLayout) murderHud).getChildAt(5);
             if ("VOTE".equals(phase)) {
-                voteRow.setVisibility(View.VISIBLE);
+                murderVoteRow.setVisibility(View.VISIBLE);
                 murderVoteHotel.setText("Hotel " + hotelVotes);
                 murderVoteMansion.setText("Mansión " + mansionVotes);
                 murderVoteNeon.setText("Neón " + neonVotes);
             } else {
-                voteRow.setVisibility(View.GONE);
+                murderVoteRow.setVisibility(View.GONE);
             }
 
             boolean canAct = "PLAYING".equals(phase) && selfAlive &&
