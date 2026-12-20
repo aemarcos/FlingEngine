@@ -25,7 +25,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const catalogPath = 'published-games.txt';
 const worldsDir = 'native-worlds';
-const builtins = new Set(['classic-baseplate', 'classic-obby', 'classic-stairs']);
+const builtins = new Set(['classic-baseplate', 'classic-obby', 'classic-stairs', 'murder-mystery', 'murder-mystery-bots']);
 const rows = fs.existsSync(catalogPath)
   ? fs.readFileSync(catalogPath, 'utf8').split(/\r?\n/).filter(Boolean)
   : [];
