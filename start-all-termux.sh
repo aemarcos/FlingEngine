@@ -58,6 +58,10 @@ node -e 'if (Number(process.versions.node.split(".")[0]) < 18) process.exit(1)' 
 command -v clang++ >/dev/null 2>&1 || fail "Falta clang++. Ejecuta: pkg install clang -y"
 command -v curl >/dev/null 2>&1 || fail "Falta curl. Ejecuta: pkg install curl -y"
 
+echo "=== Validando la API HTTP y el puente hacia TCP ==="
+node --check "$ROBAD/server.js" || fail "Hay un error de sintaxis en robad-platform/server.js"
+node --check "$ROBAD/scripts/native-http-bridge.js" || fail "Hay un error de sintaxis en el puente HTTP/TCP"
+
 # Preserve both native TCP accounts and Robad platform data when updating folders.
 for old_version in 0.5.11 0.5.10 0.5.9 0.5.8 0.5.7 0.5.6 0.5.5 0.5.4 0.5.3 0.5.2 0.5.1; do
   old_root="$HOME/FlingEngine_v$old_version"
