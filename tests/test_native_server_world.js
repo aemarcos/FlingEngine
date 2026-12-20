@@ -201,9 +201,10 @@ async function main() {
       12000, 'server-controlled map vote phase');
     assert.match(voteState.payload, /^VOTE\|\d+\|/);
     socket.write(frame(16, 'neon-plaza'));
-    const updatedVote = await nextMatching((m) => m.type === 15 && m.payload.startsWith('VOTE|'),
-      5000, 'map vote acknowledgement');
-    assert.match(updatedVote.payload, /\d+,\d+,\d+/);
+    const updatedVote = await nextMatching((m) => m.type === 15 &&
+      m.payload.startsWith('VOTE|') && m.payload.includes('|0,0,1|'),
+      5000, 'map vote acknowledgement with the selected Neon Plaza count');
+    assert.match(updatedVote.payload, /\|0,0,1\|/);
 
     const selectedMap = await nextMatching((m) => m.type === 19, 22000, 'server-selected Neon Plaza world');
     assert.match(selectedMap.payload, /^SPAWN\|0\|1\|0\n/);
