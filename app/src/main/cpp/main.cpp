@@ -621,8 +621,7 @@ void updateOfflineBots(GameState& gs, float dt, android_app* app) {
         OfflineBot& bot = gs.offlineBots[i];
         if (bot.characterIndex >= gs.remotePlayers.size()) continue;
         Character& npc = gs.remotePlayers[bot.characterIndex];
-        if (gs.offlineMurder.active && gs.offlineMurder.phase == OfflineMurderPhase::Playing
-                && !bot.alive) {
+        if (gs.offlineMurder.active && !bot.alive) {
             npc.body.velocity = {};
             npc.body.angularVelocity = {};
             continue;
