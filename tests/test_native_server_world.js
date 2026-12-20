@@ -209,6 +209,10 @@ async function main() {
     assert.match(selectedMap.payload, /^SPAWN\|0\|1\|0\n/);
     assert.ok(selectedMap.payload.includes('BLOCK|400|-0.45|0|32|0.45|32'),
       'The server should send the selected Neon Plaza geometry');
+    assert.match(selectedMap.payload, /^SPHERE\\|/m,
+      'The voted map should include rounded decorative geometry, not only boxes');
+    assert.match(selectedMap.payload, /^CYLINDER\\|/m,
+      'The voted map should include cylindrical details such as columns and lamps');
     assert.ok(!selectedMap.payload.includes('BLOCK|120|-0.45|0|32|0.45|32'),
       'Unselected hotel geometry must not be sent');
     assert.ok(!selectedMap.payload.includes('BLOCK|260|-0.45|0|32|0.45|32'),
