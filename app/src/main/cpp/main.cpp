@@ -462,6 +462,74 @@ float horizontalDistance(const Vec3& a, const Vec3& b) {
     return std::sqrt(dx * dx + dz * dz);
 }
 
+bool offlineMurderKillerPosition(const GameState& gs, Vec3& outPosition) {
+    const OfflineMurderState& murder = gs.offlineMurder;
+    if (!murder.active || murder.phase != OfflineMurderPhase::Playing) return false;
+    if (murder.killerIsPlayer) {
+        if (!murder.playerAlive) return false;
+        outPosition = gs.player.body.position;
+        return true;
+    }
+    if (murder.killerBotIndex < 0 ||
+            static_cast<size_t>(murder.killerBotIndex) >= gs.offlineBots.size()) return false;
+    const OfflineBot& killer = gs.offlineBots[static_cast<size_t>(murder.killerBotIndex)];
+    if (!killer.alive || killer.characterIndex >= gs.remotePlayers.size()) return false;
+    outPosition = gs.remotePlayers[killer.characterIndex].body.position;
+    return true;
+}
+
+bool offlineMurderTargetForBot(const GameState& gs, size_t botIndex,
+                               const Character& npc, Vec3& outTarget) {
+    const OfflineMurderState& murder = gs.offlineMurder;
+    if (!murder.active || murder.phase != OfflineMurderPhase::Playing ||
+            botIndex >= gs.offlineBots.size()) return false;
+
+    const OfflineBot& bot = gs.offlineBots[botIndex];
+    if (!bot.alive) return false;
+
+    if (bot.role == OfflineMurderRole::Killer) {
+        float nearestDistance = 100000.f;
+        bool found = false;
+        if (murder.playerAlive && murder.playerRole != OfflineMurderRole::Killer) {
+            const float distance = horizontalDistance(npc.body.position, gs.player.body.position);
+            if (distance < nearestDistance) {
+                nearestDistance = distance;
+                outTarget = gs.player.body.position;
+                found = true;
+            }
+        }
+        for (size_t other = 0; other < gs.offlineBots.size(); ++other) {
+            if (other == botIndex || !gs.offlineBots[other].alive ||
+                    gs.offlineBots[other].role == OfflineMurderRole::Killer ||
+                    gs.offlineBots[other].characterIndex >= gs.remotePlayers.size()) continue;
+            const Vec3 candidate = gs.remotePlayers[gs.offlineBots[other].characterIndex].body.position;
+            const float distance = horizontalDistance(npc.body.position, candidate);
+            if (distance < nearestDistance) {
+                nearestDistance = distance;
+                outTarget = candidate;
+                found = true;
+            }
+        }
+        return found;
+    }
+
+    Vec3 killerPosition{};
+    if (!offlineMurderKillerPosition(gs, killerPosition)) return false;
+    if (bot.role == OfflineMurderRole::Sheriff) {
+        outTarget = killerPosition;
+        return true;
+    }
+
+    Vec3 away{npc.body.position.x - killerPosition.x, 0.f,
+              npc.body.position.z - killerPosition.z};
+    if (away.length() < 0.15f) {
+        const float angle = static_cast<float>(botIndex) * 2.39996323f;
+        away = {std::cos(angle), 0.f, std::sin(angle)};
+    }
+    outTarget = npc.body.position + away.normalized() * 7.5f;
+    return true;
+}
+
 void createOfflineBots(GameState& gs) {
     gs.offlineBots.clear();
     gs.remotePlayers.clear();
@@ -510,6 +578,8 @@ void createOfflineBots(GameState& gs) {
         OfflineBot bot;
         bot.characterIndex = characterIndex;
         bot.randomState = 0x9E3779B9u ^ static_cast<uint32_t>((i + 1) * 7919);
+        bot.alive = true;
+        bot.role = OfflineMurderRole::Innocent;
         bot.thinkTimer = static_cast<float>(i % 4) * 0.035f;
         bot.chatTimer = 3.5f + static_cast<float>(i) * 1.15f;
         gs.offlineBots.push_back(bot);
@@ -533,7 +603,14 @@ void updateOfflineBots(GameState& gs, float dt, android_app* app) {
         "Cuidado con el borde.", "Estoy buscando otro camino.",
         "¡Este mapa está divertido!", "Vamos juntos.", "Voy detrás de ti."
     };
+    static const char* murderChatLines[] = {
+        "¿Has visto a los demás?", "Este mapa tiene muchos rincones.",
+        "No me alejaré demasiado del grupo.", "Voy a revisar ese pasillo.",
+        "¿Ya votaste por el mapa?", "Mantengámonos atentos.",
+        "Creo que alguien pasó por aquí.", "Nos vemos en el vestíbulo."
+    };
     constexpr size_t CHAT_COUNT = sizeof(chatLines) / sizeof(chatLines[0]);
+    constexpr size_t MURDER_CHAT_COUNT = sizeof(murderChatLines) / sizeof(murderChatLines[0]);
 
     const Vec3 playerPosition = gs.player.body.position;
     const float playerYaw = gs.player.yaw();
@@ -544,12 +621,24 @@ void updateOfflineBots(GameState& gs, float dt, android_app* app) {
         OfflineBot& bot = gs.offlineBots[i];
         if (bot.characterIndex >= gs.remotePlayers.size()) continue;
         Character& npc = gs.remotePlayers[bot.characterIndex];
+        if (gs.offlineMurder.active && gs.offlineMurder.phase == OfflineMurderPhase::Playing
+                && !bot.alive) {
+            npc.body.velocity = {};
+            npc.body.angularVelocity = {};
+            continue;
+        }
 
         bot.chatTimer -= dt;
         if (bot.chatTimer <= 0.f) {
-            const size_t line = static_cast<size_t>(nextBotRandom(bot) % CHAT_COUNT);
-            showJavaChatMessage(app, npc.playerName + ": " + chatLines[line]);
-            bot.chatTimer = 18.f + static_cast<float>(nextBotRandom(bot) % 13000u) / 1000.f;
+            const bool murderChat = gs.offlineMurder.active;
+            const size_t line = murderChat
+                    ? static_cast<size_t>(nextBotRandom(bot) % MURDER_CHAT_COUNT)
+                    : static_cast<size_t>(nextBotRandom(bot) % CHAT_COUNT);
+            showJavaChatMessage(app, npc.playerName + ": " +
+                    (murderChat ? murderChatLines[line] : chatLines[line]));
+            bot.chatTimer = murderChat
+                    ? 14.f + static_cast<float>(nextBotRandom(bot) % 9000u) / 1000.f
+                    : 18.f + static_cast<float>(nextBotRandom(bot) % 13000u) / 1000.f;
         }
 
         if (npc.body.position.y < -12.f) {
@@ -575,6 +664,7 @@ void updateOfflineBots(GameState& gs, float dt, android_app* app) {
             Vec3 target = playerPosition
                         + right * (static_cast<float>(column) * 0.92f)
                         + backward * (2.05f + static_cast<float>(row) * 1.05f);
+            const bool murderTarget = offlineMurderTargetForBot(gs, i, npc, target);
             float targetSupport = 0.f;
             if (!gs.world.findSupportHeight(target.x, target.z, npc.body.radius * 0.75f,
                                             targetSupport)) {
@@ -583,7 +673,8 @@ void updateOfflineBots(GameState& gs, float dt, android_app* app) {
                     const float angle = static_cast<float>(i) * 2.39996323f
                                       + static_cast<float>(attempt) * 0.52359878f;
                     const float radius = 0.9f + static_cast<float>(attempt / 6) * 0.45f;
-                    Vec3 candidate = playerPosition
+                    const Vec3 fallbackCenter = murderTarget ? npc.body.position : playerPosition;
+                    Vec3 candidate = fallbackCenter
                                    + Vec3{std::cos(angle) * radius, 0.f, std::sin(angle) * radius};
                     if (gs.world.findSupportHeight(candidate.x, candidate.z,
                                                    npc.body.radius * 0.75f, targetSupport)) {
