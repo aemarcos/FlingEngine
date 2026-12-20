@@ -4,6 +4,7 @@
 #include <chrono>
 #include <algorithm>
 #include <atomic>
+#include <array>
 #include <thread>
 #include <cmath>
 #include <exception>
@@ -34,6 +35,15 @@ namespace {
 
 constexpr float SERVER_RESPONSE_TIMEOUT_SECONDS = 50.0f;
 
+struct OfflineBot {
+    size_t characterIndex = 0;
+    FlingSystem physics;
+    Vec3 moveDirection{};
+    float thinkTimer = 0.f;
+    float chatTimer = 0.f;
+    uint32_t randomState = 1u;
+};
+
 struct GameState {
     Renderer renderer;
     Camera camera;
@@ -43,6 +53,7 @@ struct GameState {
     NetClient net;
     std::vector<Character> remotePlayers;
     std::unordered_map<std::string, size_t> remoteIndices;
+    std::vector<OfflineBot> offlineBots;
 
     bool rendererReady = false;
     bool worldLoaded = false;
@@ -77,6 +88,9 @@ struct GameState {
     std::string gameId;
     Vec3 spawnPosition{0.f, 0.90f, 0.f};
 };
+
+void createOfflineBots(GameState& gs);
+void updateOfflineBots(GameState& gs, float dt, android_app* app);
 
 struct IntentExtras {
     std::string gameId;
@@ -298,6 +312,7 @@ void setupOfflineWorld(GameState& gs) {
     gs.world.clearBlocks();
     gs.remotePlayers.clear();
     gs.remoteIndices.clear();
+    gs.offlineBots.clear();
     gs.flingSystem.reset();
 
     if (gs.gameId == "classic-obby") {
@@ -345,6 +360,7 @@ void setupOfflineWorld(GameState& gs) {
     gs.worldRequestPending = false;
     gs.worldTransferStarted = false;
     gs.nativeSocketConnected = false;
+    createOfflineBots(gs);
 }
 
 Character makeRemoteCharacter(const std::string& name) {
@@ -359,6 +375,216 @@ Character makeRemoteCharacter(const std::string& name) {
     remote.torsoColor = shirts[hash % (sizeof(shirts) / sizeof(shirts[0]))];
     remote.legColor = (hash & 1) ? Vec3{0.16f, 0.48f, 0.18f} : Vec3{0.12f, 0.25f, 0.62f};
     return remote;
+}
+
+uint32_t nextBotRandom(OfflineBot& bot) {
+    bot.randomState = bot.randomState * 1664525u + 1013904223u;
+    return bot.randomState;
+}
+
+float horizontalDistance(const Vec3& a, const Vec3& b) {
+    const float dx = a.x - b.x;
+    const float dz = a.z - b.z;
+    return std::sqrt(dx * dx + dz * dz);
+}
+
+void createOfflineBots(GameState& gs) {
+    gs.offlineBots.clear();
+    gs.remotePlayers.clear();
+    gs.remoteIndices.clear();
+
+    constexpr int BOT_COUNT = 10;
+    const Vec3 playerPosition = gs.player.body.position;
+    const float yaw = gs.player.yaw();
+    const Vec3 right{std::cos(yaw), 0.f, -std::sin(yaw)};
+    const Vec3 backward{-std::sin(yaw), 0.f, -std::cos(yaw)};
+
+    gs.remotePlayers.reserve(BOT_COUNT);
+    gs.offlineBots.reserve(BOT_COUNT);
+
+    for (int i = 0; i < BOT_COUNT; ++i) {
+        const int column = (i % 5) - 2;
+        const int row = i / 5;
+        Vec3 spawn = playerPosition + right * (static_cast<float>(column) * 0.86f)
+                   + backward * (2.05f + static_cast<float>(row) * 1.05f);
+        float supportTop = 0.f;
+        bool supported = gs.world.findSupportHeight(spawn.x, spawn.z, 0.30f, supportTop);
+
+        // Narrow maps such as the offline stairs need a compact fallback
+        // formation. Every spawn is checked against an actual support surface.
+        for (int attempt = 0; !supported && attempt < 16; ++attempt) {
+            const float angle = static_cast<float>(i) * 2.39996323f
+                              + static_cast<float>(attempt) * 0.78539816f;
+            const float radius = 0.55f + static_cast<float>(attempt / 8) * 0.35f;
+            spawn = playerPosition + Vec3{std::cos(angle) * radius, 0.f,
+                                          std::sin(angle) * radius};
+            supported = gs.world.findSupportHeight(spawn.x, spawn.z, 0.30f, supportTop);
+        }
+        if (!supported) {
+            spawn = playerPosition;
+            gs.world.findSupportHeight(spawn.x, spawn.z, 0.30f, supportTop);
+        }
+
+        const std::string name = "Bot " + (i + 1 < 10 ? std::string("0") : std::string(""))
+                               + std::to_string(i + 1);
+        Character character = makeRemoteCharacter(name);
+        character.resetToSpawn({spawn.x, supportTop + character.body.height * 0.5f, spawn.z});
+        character.walkSpeed = 2.75f;
+        const size_t characterIndex = gs.remotePlayers.size();
+        gs.remotePlayers.push_back(std::move(character));
+
+        OfflineBot bot;
+        bot.characterIndex = characterIndex;
+        bot.randomState = 0x9E3779B9u ^ static_cast<uint32_t>((i + 1) * 7919);
+        bot.thinkTimer = static_cast<float>(i % 4) * 0.035f;
+        bot.chatTimer = 3.5f + static_cast<float>(i) * 1.15f;
+        gs.offlineBots.push_back(bot);
+    }
+
+    LOGI("offline companion AI ready: %d bots", BOT_COUNT);
+}
+
+void updateOfflineBots(GameState& gs, float dt, android_app* app) {
+    if (!gs.offlineMode || gs.offlineBots.empty()) return;
+
+    static const Vec3 directions[8] = {
+        {0.f, 0.f, 1.f}, {0.7071f, 0.f, 0.7071f},
+        {1.f, 0.f, 0.f}, {0.7071f, 0.f, -0.7071f},
+        {0.f, 0.f, -1.f}, {-0.7071f, 0.f, -0.7071f},
+        {-1.f, 0.f, 0.f}, {-0.7071f, 0.f, 0.7071f}
+    };
+    static const char* chatLines[] = {
+        "¡Te sigo!", "Vamos a explorar el mapa.", "Ese camino parece seguro.",
+        "¡Esperame, voy contigo!", "¿Probamos por las escaleras?",
+        "Cuidado con el borde.", "Estoy buscando otro camino.",
+        "¡Este mapa está divertido!", "Vamos juntos.", "Voy detrás de ti."
+    };
+    constexpr size_t CHAT_COUNT = sizeof(chatLines) / sizeof(chatLines[0]);
+
+    const Vec3 playerPosition = gs.player.body.position;
+    const float playerYaw = gs.player.yaw();
+    const Vec3 right{std::cos(playerYaw), 0.f, -std::sin(playerYaw)};
+    const Vec3 backward{-std::sin(playerYaw), 0.f, -std::cos(playerYaw)};
+
+    for (size_t i = 0; i < gs.offlineBots.size(); ++i) {
+        OfflineBot& bot = gs.offlineBots[i];
+        if (bot.characterIndex >= gs.remotePlayers.size()) continue;
+        Character& npc = gs.remotePlayers[bot.characterIndex];
+
+        bot.chatTimer -= dt;
+        if (bot.chatTimer <= 0.f) {
+            const size_t line = static_cast<size_t>(nextBotRandom(bot) % CHAT_COUNT);
+            showJavaChatMessage(app, npc.playerName + ": " + chatLines[line]);
+            bot.chatTimer = 18.f + static_cast<float>(nextBotRandom(bot) % 13000u) / 1000.f;
+        }
+
+        if (npc.body.position.y < -12.f) {
+            float support = 0.f;
+            Vec3 recovery = playerPosition + backward * 1.5f;
+            if (!gs.world.findSupportHeight(recovery.x, recovery.z, npc.body.radius, support)) {
+                recovery = gs.spawnPosition;
+                gs.world.findSupportHeight(recovery.x, recovery.z, npc.body.radius, support);
+            }
+            npc.resetToSpawn({recovery.x, support + npc.body.height * 0.5f, recovery.z});
+            bot.physics.reset();
+            bot.moveDirection = {};
+            bot.thinkTimer = 0.f;
+        }
+
+        bot.thinkTimer -= dt;
+        if (bot.thinkTimer <= 0.f && !npc.anim.isPhysicsDriven()
+                && npc.anim.state() == AnimState::Normal) {
+            bot.thinkTimer = 0.16f + static_cast<float>(i % 3) * 0.025f;
+
+            const int column = static_cast<int>(i % 5) - 2;
+            const int row = static_cast<int>(i / 5);
+            Vec3 target = playerPosition
+                        + right * (static_cast<float>(column) * 0.92f)
+                        + backward * (2.05f + static_cast<float>(row) * 1.05f);
+            float targetSupport = 0.f;
+            if (!gs.world.findSupportHeight(target.x, target.z, npc.body.radius * 0.75f,
+                                            targetSupport)) {
+                bool foundSafeTarget = false;
+                for (int attempt = 0; attempt < 12; ++attempt) {
+                    const float angle = static_cast<float>(i) * 2.39996323f
+                                      + static_cast<float>(attempt) * 0.52359878f;
+                    const float radius = 0.9f + static_cast<float>(attempt / 6) * 0.45f;
+                    Vec3 candidate = playerPosition
+                                   + Vec3{std::cos(angle) * radius, 0.f, std::sin(angle) * radius};
+                    if (gs.world.findSupportHeight(candidate.x, candidate.z,
+                                                   npc.body.radius * 0.75f, targetSupport)) {
+                        target = candidate;
+                        foundSafeTarget = true;
+                        break;
+                    }
+                }
+                if (!foundSafeTarget) target = playerPosition;
+            }
+
+            const Vec3 current = npc.body.position;
+            const float currentDistance = horizontalDistance(current, target);
+            float currentSupport = 0.f;
+            const bool standingOnWorld = gs.world.findSupportHeight(
+                    current.x, current.z, npc.body.radius, currentSupport);
+            Vec3 bestDirection{};
+            float bestScore = -1000.f;
+
+            if (standingOnWorld && currentDistance > 0.72f) {
+                const Vec3 desired = Vec3{target.x - current.x, 0.f, target.z - current.z}.normalized();
+                constexpr float SENSOR_STEP = 0.68f;
+                constexpr float SENSOR_LOOKAHEAD = 1.12f;
+
+                for (const Vec3& direction : directions) {
+                    const Vec3 end = current + direction * SENSOR_STEP;
+                    const Vec3 lookAhead = current + direction * SENSOR_LOOKAHEAD;
+                    float endSupport = 0.f;
+                    float lookSupport = 0.f;
+
+                    // Floor sensors reject a step if there is no real support,
+                    // or if the surface ahead drops away too sharply.
+                    if (!gs.world.findSupportHeight(end.x, end.z, npc.body.radius * 0.72f, endSupport)
+                            || !gs.world.findSupportHeight(lookAhead.x, lookAhead.z,
+                                                           npc.body.radius * 0.48f, lookSupport)) {
+                        continue;
+                    }
+                    if (endSupport < currentSupport - 0.62f
+                            || lookSupport < currentSupport - 0.88f
+                            || endSupport > currentSupport + 0.82f) {
+                        continue;
+                    }
+
+                    // Wall sensor sweeps the full R6 capsule, not just its feet.
+                    if (gs.world.testCharacterSweep(current, end, npc.body.radius, npc.body.height).hit) {
+                        continue;
+                    }
+
+                    bool crowded = false;
+                    for (size_t other = 0; other < gs.offlineBots.size(); ++other) {
+                        if (other == i || gs.offlineBots[other].characterIndex >= gs.remotePlayers.size()) continue;
+                        const Character& neighbour = gs.remotePlayers[gs.offlineBots[other].characterIndex];
+                        if (horizontalDistance(end, neighbour.body.position) < 0.72f) {
+                            crowded = true;
+                            break;
+                        }
+                    }
+
+                    const float afterDistance = horizontalDistance(end, target);
+                    const float progress = currentDistance - afterDistance;
+                    const float alignment = Vec3::dot(direction, desired);
+                    const float score = progress + alignment * 0.12f - (crowded ? 0.18f : 0.f);
+                    if (score > bestScore) {
+                        bestScore = score;
+                        bestDirection = direction;
+                    }
+                }
+            }
+
+            bot.moveDirection = bestScore > 0.015f ? bestDirection : Vec3{};
+        }
+
+        npc.applyMoveInput(bot.moveDirection, dt);
+        npc.update(bot.physics, gs.world, dt);
+    }
 }
 
 void updateRemotePlayer(GameState& gs, const std::string& payload) {
@@ -739,6 +965,7 @@ void android_main(struct android_app* app) {
     if (gs.offlineMode) {
         callActivityString(app, "onGameLoadingStatus", "Cargando el juego local de Robad...");
         setupOfflineWorld(gs);
+        showJavaChatMessage(app, "Robad: 10 bots se unieron a tu partida offline.");
         callActivityString(app, "onGameLoadingStatus", "Preparando el mundo sin conexión...");
     } else {
         callActivityString(app, "onGameLoadingStatus", "Conectando con el servidor...");
@@ -912,7 +1139,11 @@ void android_main(struct android_app* app) {
             gs.previousAnimState = AnimState::Normal;
         }
 
-        for (Character& remote : gs.remotePlayers) remote.updateRemoteVisual(dt);
+        if (gs.offlineMode) {
+            updateOfflineBots(gs, dt, app);
+        } else {
+            for (Character& remote : gs.remotePlayers) remote.updateRemoteVisual(dt);
+        }
 
         if (gs.player.anim.state() == AnimState::Flinging && gs.previousAnimState != AnimState::Flinging && gs.net.isConnected()) {
             gs.net.send({proto::MsgType::FlingEvent, gs.player.playerName});
