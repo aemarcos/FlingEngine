@@ -145,23 +145,37 @@ public:
         actor->lastAction = now;
 
         const bool sheriff = actor->role == "Sheriff";
-        const float maxDistance = sheriff ? 22.f : 3.6f;
         Participant* target = nullptr;
-        float bestDistanceSquared = maxDistance * maxDistance;
-        for (auto& candidate : room.players) {
-            if (&candidate == actor || !candidate.alive) continue;
-            if (sheriff) {
-                if (candidate.role != "Asesino") continue;
-            } else if (candidate.role == "Asesino") {
-                continue;
-            }
-            const float dx = candidate.position.x - actor->position.x;
-            const float dy = candidate.position.y - actor->position.y;
-            const float dz = candidate.position.z - actor->position.z;
-            const float d2 = dx * dx + dy * dy + dz * dz;
-            if (d2 < bestDistanceSquared) {
-                bestDistanceSquared = d2;
+        if (sheriff) {
+            // Server-authoritative, non-graphic hitscan tag along the player's
+            // facing direction. The client cannot choose a target or report a hit.
+            const float directionX = std::sin(actor->yaw);
+            const float directionZ = std::cos(actor->yaw);
+            float nearestAlong = 22.f;
+            for (auto& candidate : room.players) {
+                if (&candidate == actor || !candidate.alive || candidate.role != "Asesino") continue;
+                const float dx = candidate.position.x - actor->position.x;
+                const float dy = candidate.position.y - actor->position.y;
+                const float dz = candidate.position.z - actor->position.z;
+                const float along = dx * directionX + dz * directionZ;
+                const float side = std::fabs(dx * directionZ - dz * directionX);
+                if (along <= 0.f || along > nearestAlong || side > 1.65f ||
+                    std::fabs(dy) > 3.f) continue;
+                nearestAlong = along;
                 target = &candidate;
+            }
+        } else {
+            float bestDistanceSquared = 3.6f * 3.6f;
+            for (auto& candidate : room.players) {
+                if (&candidate == actor || !candidate.alive || candidate.role == "Asesino") continue;
+                const float dx = candidate.position.x - actor->position.x;
+                const float dy = candidate.position.y - actor->position.y;
+                const float dz = candidate.position.z - actor->position.z;
+                const float d2 = dx * dx + dy * dy + dz * dz;
+                if (d2 < bestDistanceSquared) {
+                    bestDistanceSquared = d2;
+                    target = &candidate;
+                }
             }
         }
 
@@ -616,7 +630,7 @@ private:
         else if (room.mapId == "neon-plaza") centerX = 400.f;
         const float angle = static_cast<float>(index) * 6.28318530718f /
                             static_cast<float>(std::max<size_t>(room.players.size(), 3));
-        return {centerX + std::cos(angle) * 17.f, 1.05f,
+        return {centerX + std::cos(angle) * 26.f, 1.05f,
                 std::sin(angle) * 17.f};
     }
 
