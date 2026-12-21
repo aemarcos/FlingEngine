@@ -108,7 +108,7 @@ jobs:
             echo "FLINGENGINE_KEY_PASSWORD=$FLINGENGINE_KEYSTORE_PASSWORD"
           } >> "$GITHUB_ENV"
 
-      - name: Compile Robad 0.5.30 debug APK, signed release APK and Play-ready Android App Bundle
+      - name: Compile Robad 0.5.31 debug APK, signed release APK and Play-ready Android App Bundle
         run: bash ./gradlew --no-daemon --stacktrace clean assembleDebug assembleRelease bundleRelease
 
       - name: Publish only the Android APK to the Robad GitHub Release
@@ -124,10 +124,10 @@ jobs:
             echo "Skipping stale APK publication: workflow commit $GITHUB_SHA is not branch head $REMOTE_HEAD."
             exit 0
           fi
-          TAG="v0.5.30-active-servers-demo"
+          TAG="v0.5.31-static-avatar-demo"
           APK_SOURCE="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
           test -n "$APK_SOURCE"
-          APK_ASSET="$RUNNER_TEMP/Robad-v0.5.30-Android.apk"
+          APK_ASSET="$RUNNER_TEMP/Robad-v0.5.31-Android.apk"
           cp "$APK_SOURCE" "$APK_ASSET"
           NOTES="$RUNNER_TEMP/robad-release-notes.md"
           cat > "$NOTES" <<'EOF'
@@ -136,6 +136,7 @@ jobs:
           - Ficha «Acerca de este juego» y lista de servidores activos.
           - Instancias separadas por juego, con límite de 12 jugadores.
           - La invitación a una partida conserva el servidor seleccionado.
+          - Avatar Robad azul y naranja con piezas redondeadas, en pose fija y sin animación automática.
 
           ## ⚠️ Aviso: versión demo
 
@@ -151,7 +152,7 @@ jobs:
           Esta publicación adjunta únicamente los instalables oficiales; no adjunta el código fuente, paquetes de depuración, AAB ni compilaciones de simulador.
           EOF
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.30 Demo · Servidores activos" --notes-file "$NOTES" --prerelease || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.31 Demo · Servidores activos" --notes-file "$NOTES" --prerelease || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
           fi
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.30 Demo · Servidores activos" --notes-file "$NOTES" --prerelease
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.31 Demo · Servidores activos" --notes-file "$NOTES" --prerelease
           gh release upload "$TAG" "$APK_ASSET" --repo "$GITHUB_REPOSITORY" --clobber
