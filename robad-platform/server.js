@@ -3089,8 +3089,8 @@ app.use(express.static(path.join(ROOT, 'public'), { dotfiles: 'deny', etag: true
 app.get('/api/public-origin', (_req, res) => {
   const originFile = process.env.AEMARCOS_PUBLIC_ORIGIN_FILE || path.resolve(ROOT, '..', 'robad-public-panel.url');
   try {
-    const origin = fs.readFileSync(originFile, 'utf8').trim().replace(/\\/+$/, '');
-    if (!/^https:\\/\\/[a-z0-9-]+\\.trycloudflare\\.com$/i.test(origin)) {
+    const origin = fs.readFileSync(originFile, 'utf8').trim();
+    if (!/^https:\/\/[a-z0-9-]+\.trycloudflare\.com$/i.test(origin)) {
       return res.status(503).json({ ok: false, error: 'El túnel público todavía no está listo.' });
     }
     res.set('Cache-Control', 'no-store');
