@@ -21,6 +21,8 @@
 #include <string>
 #include <thread>
 #include <mutex>
+#include <memory>
+#include <sys/time.h>
 #include <unordered_map>
 #include <vector>
 #include <atomic>
@@ -42,10 +44,10 @@ struct ClientConn {
     std::string gameId;
     std::string instanceId = "default";
     std::string roomId;
+    std::shared_ptr<std::mutex> sendMutex = std::make_shared<std::mutex>();
 };
 
 std::mutex g_clientsMutex;
-std::mutex g_sendMutex;
 std::unordered_map<int, ClientConn> g_clients;
 Accounts* g_accounts = nullptr;
 MurderMystery* g_murderMystery = nullptr;
@@ -67,38 +69,57 @@ bool recvExact(int fd, char* buf, size_t len) {
 }
 
 void sendMessage(int fd, const proto::Message& msg) {
-    std::lock_guard<std::mutex> sendLock(g_sendMutex);
-    std::string wire = msg.encode();
+    std::shared_ptr<std::mutex> clientSendMutex;
+    {
+        std::lock_guard<std::mutex> clientsLock(g_clientsMutex);
+        auto it = g_clients.find(fd);
+        if (it == g_clients.end()) return;
+        clientSendMutex = it->second.sendMutex;
+    }
+    if (!clientSendMutex) return;
+    std::lock_guard<std::mutex> sendLock(*clientSendMutex);
+    const std::string wire = msg.encode();
     size_t sent = 0;
     while (sent < wire.size()) {
-        ssize_t n = ::send(fd, wire.data() + sent, wire.size() - sent, MSG_NOSIGNAL);
+        const ssize_t n = ::send(fd, wire.data() + sent, wire.size() - sent, MSG_NOSIGNAL);
         if (n <= 0) return;
         sent += static_cast<size_t>(n);
     }
 }
 
 void broadcastExcept(int exceptFd, const proto::Message& msg) {
-    std::lock_guard<std::mutex> lock(g_clientsMutex);
-    for (auto& [fd, conn] : g_clients) {
-        if (fd == exceptFd || conn.playerName.empty()) continue;
-        sendMessage(fd, msg);
+    std::vector<int> recipients;
+    {
+        std::lock_guard<std::mutex> lock(g_clientsMutex);
+        for (const auto& [fd, conn] : g_clients) {
+            if (fd != exceptFd && !conn.playerName.empty()) recipients.push_back(fd);
+        }
     }
+    for (int fd : recipients) sendMessage(fd, msg);
 }
 
 void broadcastGameExcept(int exceptFd, const std::string& roomId, const proto::Message& msg) {
-    std::lock_guard<std::mutex> lock(g_clientsMutex);
-    for (auto& [fd, conn] : g_clients) {
-        if (fd == exceptFd || conn.playerName.empty() || conn.roomId != roomId) continue;
-        sendMessage(fd, msg);
+    std::vector<int> recipients;
+    {
+        std::lock_guard<std::mutex> lock(g_clientsMutex);
+        for (const auto& [fd, conn] : g_clients) {
+            if (fd != exceptFd && !conn.playerName.empty() && conn.roomId == roomId) {
+                recipients.push_back(fd);
+            }
+        }
     }
+    for (int fd : recipients) sendMessage(fd, msg);
 }
 
 void broadcastAll(const proto::Message& msg) {
-    std::lock_guard<std::mutex> lock(g_clientsMutex);
-    for (auto& [fd, conn] : g_clients) {
-        if (conn.playerName.empty()) continue;
-        sendMessage(fd, msg);
+    std::vector<int> recipients;
+    {
+        std::lock_guard<std::mutex> lock(g_clientsMutex);
+        for (const auto& [fd, conn] : g_clients) {
+            if (!conn.playerName.empty()) recipients.push_back(fd);
+        }
     }
+    for (int fd : recipients) sendMessage(fd, msg);
 }
 
 bool validGameId(const std::string& id) {
@@ -504,6 +525,10 @@ int main(int argc, char** argv) {
 
         int one = 1;
         setsockopt(clientFd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+        // A client that stops reading cannot hold a global broadcast lock or stall
+        // every other game instance indefinitely.
+        const timeval sendTimeout{1, 0};
+        setsockopt(clientFd, SOL_SOCKET, SO_SNDTIMEO, &sendTimeout, sizeof(sendTimeout));
 
         std::thread(handleClient, clientFd).detach();
     }
