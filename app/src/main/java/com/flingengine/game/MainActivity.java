@@ -1565,6 +1565,97 @@ public class MainActivity extends Activity {
         return R.drawable.classic_town_scene;
     }
 
+    private void openAvatarEditor() {
+        if (!apiReady || apiBase == null || apiToken == null) {
+            requireApiSession();
+            return;
+        }
+        Intent intent = new Intent(this, RobadStudioActivity.class);
+        intent.putExtra("api_base", apiBase);
+        intent.putExtra("api_token", apiToken);
+        intent.putExtra("initial_view", "avatar");
+        startActivity(intent);
+    }
+
+    private void openNativeCatalog() {
+        if (!apiReady || apiBase == null || apiToken == null) {
+            requireApiSession();
+            return;
+        }
+        Intent intent = new Intent(this, CatalogActivity.class);
+        intent.putExtra("api_base", apiBase);
+        intent.putExtra("api_token", apiToken);
+        intent.putExtra("username", loggedInUser);
+        startActivity(intent);
+    }
+
+    private void openServiceStatus() {
+        if (!apiReady || apiBase == null || apiToken == null) {
+            requireApiSession();
+            return;
+        }
+        Intent intent = new Intent(this, ServiceStatusActivity.class);
+        intent.putExtra("api_base", apiBase);
+        intent.putExtra("api_token", apiToken);
+        startActivity(intent);
+    }
+
+    private void openYearInReview() {
+        if (!apiReady || apiBase == null || apiToken == null) {
+            requireApiSession();
+            return;
+        }
+        Intent intent = new Intent(this, YearInReviewActivity.class);
+        intent.putExtra("api_base", apiBase);
+        intent.putExtra("api_token", apiToken);
+        intent.putExtra("api_username", loggedInUser);
+        startActivity(intent);
+    }
+
+    private void showAvatar() {
+        openAvatarEditor();
+    }
+
+    private void showProfile() {
+        String name = offlineMode ? "Invitado · modo offline"
+                : loggedInUser == null ? "No has iniciado sesión" : "Usuario: " + loggedInUser;
+        new AlertDialog.Builder(this).setTitle("Tu perfil").setMessage(name
+                + (offlineMode ? "\nSolo experiencias oficiales locales." : "\nServidor: Robad · HTTPS/WSS"))
+                .setPositiveButton("Cerrar", null).show();
+    }
+
+    /** Commit the remembered login before Android backgrounds or destroys this Activity. */
+    private void persistActiveSession(String reason) {
+        if (loggedInUser == null || activePassword == null || activePassword.isEmpty()) return;
+        try {
+            SessionStore.save(this, loggedInUser, activePassword);
+            hasRememberedSession = true;
+            Log.i("FlingSession", "Remembered session committed during " + reason);
+        } catch (Exception error) {
+            Log.e("FlingSession", "Could not persist session during " + reason, error);
+        }
+    }
+
+    @Override public void onConfigurationChanged(Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (scrollView != null) scrollView.requestLayout();
+    }
+
+    @Override public void onBackPressed() {
+        persistActiveSession("back-to-background");
+        moveTaskToBack(true);
+    }
+
+    @Override protected void onPause() {
+        persistActiveSession("onPause");
+        super.onPause();
+    }
+
+    @Override protected void onStop() {
+        persistActiveSession("onStop");
+        super.onStop();
+    }
+
     private String apiBaseForCurrentHost() {
         if (apiBase != null && !apiBase.trim().isEmpty()) return apiBase;
         return "http://127.0.0.1:8081";
