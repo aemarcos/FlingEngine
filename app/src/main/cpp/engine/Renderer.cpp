@@ -572,8 +572,11 @@ void Renderer::drawDefaultAvatar(const Mat4& root) {
     glUniform3f(defaultAvatarShader_.uniformLocation("uCameraPos"),
                 currentCameraPosition_.x, currentCameraPosition_.y, currentCameraPosition_.z);
     glBindVertexArray(defaultAvatarVao_);
+    const GLboolean wasCullingEnabled = glIsEnabled(GL_CULL_FACE);
+    glDisable(GL_CULL_FACE);
     glDrawElements(GL_TRIANGLES, defaultAvatarIndexCount_, GL_UNSIGNED_INT, nullptr);
     glBindVertexArray(0);
+    if (wasCullingEnabled) glEnable(GL_CULL_FACE);
     shader_.use();
 }
 
