@@ -732,6 +732,7 @@ void Renderer::drawAvatar(const Character& character, bool localPlayer) {
         const Mat4 staticRoot = character.rigidWorldMatrix();
         drawDefaultAvatar(staticRoot);
         drawDefaultAvatarTool(staticRoot, character);
+        if (localPlayer) drawAvatarAccessory(staticRoot, {0.f, 0.91f, 0.f});
         return;
     }
     const Mat4 root = character.worldMatrix();
