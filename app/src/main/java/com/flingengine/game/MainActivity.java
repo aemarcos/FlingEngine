@@ -1004,95 +1004,115 @@ public class MainActivity extends Activity {
     private void connectToServer(boolean fromButton) {
         offlineMode = false;
         if (connecting) return;
-        String host = hostField == null ? serverHost : hostField.getText().toString().trim();
-        String portValue = portField == null ? String.valueOf(serverPort) : portField.getText().toString().trim();
-        int port;
-        try {
-            port = Integer.parseInt(portValue);
-            if (host.isEmpty() || port < 1 || port > 65535) throw new NumberFormatException();
-        } catch (NumberFormatException ex) {
-            setStatus("Escribe un host y un puerto válido (1-65535).", true);
-            return;
-        }
 
-        final boolean localTermuxServer = TermuxServerBootstrap.isManagedLocalServer(host, port);
-        final TermuxServerBootstrap.LaunchStatus termuxLaunchStatus =
-                TermuxServerBootstrap.startIfNeeded(this, host, port);
-        if (termuxLaunchStatus == TermuxServerBootstrap.LaunchStatus.PERMISSION_REQUIRED) {
-            setStatus("Permite a Robad ejecutar comandos en Termux una sola vez para iniciar sus servidores automáticamente.", true);
-            nextReconnectAtMs = SystemClock.uptimeMillis() + 60_000L;
-            if (!termuxPermissionRequestInFlight && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                termuxPermissionRequestInFlight = true;
-                requestPermissions(new String[]{TermuxServerBootstrap.RUN_COMMAND_PERMISSION},
-                        REQUEST_TERMUX_RUN_COMMAND);
-            }
-            return;
-        }
-
-        serverHost = host;
-        serverPort = port;
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("host", host).putInt("port", port).apply();
         final int attemptGeneration = ++connectionGeneration;
-        final boolean waitForTermux = localTermuxServer
-                && termuxLaunchStatus == TermuxServerBootstrap.LaunchStatus.STARTED;
         connecting = true;
         connected = false;
         socketAuthenticated = false;
+        apiReady = false;
         updateAuthControls();
-        if (connectButton != null) connectButton.setText("Conectando...");
-        setStatus(waitForTermux
-                ? "Iniciando Robad automáticamente desde Termux…"
-                : "Conectando con " + host + ":" + port + "...", false);
+        if (connectButton != null) connectButton.setText("Buscando Robad...");
+        setStatus("Buscando el servidor público de Robad y verificando el enlace seguro...", false);
 
         io.execute(() -> {
-            net.nativeDisconnect();
-            boolean termuxReady = true;
-            if (waitForTermux) {
-                termuxReady = TermuxServerBootstrap.waitForTcp(host, port, 45_000L);
+            String selectedBase = null;
+            Exception lastError = null;
+            final List<String> candidates = new ArrayList<>();
+
+            if (pendingDeepLinkApiBase != null && !pendingDeepLinkApiBase.isEmpty()) {
+                candidates.add(pendingDeepLinkApiBase);
             }
-            boolean ok = net.nativeConnect(host, port);
-            final boolean serverStartTimedOut = waitForTermux && !termuxReady;
+
+            // The Termux device exposes the freshly generated Quick Tunnel URL
+            // through its local API. This is preferred over any saved old URL.
+            try {
+                JSONObject discovery = RobadApiClient.request(
+                        "http://127.0.0.1:8081", "/api/public-origin", "GET", null, null);
+                String discovered = discovery.optString("url", "");
+                if (isHttpsApiBase(discovered)) candidates.add(RobadApiClient.baseUrlForHost(discovered));
+            } catch (Exception discoveryError) {
+                lastError = discoveryError;
+            }
+
+            if (apiBase != null && isHttpsApiBase(apiBase)) candidates.add(apiBase);
+            candidates.add("http://127.0.0.1:8081");
+
+            for (String candidate : candidates) {
+                try {
+                    verifyRobadServer(candidate);
+                    selectedBase = RobadApiClient.baseUrlForHost(candidate);
+                    break;
+                } catch (Exception candidateError) {
+                    lastError = candidateError;
+                }
+            }
+
+            final String resolvedBase = selectedBase;
+            final String failure = lastError == null
+                    ? "No se encontró el servidor oficial de Robad."
+                    : (lastError.getMessage() == null ? "No se pudo verificar el servidor de Robad." : lastError.getMessage());
+
             runOnUiThread(() -> {
-                if (attemptGeneration != connectionGeneration || offlineMode || isFinishing()) {
-                    io.execute(net::nativeDisconnect);
+                if (attemptGeneration != connectionGeneration || offlineMode || isFinishing()) return;
+                connecting = false;
+                if (connectButton != null) connectButton.setText("Conectar con Robad");
+                if (resolvedBase == null) {
+                    connected = false;
+                    socketAuthenticated = false;
+                    apiReady = false;
+                    nextReconnectAtMs = SystemClock.uptimeMillis() + 5000L;
+                    setStatus("Robad no está disponible. Inicia start-all-termux.sh en Termux y vuelve a conectar. " + failure, true);
+                    updateAuthControls();
+                    if (fromButton) Toast.makeText(this, "Servidor Robad no disponible", Toast.LENGTH_SHORT).show();
                     return;
                 }
-                connecting = false;
-                connected = ok;
-                socketAuthenticated = false;
-                if (!ok && localTermuxServer) TermuxServerBootstrap.resetLaunchGuard();
-                nextReconnectAtMs = ok ? 0L : SystemClock.uptimeMillis() + 5000L;
-                if (connectButton != null) connectButton.setText("Conectar / Reintentar");
 
-                String failureMessage;
-                if (ok) {
-                    failureMessage = "Conectado a " + host + ":" + port + ". Ya puedes entrar o registrarte.";
-                } else if (termuxLaunchStatus == TermuxServerBootstrap.LaunchStatus.TERMUX_NOT_INSTALLED) {
-                    failureMessage = "No se encontró Termux. Instálalo o configura la dirección del servidor.";
-                } else if (termuxLaunchStatus == TermuxServerBootstrap.LaunchStatus.START_FAILED) {
-                    failureMessage = "Android rechazó el inicio automático de Termux. Revisa el permiso RUN_COMMAND de Robad.";
-                } else if (serverStartTimedOut) {
-                    failureMessage = "Termux no inició los servidores. Activa allow-external-apps = true en ~/.termux/termux.properties y vuelve a abrir Robad.";
-                } else {
-                    failureMessage = "No se pudo conectar con los servidores de Robad.";
-                }
-                setStatus(failureMessage, !ok);
+                apiBase = resolvedBase;
+                serverHost = "127.0.0.1";
+                serverPort = DEFAULT_PORT;
+                nextReconnectAtMs = 0L;
+                lastServerCheckAtMs = SystemClock.uptimeMillis();
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                        .putString("api_base", resolvedBase)
+                        .putString("host", "127.0.0.1")
+                        .putInt("port", DEFAULT_PORT)
+                        .apply();
+                connected = true;
+                socketAuthenticated = false;
+                apiReady = false;
+                if (connectButton != null) connectButton.setText("Conectado a Robad");
+                setStatus(resolvedBase.startsWith("https://")
+                        ? "Servidor oficial conectado mediante HTTPS/WSS. Inicia sesión para jugar con amigos."
+                        : "Servidor local de Robad conectado. El enlace público HTTPS todavía no está listo.", false);
                 updateAuthControls();
-                if (ok) {
-                    if (outageScreenVisible && rememberedUsername == null && loggedInUser == null) showAuthScreen();
-                    startRememberedLoginIfNeeded();
-                } else {
-                    showFatalOutageScreen();
-                }
-                if (fromButton && !ok) Toast.makeText(this, "Servidor no disponible", Toast.LENGTH_SHORT).show();
+
+                if (outageScreenVisible && rememberedUsername == null && loggedInUser == null) showAuthScreen();
+                startRememberedLoginIfNeeded();
             });
         });
     }
 
+    private static boolean isHttpsApiBase(String value) {
+        if (value == null || !value.startsWith("https://")) return false;
+        Uri parsed = Uri.parse(value);
+        return "https".equalsIgnoreCase(parsed.getScheme())
+                && parsed.getHost() != null && parsed.getUserInfo() == null;
+    }
+
+    private static void verifyRobadServer(String base) throws java.io.IOException {
+        JSONObject status = RobadApiClient.request(base, "/api/status", "GET", null, null);
+        if (status.optBoolean("shuttingDown", false)) {
+            throw new java.io.IOException("El servidor Robad está reiniciándose.");
+        }
+        JSONObject nativeHealth = RobadApiClient.request(base, "/api/native-bridge/health", "GET", null, null);
+        if (!nativeHealth.optBoolean("ok", false)
+                || !nativeHealth.optJSONObject("tcp").optBoolean("reachable", false)) {
+            throw new java.io.IOException("El servidor nativo de partidas todavía no está listo.");
+        }
+    }
+
     private void startRememberedLoginIfNeeded() {
-        if (!connected || socketAuthenticated || rememberedLoginInFlight) return;
-        // Read again after the TCP connection is ready. This also covers a
-        // device Keystore that was not ready during the earliest Activity call.
+        if (!connected || socketAuthenticated || rememberedLoginInFlight || apiSyncInFlight) return;
         if (rememberedUsername == null || rememberedPassword == null) {
             SessionStore.Credentials stored = SessionStore.load(this);
             if (stored != null) {
@@ -1104,16 +1124,13 @@ public class MainActivity extends Activity {
         final String password = rememberedPassword != null ? rememberedPassword : activePassword;
         if (user == null || password == null) return;
         rememberedLoginInFlight = true;
-        pendingPassword = password;
         if (userField != null) userField.setText(user);
-        if (passField != null) passField.setText(password);
-        setStatus("Restaurando la sesión de " + user + "...", false);
-        io.execute(() -> net.nativeLogin(user, password));
+        syncRobadApiSession(user, password, false);
     }
 
     private void submitAuth(boolean register) {
-        String username = userField.getText().toString().trim();
-        String password = passField.getText().toString();
+        String username = userField == null ? "" : userField.getText().toString().trim();
+        String password = passField == null ? "" : passField.getText().toString();
         if (username.isEmpty() || password.isEmpty()) {
             setStatus("Completa usuario y contraseña.", true);
             return;
@@ -1130,17 +1147,13 @@ public class MainActivity extends Activity {
             setStatus("La contraseña nueva debe tener entre 10 y 72 caracteres.", true);
             return;
         }
-        if (!connected) {
-            setStatus("Primero conecta el servidor con el botón azul.", true);
+        if (!connected || apiBase == null) {
+            setStatus("Primero conecta con el servidor oficial de Robad.", true);
             return;
         }
-        pendingPassword = password;
-        setStatus(register ? "Enviando registro..." : "Comprobando cuenta...", false);
-        io.execute(() -> {
-            if (register) net.nativeRegister(username, password);
-            else net.nativeLogin(username, password);
-            runOnUiThread(() -> setStatus("Solicitud enviada. Esperando respuesta del servidor...", false));
-        });
+        rememberedLoginInFlight = false;
+        setStatus(register ? "Creando tu cuenta segura en Robad..." : "Iniciando sesión en Robad...", false);
+        syncRobadApiSession(username, password, register);
     }
 
     private void updateAuthControls() {
@@ -1172,36 +1185,47 @@ public class MainActivity extends Activity {
 
     private final Runnable pollRunnable = new Runnable() {
         @Override public void run() {
-            String event;
-            while ((event = net.nativePollEvent()) != null) handleServerEvent(event);
-            boolean nativeConnected = net.nativeIsConnected();
-            if (connected && !nativeConnected) {
-                connected = false;
-                socketAuthenticated = false;
-                if (TermuxServerBootstrap.isManagedLocalServer(serverHost, serverPort)) {
-                    TermuxServerBootstrap.resetLaunchGuard();
+            if (!isFinishing() && !offlineMode) {
+                long now = SystemClock.uptimeMillis();
+                if (!connected && !connecting && now >= nextReconnectAtMs) {
+                    connectToServer(false);
+                } else if (connected && apiBase != null && !serverCheckInFlight
+                        && now - lastServerCheckAtMs >= 20000L) {
+                    serverCheckInFlight = true;
+                    lastServerCheckAtMs = now;
+                    final String base = apiBase;
+                    io.execute(() -> {
+                        boolean healthy = true;
+                        String message = "";
+                        try {
+                            verifyRobadServer(base);
+                        } catch (Exception error) {
+                            healthy = false;
+                            message = error.getMessage() == null ? "Se perdió la conexión con Robad." : error.getMessage();
+                        }
+                        final boolean ok = healthy;
+                        final String detail = message;
+                        runOnUiThread(() -> {
+                            serverCheckInFlight = false;
+                            if (isFinishing() || offlineMode || !base.equals(apiBase)) return;
+                            if (!ok) {
+                                if (loggedInUser != null && activePassword != null) {
+                                    rememberedUsername = loggedInUser;
+                                    rememberedPassword = activePassword;
+                                }
+                                connected = false;
+                                socketAuthenticated = false;
+                                apiReady = false;
+                                apiToken = null;
+                                nextReconnectAtMs = SystemClock.uptimeMillis() + 1200L;
+                                setStatus("Se perdió la conexión segura con Robad. Buscando el nuevo enlace... " + detail, true);
+                                updateAuthControls();
+                            }
+                        });
+                    });
                 }
-                if (loggedInUser != null && activePassword != null) {
-                    persistActiveSession("socket-disconnect");
-                    rememberedUsername = loggedInUser;
-                    rememberedPassword = activePassword;
-                    loggedInUser = null;
-                    activePassword = null;
-                }
-                // Let the next successful connection try the saved credentials again.
-                rememberedLoginInFlight = false;
-                pendingPassword = null;
-                setStatus("Se perdió la conexión. La sesión se conserva; reconecta para restaurarla.", true);
-                updateAuthControls();
-                if (hasWindowFocus()) showFatalOutageScreen();
             }
-            if (!offlineMode && !connected && !connecting && !isFinishing() &&
-                    (outageScreenVisible || hasRememberedSession || rememberedUsername != null ||
-                            (loggedInUser != null && activePassword != null)) &&
-                    SystemClock.uptimeMillis() >= nextReconnectAtMs) {
-                connectToServer(false);
-            }
-            if (!isFinishing()) handler.postDelayed(this, 180);
+            if (!isFinishing()) handler.postDelayed(this, 2500L);
         }
     };
 
@@ -1288,31 +1312,21 @@ public class MainActivity extends Activity {
             setStatus("El enlace de juego de Robad no es válido.", true);
             return;
         }
-        String oldHost = serverHost;
-        int oldPort = serverPort;
-        String linkedHost = uri.getQueryParameter("host");
-        if (linkedHost != null && linkedHost.matches("[A-Za-z0-9.:-]{1,253}")
-                && !linkedHost.contains("..")) serverHost = linkedHost;
-        String linkedPort = uri.getQueryParameter("port");
-        if (linkedPort != null) {
-            try {
-                int candidatePort = Integer.parseInt(linkedPort);
-                if (candidatePort >= 1 && candidatePort <= 65535) serverPort = candidatePort;
-            } catch (NumberFormatException ignored) { }
+        String linkedApiBase = uri.getQueryParameter("api_base");
+        if (isHttpsApiBase(linkedApiBase)) {
+            pendingDeepLinkApiBase = RobadApiClient.baseUrlForHost(linkedApiBase);
+            apiBase = pendingDeepLinkApiBase;
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("api_base", apiBase).apply();
         }
-        getSharedPreferences(PREFS, MODE_PRIVATE).edit()
-                .putString("host", serverHost).putInt("port", serverPort).apply();
+        serverHost = "127.0.0.1";
+        serverPort = DEFAULT_PORT;
+        pendingDeepLinkGameId = gameId;
         if (hostField != null) hostField.setText(serverHost);
         if (portField != null) portField.setText(String.valueOf(serverPort));
-        pendingDeepLinkGameId = gameId;
-        if (connected && (oldHost == null || !oldHost.equals(serverHost) || oldPort != serverPort)) {
+        if (!connected || !socketAuthenticated || (pendingDeepLinkApiBase != null && !pendingDeepLinkApiBase.equals(apiBase))) {
             connectToServer(false);
-        } else if (connected && socketAuthenticated) {
+        } else {
             tryAutoLaunchPendingGame();
-        } else if (connected) {
-            startRememberedLoginIfNeeded();
-        } else if (!connecting && hostField != null) {
-            connectToServer(false);
         }
     }
 
@@ -1544,51 +1558,97 @@ public class MainActivity extends Activity {
     }
 
     private String apiBaseForCurrentHost() {
-        try { return RobadApiClient.baseUrlForHost(serverHost); }
-        catch (Exception error) { return "http://127.0.0.1:8081"; }
+        if (apiBase != null && !apiBase.trim().isEmpty()) return apiBase;
+        return "http://127.0.0.1:8081";
     }
 
-    /** Creates/reuses the shared Robad web session after the native TCP server authenticates the player. */
+    /** Authenticates the account on HTTPS, mirrors it to the native server, and loads its catalog. */
     private void syncRobadApiSession(String username, String password) {
-        if (username == null || password == null || apiSyncInFlight) return;
+        syncRobadApiSession(username, password, false);
+    }
+
+    private void syncRobadApiSession(String username, String password, boolean createAccount) {
+        if (username == null || password == null || apiSyncInFlight || apiBase == null) return;
         apiSyncInFlight = true;
         final long syncGeneration = ++apiSyncGeneration;
+        final String base = apiBase;
         apiReady = false;
-        apiToken = null;
-        apiBase = apiBaseForCurrentHost();
         updateAuthControls();
+
         io.execute(() -> {
             try {
-                JSONObject body = new JSONObject(); body.put("username", username); body.put("password", password);
-                JSONObject result;
-                try {
-                    result = RobadApiClient.request(apiBase, "/api/login", "POST", body, null);
-                } catch (RobadApiClient.ApiException loginError) {
-                    if (loginError.statusCode != 401) throw loginError;
-                    try {
-                        result = RobadApiClient.request(apiBase, "/api/register", "POST", body, null);
-                    } catch (RobadApiClient.ApiException registerError) {
-                        if (registerError.statusCode != 409) throw registerError;
-                        result = RobadApiClient.request(apiBase, "/api/login", "POST", body, null);
-                    }
-                }
+                JSONObject body = new JSONObject();
+                body.put("username", username);
+                body.put("password", password);
+
+                JSONObject result = RobadApiClient.request(base,
+                        createAccount ? "/api/register" : "/api/login", "POST", body, null);
                 String token = result.optString("token", "");
-                if (token.length() != 64) throw new java.io.IOException("Robad no devolvió un token de sesión válido.");
-                apiToken = token;
-                JSONObject wallet = RobadApiClient.request(apiBase, "/api/wallet", "GET", null, token);
+                if (!token.matches("[a-fA-F0-9]{64}")) {
+                    throw new java.io.IOException("Robad no devolvió un token de sesión válido.");
+                }
+
+                JSONObject nativeBody = new JSONObject();
+                nativeBody.put("password", password);
+                try {
+                    RobadApiClient.request(base, "/api/native-bridge/register", "POST", nativeBody, token);
+                } catch (RobadApiClient.ApiException registerError) {
+                    if (registerError.statusCode != 409) throw registerError;
+                    RobadApiClient.request(base, "/api/native-bridge/connect", "POST", nativeBody, token);
+                }
+
+                JSONObject nativeGames = RobadApiClient.request(base, "/api/native-bridge/games", "GET", null, token);
+                JSONArray gameArray = nativeGames.optJSONArray("games");
+                if (gameArray == null) throw new java.io.IOException("El servidor no devolvió la lista de juegos.");
+                List<String[]> receivedGames = new ArrayList<>();
+                for (int i = 0; i < gameArray.length(); i++) {
+                    JSONObject item = gameArray.optJSONObject(i);
+                    if (item == null) continue;
+                    String id = item.optString("id", "");
+                    String title = item.optString("title", "");
+                    if (id.isEmpty() || title.isEmpty()) continue;
+                    receivedGames.add(new String[]{id, title,
+                            item.optString("description", ""),
+                            String.valueOf(item.optInt("playersOnline", 0))});
+                }
+
+                JSONObject wallet = RobadApiClient.request(base, "/api/wallet", "GET", null, token);
                 int balance = wallet.optInt("balance", 0);
                 if (syncGeneration != apiSyncGeneration || isFinishing()) return;
-                // Only announce readiness after the account and wallet requests both succeed.
-                apiSyncInFlight = false;
-                friendPresenceConsecutiveFailures = 0;
-                apiReady = true;
-                handler.removeCallbacks(apiSyncRetry);
+
                 runOnUiThread(() -> {
                     if (syncGeneration != apiSyncGeneration || isFinishing()) return;
-                    if (outageScreenVisible && connected && socketAuthenticated) showHomeScreen();
+                    apiSyncInFlight = false;
+                    rememberedLoginInFlight = false;
+                    friendPresenceConsecutiveFailures = 0;
+                    apiToken = token;
+                    apiBase = base;
+                    loggedInUser = username;
+                    activePassword = password;
+                    pendingPassword = null;
+                    rememberedUsername = null;
+                    rememberedPassword = null;
+                    hasRememberedSession = true;
+                    connected = true;
+                    socketAuthenticated = true;
+                    apiReady = true;
+                    try {
+                        SessionStore.save(this, loggedInUser, activePassword);
+                    } catch (Exception storageError) {
+                        Log.e("FlingSession", "Could not persist encrypted login", storageError);
+                        setStatus("Sesión iniciada, pero Android no pudo guardar el acceso en este dispositivo.", true);
+                    }
+
+                    games.clear();
+                    games.addAll(receivedGames);
+                    renderGames();
+                    handler.removeCallbacks(apiSyncRetry);
+                    if (authScreenVisible || outageScreenVisible) showHomeScreen();
                     if (walletBalanceText != null) walletBalanceText.setText("Saldo: " + balance + " Robad Coins");
-                    setStatus("Cuenta conectada a Robad. Amigos, chat, tienda y soporte disponibles.", false);
+                    setStatus("Conectado al servidor público de Robad por HTTPS. Ya puedes jugar con amigos.", false);
                     updateAuthControls();
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("api_base", base).apply();
+
                     if ("aemarcos".equalsIgnoreCase(loggedInUser)) handler.post(supportNotificationPoll);
                     friendPresencePrimed = false;
                     lastFriendGameByUsername.clear();
@@ -1598,221 +1658,20 @@ public class MainActivity extends Activity {
                 });
             } catch (Exception error) {
                 if (syncGeneration != apiSyncGeneration) return;
-                apiSyncInFlight = false;
-                apiReady = false;
-                apiToken = null;
                 runOnUiThread(() -> {
                     if (syncGeneration != apiSyncGeneration || isFinishing()) return;
-                    handler.removeCallbacks(apiSyncRetry);
-                    if (connected && socketAuthenticated && loggedInUser != null && activePassword != null) {
-                        handler.postDelayed(apiSyncRetry, 10_000L);
-                    }
+                    apiSyncInFlight = false;
+                    rememberedLoginInFlight = false;
+                    apiReady = false;
+                    apiToken = null;
+                    socketAuthenticated = false;
                     if (walletBalanceText != null) walletBalanceText.setText("Saldo Robad no disponible");
-                    setStatus("La sesión del juego funciona, pero no se pudo sincronizar con Robad: " + error.getMessage(), true);
+                    setStatus((createAccount ? "No se pudo crear la cuenta: " : "No se pudo iniciar sesión: ")
+                            + (error.getMessage() == null ? "error de conexión." : error.getMessage()), true);
                     updateAuthControls();
-                    showFatalOutageScreen();
                 });
             }
         });
-    }
-
-    private void requireApiSession() {
-        if (!apiReady || apiToken == null || apiBase == null) {
-            Toast.makeText(this, "Primero inicia sesión y espera la sincronización con Robad.", Toast.LENGTH_LONG).show();
-        }
-    }
-
-    private void openCoinStore() {
-        if (!apiReady) { requireApiSession(); return; }
-        Intent intent = new Intent(this, CoinStoreActivity.class);
-        intent.putExtra("api_base", apiBase); intent.putExtra("api_token", apiToken);
-        intent.putExtra("api_username", loggedInUser);
-        startActivity(intent);
-    }
-
-    private void openFriends() {
-        if (!apiReady) { requireApiSession(); return; }
-        Intent intent = new Intent(this, FriendsActivity.class);
-        intent.putExtra("api_base", apiBase); intent.putExtra("api_token", apiToken);
-        startActivity(intent);
-    }
-
-    private void openSupport() {
-        if (!apiReady) { requireApiSession(); return; }
-        Intent intent = new Intent(this, SupportActivity.class);
-        intent.putExtra("api_base", apiBase); intent.putExtra("api_token", apiToken);
-        intent.putExtra("is_admin", "aemarcos".equalsIgnoreCase(loggedInUser));
-        startActivity(intent);
-    }
-
-    private void createSupportNotificationChannel() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            NotificationChannel channel = new NotificationChannel(SUPPORT_CHANNEL, "Soporte de Robad", NotificationManager.IMPORTANCE_DEFAULT);
-            channel.setDescription("Avisos de nuevas solicitudes recibidas por el soporte de Robad.");
-            NotificationChannel friends = new NotificationChannel(FRIEND_CHANNEL,
-                    "Actividad de amigos", NotificationManager.IMPORTANCE_HIGH);
-            friends.setDescription("Avisos cuando uno de tus amigos entra a una experiencia de Robad.");
-            NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-            if (manager != null) {
-                manager.createNotificationChannel(channel);
-                manager.createNotificationChannel(friends);
-            }
-        }
-    }
-
-    private void requestSupportNotificationPermission() {
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 402);
-        }
-    }
-
-    private void checkSupportInbox() {
-        if (!apiReady || apiToken == null || loggedInUser == null || !"aemarcos".equalsIgnoreCase(loggedInUser)) return;
-        SharedPreferences preferences = getSharedPreferences(PREFS, MODE_PRIVATE);
-        long after = preferences.getLong("support_last_seen_ms", 0L);
-        io.execute(() -> {
-            try {
-                JSONObject result = RobadApiClient.request(apiBase,
-                        "/api/admin/support/tickets?after=" + after, "GET", null, apiToken);
-                JSONArray tickets = result.optJSONArray("tickets");
-                long latest = result.optLong("latestAt", after);
-                if (after == 0L) {
-                    preferences.edit().putLong("support_last_seen_ms", latest).apply();
-                    return;
-                }
-                if (tickets != null && tickets.length() > 0) {
-                    JSONObject first = tickets.optJSONObject(0);
-                    String who = first == null ? "Un jugador" : first.optString("username", "Un jugador");
-                    String subject = first == null ? "Nueva solicitud" : first.optString("subject", "Nueva solicitud");
-                    showSupportNotification(tickets.length(), who, subject);
-                    preferences.edit().putLong("support_last_seen_ms", Math.max(after, latest)).apply();
-                }
-            } catch (Exception error) {
-                Log.w("RobadSupport", "No se pudo consultar el buzón de soporte", error);
-            }
-        });
-    }
-
-    private void showSupportNotification(int count, String who, String subject) {
-        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return;
-        NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
-        if (manager == null) return;
-        PendingIntent pending = PendingIntent.getActivity(this, 403,
-                new Intent(this, MainActivity.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
-                ? new Notification.Builder(this, SUPPORT_CHANNEL) : new Notification.Builder(this);
-        Notification notification = builder.setSmallIcon(R.drawable.ic_launcher)
-                .setContentTitle(count == 1 ? "Nueva solicitud de soporte Robad" : count + " nuevas solicitudes de soporte")
-                .setContentText(who + ": " + subject)
-                .setStyle(new Notification.BigTextStyle().bigText(who + ": " + subject))
-                .setContentIntent(pending).setAutoCancel(true).build();
-        manager.notify(403, notification);
-    }
-
-    private void showGames() {
-        scrollView.smoothScrollTo(0, gamesContainer.getTop());
-        if (offlineMode) {
-            Toast.makeText(this, "Juegos oficiales disponibles sin conexión.", Toast.LENGTH_SHORT).show();
-        } else if (connected && loggedInUser != null) {
-            io.execute(net::nativeRequestGameList);
-        } else {
-            Toast.makeText(this, "Conecta e inicia sesión para cargar los juegos", Toast.LENGTH_SHORT).show();
-        }
-    }
-
-    private void openAvatarEditor() {
-        if (!apiReady || apiBase == null || apiToken == null) {
-            requireApiSession();
-            return;
-        }
-        Intent intent = new Intent(this, RobadStudioActivity.class);
-        intent.putExtra("api_base", apiBase);
-        intent.putExtra("api_token", apiToken);
-        intent.putExtra("initial_view", "avatar");
-        startActivity(intent);
-    }
-
-    private void openNativeCatalog() {
-        if (!apiReady || apiBase == null || apiToken == null) {
-            requireApiSession();
-            return;
-        }
-        Intent intent = new Intent(this, CatalogActivity.class);
-        intent.putExtra("api_base", apiBase);
-        intent.putExtra("api_token", apiToken);
-        intent.putExtra("username", loggedInUser);
-        startActivity(intent);
-    }
-
-    private void openServiceStatus() {
-        if (!apiReady || apiBase == null || apiToken == null) {
-            requireApiSession();
-            return;
-        }
-        Intent intent = new Intent(this, ServiceStatusActivity.class);
-        intent.putExtra("api_base", apiBase);
-        intent.putExtra("api_token", apiToken);
-        startActivity(intent);
-    }
-
-    private void openYearInReview() {
-        if (!apiReady || apiBase == null || apiToken == null) {
-            requireApiSession();
-            return;
-        }
-        Intent intent = new Intent(this, YearInReviewActivity.class);
-        intent.putExtra("api_base", apiBase);
-        intent.putExtra("api_token", apiToken);
-        intent.putExtra("api_username", loggedInUser);
-        startActivity(intent);
-    }
-
-    private void showAvatar() {
-        openAvatarEditor();
-    }
-
-    private void showProfile() {
-        String name = offlineMode ? "Invitado · modo offline"
-                : loggedInUser == null ? "No has iniciado sesión" : "Usuario: " + loggedInUser;
-        new AlertDialog.Builder(this).setTitle("Tu perfil").setMessage(name
-                + (offlineMode ? "\nSolo experiencias oficiales locales." : "\nServidor: " + serverHost + ":" + serverPort))
-                .setPositiveButton("Cerrar", null).show();
-    }
-
-    /** Commit the remembered login before Android backgrounds or destroys this Activity. */
-    private void persistActiveSession(String reason) {
-        if (loggedInUser == null || activePassword == null || activePassword.isEmpty()) return;
-        try {
-            SessionStore.save(this, loggedInUser, activePassword);
-            hasRememberedSession = true;
-            Log.i("FlingSession", "Remembered session committed during " + reason);
-        } catch (Exception error) {
-            Log.e("FlingSession", "Could not persist session during " + reason, error);
-        }
-    }
-
-    @Override public void onConfigurationChanged(Configuration newConfig) {
-        super.onConfigurationChanged(newConfig);
-        // Keep the existing Activity, account session, socket and selected game.
-        // Android remeasures the current Views without rebuilding the login screen.
-        if (scrollView != null) scrollView.requestLayout();
-    }
-
-    @Override public void onBackPressed() {
-        persistActiveSession("back-to-background");
-        // Back from Home minimises Robad instead of finishing the Activity.
-        // The task stays in Recents and can be restored without signing in again.
-        moveTaskToBack(true);
-    }
-
-    @Override protected void onPause() {
-        persistActiveSession("onPause");
-        super.onPause();
-    }
-
-    @Override protected void onStop() {
-        persistActiveSession("onStop");
-        super.onStop();
     }
 
     @Override
@@ -1834,18 +1693,6 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        // RUN_COMMAND may be granted manually in Robad's App Info > Additional permissions.
-        // Recheck it when returning from Settings so the player does not need to reopen Robad.
-        if (termuxPermissionRequestInFlight
-                && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
-                && checkSelfPermission(TermuxServerBootstrap.RUN_COMMAND_PERMISSION)
-                        == PackageManager.PERMISSION_GRANTED) {
-            termuxPermissionRequestInFlight = false;
-            TermuxServerBootstrap.resetLaunchGuard();
-            if (!offlineMode && !connected && !connecting && hostField != null && portField != null) {
-                connectToServer(false);
-            }
-        }
         if (apiReady && "aemarcos".equalsIgnoreCase(loggedInUser)) handler.removeCallbacks(supportNotificationPoll);
         if (apiReady && "aemarcos".equalsIgnoreCase(loggedInUser)) handler.post(supportNotificationPoll);
         if (apiReady) {
@@ -1856,11 +1703,9 @@ public class MainActivity extends Activity {
             handler.removeCallbacks(apiSyncRetry);
             syncRobadApiSession(loggedInUser, activePassword);
         }
-        // Returning from a native game may find the home-screen socket closed.
-        // Reconnect and authenticate again without asking the player to log in.
-        if (!offlineMode && !connected && !connecting && hostField != null && portField != null) {
-            connectToServer(false);
-        }
+        // Recheck the local discovery endpoint on foreground entry. A restarted
+        // Termux process may have generated a different temporary Cloudflare URL.
+        if (!offlineMode && !connected && !connecting) connectToServer(false);
     }
 
     @Override protected void onDestroy() {
