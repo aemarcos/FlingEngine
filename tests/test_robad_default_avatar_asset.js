@@ -3,32 +3,41 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const zlib = require('node:zlib');
 
-const assetPath = path.join(__dirname, '..', 'app', 'src', 'main', 'assets', 'robad-default-avatar.rba');
-const packed = fs.readFileSync(assetPath);
-assert.ok(packed.length >= 16, 'Static Robad avatar asset must not be empty');
-assert.equal(packed.toString('ascii', 0, 4), 'RBAZ', 'Avatar asset must use the compressed RBA container');
+const root = path.resolve(__dirname, '..');
+const loaderPath = path.join(root, 'app/src/main/java/com/flingengine/game/RobadStaticAvatarLoader.java');
+const activityPath = path.join(root, 'app/src/main/java/com/flingengine/game/GameNativeActivity.java');
+const rendererPath = path.join(root, 'app/src/main/cpp/engine/Renderer.cpp');
+const headerPath = path.join(root, 'app/src/main/cpp/engine/Renderer.h');
+const characterPath = path.join(root, 'app/src/main/cpp/character/Character.h');
 
-const expectedSize = packed.readUInt32LE(4);
-assert.ok(expectedSize >= 16 && expectedSize <= 1_000_000,
-  'Avatar uncompressed size must stay within the mobile memory budget');
-const payload = zlib.inflateSync(packed.subarray(8), { maxOutputLength: 1_000_000 });
-assert.equal(payload.length, expectedSize, 'Avatar decompressed size must match its header');
-assert.equal(payload.toString('ascii', 0, 4), 'RBAV', 'Avatar mesh header must be valid');
+const loader = fs.readFileSync(loaderPath, 'utf8');
+const activity = fs.readFileSync(activityPath, 'utf8');
+const renderer = fs.readFileSync(rendererPath, 'utf8');
+const rendererHeader = fs.readFileSync(headerPath, 'utf8');
+const character = fs.readFileSync(characterPath, 'utf8');
 
-const vertexCount = payload.readUInt32LE(4);
-const indexCount = payload.readUInt32LE(8);
-assert.ok(vertexCount >= 3 && vertexCount <= 20_000, 'Avatar vertex count must be bounded');
-assert.ok(indexCount >= 3 && indexCount <= 90_000 && indexCount % 3 === 0,
-  'Avatar must contain a bounded triangle index list');
-assert.equal(payload.length, 12 + vertexCount * 16 + indexCount * 2,
-  'Static avatar payload layout must match the Android loader');
+// Avatar geometry is generated locally, so the game does not depend on a
+// downloaded model or an opaque binary blob during startup.
+assert.match(loader, /static MeshData load\(Context ignored\)/);
+assert.match(loader, /builder\.roundedBox\(/);
+assert.match(loader, /0\.66f, 0\.77f, 0\.96f, 1f/);
+assert.match(loader, /1f, 0\.68f, 0\.015f, 1f/);
+assert.match(loader, /Two separate block legs/);
+assert.match(loader, /Arms stay slightly apart/);
+assert.doesNotMatch(loader, /AnimationClip|Animator|\.play\(/);
 
-const indexOffset = 12 + vertexCount * 16;
-for (let i = 0; i < indexCount; i++) {
-  assert.ok(payload.readUInt16LE(indexOffset + i * 2) < vertexCount,
-    'Every static avatar triangle index must reference a valid vertex');
-}
+// The native activity sends the generated mesh to the native renderer.
+assert.match(activity, /loadRobadDefaultAvatar\(\)/);
+assert.match(activity, /nativeSetDefaultAvatar\(mesh\.vertices, mesh\.indices\)/);
 
-console.log('Robad static avatar asset checks passed (fixed pose, packed colors, bounded mesh and indices).');
+// Full-body default mesh is drawn before the old animated block fallback.
+assert.match(renderer, /void Renderer::drawDefaultAvatar\(const Mat4& root\)/);
+assert.match(renderer, /if \(defaultAvatarVao_ && defaultAvatarIndexCount_ > 0\)/);
+assert.match(renderer, /const Mat4 staticRoot = character\.rigidWorldMatrix\(\)/);
+assert.match(renderer, /drawDefaultAvatar\(staticRoot\)/);
+assert.match(renderer, /glDrawElements\(GL_TRIANGLES, defaultAvatarIndexCount_, GL_UNSIGNED_INT/);
+assert.match(rendererHeader, /void drawDefaultAvatar\(const Mat4& root\)/);
+assert.match(character, /Mat4 rigidWorldMatrix\(\) const/);
+
+console.log('Robad static avatar checks passed (rounded blue parts, orange torso, fixed pose and native rendering).');
