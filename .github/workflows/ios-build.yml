@@ -1,0 +1,85 @@
+name: Build Robad for iPhone and iPad
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ['feature/**', 'fix/**']
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios-build.yml'
+  pull_request:
+    branches: ['main', 'fix/**']
+    paths:
+      - 'ios/**'
+      - '.github/workflows/ios-build.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios:
+    name: Compile Robad iPhone and iPad app
+    runs-on: macos-latest
+    timeout-minutes: 35
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: |
+          brew install xcodegen
+          xcodegen --version
+          xcodebuild -version
+
+      - name: Generate the native iOS project
+        run: xcodegen generate --spec ios/project.yml
+
+      - name: Build iPhone and iPad simulator app
+        run: |
+          xcodebuild \
+            -project ios/Robad.xcodeproj \
+            -scheme Robad \
+            -configuration Release \
+            -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/RobadSimulator" \
+            CODE_SIGNING_ALLOWED=NO \
+            build
+
+      - name: Build iPhone and iPad device app without a signing identity
+        run: |
+          xcodebuild \
+            -project ios/Robad.xcodeproj \
+            -scheme Robad \
+            -configuration Release \
+            -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/RobadDevice" \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            build
+
+      - name: Package unsigned iPhone and iPad app
+        run: |
+          APP_PATH="$RUNNER_TEMP/RobadDevice/Build/Products/Release-iphoneos/Robad.app"
+          test -d "$APP_PATH"
+          mkdir -p "$RUNNER_TEMP/robad-ipa/Payload"
+          cp -R "$APP_PATH" "$RUNNER_TEMP/robad-ipa/Payload/Robad.app"
+          (cd "$RUNNER_TEMP/robad-ipa" && zip -qry "$RUNNER_TEMP/Robad-v0.5.30-iphone-ipad-unsigned.ipa" Payload)
+          SIM_APP="$RUNNER_TEMP/RobadSimulator/Build/Products/Release-iphonesimulator/Robad.app"
+          test -d "$SIM_APP"
+          ditto -c -k --sequesterRsrc --keepParent "$SIM_APP" "$RUNNER_TEMP/Robad-v0.5.30-ios-simulator.zip"
+
+      - name: Upload unsigned iPhone and iPad build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Robad-v0.5.30-iphone-ipad-unsigned-ipa
+          path: \${{ runner.temp }}/Robad-v0.5.30-iphone-ipad-unsigned.ipa
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload iOS simulator build
+        uses: actions/upload-artifact@v4
+        with:
+          name: Robad-v0.5.30-ios-simulator
+          path: \${{ runner.temp }}/Robad-v0.5.30-ios-simulator.zip
+          if-no-files-found: error
+          retention-days: 14
