@@ -79,10 +79,10 @@ assert.match(activity, /Tu amigo se unió a un juego/,
   'Friend notification must have the requested title');
 assert.match(activity, /\.appendPath\(gameId\)/,
   'Notification must carry the exact game ID for auto-join');
-assert.match(activity, /\.appendQueryParameter\("host"/,
-  'Notification deep link must include the server host');
-assert.match(activity, /\.appendQueryParameter\("port"/,
-  'Notification deep link must include the native server port');
+assert.match(activity, /\.appendQueryParameter\("api_base"/,
+  'Notification deep link must include the current public HTTPS Robad origin');
+assert.doesNotMatch(activity, /\.appendQueryParameter\("host"[\s\S]{0,150}\.appendQueryParameter\("port"/,
+  'Friend invitations must not expose raw TCP host and port settings');
 assert.match(activity, /tryAutoLaunchPendingGame\(\)/,
   'Opening a friend notification must enter the matching game automatically');
 
