@@ -3909,7 +3909,7 @@ app.post('/api/me/presence', (req, res) => {
     gameTitle: title,
     serverUrl: getLocalPublicOrigin(req),
     createdAt: now,
-    expiresAt: now + NATIVE_PRESENCE_TTL_MS
+    expiresAt: Date.now() + NATIVE_PRESENCE_TTL_MS
   });
   res.set('Cache-Control', 'no-store');
   return res.json({ online: true, playingGameId: gameId, playingGameTitle: title, instanceId, maxPlayers: MAX_NATIVE_GAME_PLAYERS });
