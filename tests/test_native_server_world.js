@@ -149,6 +149,12 @@ async function main() {
     const login = await nextMessage();
     assert.equal(login.type, 3, 'Registration should authenticate the test socket');
 
+    // Exercise the existing-account login branch too. Its response must be
+    // sent after releasing the clients registry lock.
+    socket.write(frame(2, 'RobadIntegration|test-password'));
+    const loginAgain = await nextMessage();
+    assert.equal(loginAgain.type, 3, 'Existing account login must respond without blocking');
+
     socket.write(frame(12, gameId));
     const loading = await nextMessage();
     assert.equal(loading.type, 14, 'Server must acknowledge world loading before transfer');
