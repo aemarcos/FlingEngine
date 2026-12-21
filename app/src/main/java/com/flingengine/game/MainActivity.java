@@ -535,29 +535,21 @@ public class MainActivity extends Activity {
         root.addView(welcome);
 
         LinearLayout serverCard = card();
-        serverCard.addView(sectionTitle("CONEXIÓN AL SERVIDOR"));
-        LinearLayout hostRow = new LinearLayout(this);
-        hostRow.setGravity(Gravity.CENTER_VERTICAL);
-        hostField = editField("IP o host del servidor", InputType.TYPE_CLASS_TEXT);
-        hostField.setText(serverHost);
-        hostRow.addView(hostField, new LinearLayout.LayoutParams(0, dp(50), 1));
-        portField = editField("Puerto", InputType.TYPE_CLASS_NUMBER);
-        portField.setText(String.valueOf(serverPort));
-        LinearLayout.LayoutParams portParams = new LinearLayout.LayoutParams(dp(92), dp(50));
-        portParams.leftMargin = dp(8);
-        hostRow.addView(portField, portParams);
-        serverCard.addView(hostRow);
-
-        connectButton = actionButton("Conectar / Reintentar", Color.rgb(36, 117, 207));
+        serverCard.addView(sectionTitle("SERVIDOR OFICIAL DE ROBAD"));
+        TextView serverDescription = label(
+                "Conexión pública segura mediante HTTPS y WSS. No necesitas configurar una IP ni un puerto.",
+                13, Color.rgb(187, 204, 222), false);
+        serverDescription.setPadding(0, 0, 0, dp(8));
+        serverCard.addView(serverDescription);
+        statusText = label("Buscando el servidor público de Robad...", 13, Color.rgb(199, 215, 232), false);
+        statusText.setPadding(0, dp(6), 0, 0);
+        serverCard.addView(statusText);
+        connectButton = actionButton("Conectar con Robad", Color.rgb(36, 117, 207));
         connectButton.setCompoundDrawablesWithIntrinsicBounds(R.drawable.server_network_icon, 0, 0, 0);
         connectButton.setOnClickListener(v -> connectToServer(true));
         LinearLayout.LayoutParams connectParams = new LinearLayout.LayoutParams(-1, dp(50));
         connectParams.topMargin = dp(9);
         serverCard.addView(connectButton, connectParams);
-
-        statusText = label("Preparando conexión...", 13, Color.rgb(199, 215, 232), false);
-        statusText.setPadding(0, dp(10), 0, 0);
-        serverCard.addView(statusText);
         root.addView(serverCard);
 
         LinearLayout accountCard = card();
@@ -684,9 +676,14 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams playParams = new LinearLayout.LayoutParams(-1, dp(52));
         playParams.topMargin = dp(10);
         gamesCard.addView(playButton, playParams);
+        inviteButton = actionButton("Invitar amigos a esta partida", Color.rgb(42, 115, 164));
+        inviteButton.setOnClickListener(v -> shareSelectedGameInvite());
+        LinearLayout.LayoutParams inviteParams = new LinearLayout.LayoutParams(-1, dp(48));
+        inviteParams.topMargin = dp(8);
+        gamesCard.addView(inviteButton, inviteParams);
         root.addView(gamesCard);
 
-        TextView footer = label("FlingEngine · C++ Native Engine + Robad Studio · 7777 / 8081", 11, Color.rgb(130, 151, 174), false);
+        TextView footer = label("Robad · Juego nativo C++ · API HTTPS / WSS", 11, Color.rgb(130, 151, 174), false);
         footer.setGravity(Gravity.CENTER);
         footer.setPadding(0, dp(16), 0, 0);
         root.addView(footer);
@@ -1147,8 +1144,8 @@ public class MainActivity extends Activity {
     }
 
     private void updateAuthControls() {
-        if (registerButton != null) registerButton.setEnabled(connected && !connecting);
-        if (loginButton != null) loginButton.setEnabled(connected && !connecting);
+        if (registerButton != null) registerButton.setEnabled(connected && !connecting && !apiSyncInFlight);
+        if (loginButton != null) loginButton.setEnabled(connected && !connecting && !apiSyncInFlight);
         if (connectButton != null) connectButton.setEnabled(!connecting);
         if (playButton != null) playButton.setEnabled(offlineMode
                 ? selectedGameIndex >= 0
@@ -1162,6 +1159,8 @@ public class MainActivity extends Activity {
         if (coinsButton != null) coinsButton.setEnabled(apiReady && !offlineMode);
         if (friendsButton != null) friendsButton.setEnabled(apiReady && !offlineMode);
         if (supportButton != null) supportButton.setEnabled(apiReady && !offlineMode);
+        if (inviteButton != null) inviteButton.setEnabled(apiReady && !offlineMode && selectedGameIndex >= 0
+                && apiBase != null && apiBase.startsWith("https://"));
     }
 
     private void setStatus(String message, boolean error) {
@@ -1499,8 +1498,8 @@ public class MainActivity extends Activity {
         intent.putExtra("game_id", gameId);
         intent.putExtra("game_title", selectedGame.length > 1 ? selectedGame[1] : "Partida FlingEngine");
         intent.putExtra("game_thumbnail_res", gameThumbnail(selectedGame));
-        intent.putExtra("server_host", serverHost);
-        intent.putExtra("server_port", serverPort);
+        intent.putExtra("server_host", "127.0.0.1");
+        intent.putExtra("server_port", DEFAULT_PORT);
         intent.putExtra("offline_mode", offlineMode);
         intent.putExtra("graphics_quality", graphicsQuality);
         intent.putExtra("player_name", offlineMode ? "Invitado" : loggedInUser);
@@ -1510,6 +1509,24 @@ public class MainActivity extends Activity {
             intent.putExtra("api_token", apiToken);
         }
         startActivity(intent);
+    }
+
+
+    private void shareSelectedGameInvite() {
+        if (!apiReady || apiBase == null || !apiBase.startsWith("https://")
+                || selectedGameIndex < 0 || selectedGameIndex >= games.size()) {
+            setStatus("Selecciona un juego y conecta el servidor HTTPS de Robad para invitar amigos.", true);
+            return;
+        }
+        String gameId = games.get(selectedGameIndex)[0];
+        Uri appLink = new Uri.Builder().scheme("robad").authority("game").appendPath(gameId)
+                .appendQueryParameter("api_base", apiBase).build();
+        String webLink = apiBase.replaceAll("/+$", "") + "/game/" + Uri.encode(gameId);
+        Intent share = new Intent(Intent.ACTION_SEND);
+        share.setType("text/plain");
+        share.putExtra(Intent.EXTRA_TEXT,
+                "¡Únete a mi partida en Robad!\n\nAndroid: " + appLink + "\niPhone/iPad: " + webLink);
+        startActivity(Intent.createChooser(share, "Invitar amigos a Robad"));
     }
 
     private int gameThumbnail(String[] game) {
