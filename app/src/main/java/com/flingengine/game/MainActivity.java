@@ -1547,7 +1547,7 @@ public class MainActivity extends Activity {
         Intent share = new Intent(Intent.ACTION_SEND);
         share.setType("text/plain");
         share.putExtra(Intent.EXTRA_TEXT,
-                "¡Únete a mi partida en Robad!\n\nAndroid: " + appLink + "\niPhone/iPad: " + webLink);
+                "¡Únete a mi partida en Robad!\n\nApp Android/iPhone/iPad: " + appLink + "\nVersión web: " + webLink);
         startActivity(Intent.createChooser(share, "Invitar amigos a Robad"));
     }
 
