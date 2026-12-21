@@ -212,7 +212,10 @@ const rooms = new Map();
 // Presence reported by native Android clients. Entries expire automatically
 // when the client is killed or loses connectivity.
 const nativeGamePresence = new Map();
+const nativeGameServers = new Map();
 const NATIVE_PRESENCE_TTL_MS = 45_000;
+const NATIVE_GAME_SERVER_TTL_MS = 120_000;
+const MAX_NATIVE_GAME_PLAYERS = 12;
 const roomWorlds = new Map();
 const runtimeChunkCaches = new Map();
 const lastLuaRun = new Map();
@@ -341,6 +344,69 @@ function getLiveFriendPresence(username, serverUrl = '') {
     }
   }
   return { online: false, playingGameId: '', playingGameTitle: '', playingServerUrl: '' };
+}
+
+function nativeGameServerKey(gameId, instanceId) {
+  return String(gameId) + ':' + String(instanceId);
+}
+
+function pruneNativeGamePresence(now = Date.now()) {
+  for (const [username, presence] of nativeGamePresence) {
+    if (!presence || presence.expiresAt <= now) nativeGamePresence.delete(username);
+  }
+  for (const [key, server] of nativeGameServers) {
+    if (!server || now - Number(server.lastSeenAt || server.createdAt || 0) > NATIVE_GAME_SERVER_TTL_MS) {
+      nativeGameServers.delete(key);
+    }
+  }
+}
+
+function listNativeGameServers(gameId) {
+  const now = Date.now();
+  pruneNativeGamePresence(now);
+  const grouped = new Map();
+  for (const [usernameKey, presence] of nativeGamePresence) {
+    if (!presence || presence.gameId !== gameId || !presence.instanceId || presence.expiresAt <= now) continue;
+    const key = nativeGameServerKey(gameId, presence.instanceId);
+    let server = nativeGameServers.get(key);
+    if (!server) {
+      server = {
+        gameId,
+        instanceId: presence.instanceId,
+        createdAt: presence.createdAt || now,
+        lastSeenAt: now
+      };
+      nativeGameServers.set(key, server);
+    }
+    server.lastSeenAt = now;
+    if (!grouped.has(presence.instanceId)) grouped.set(presence.instanceId, []);
+    const account = accounts[usernameKey];
+    if (!account || account.systemAccount === true) continue;
+    const record = normalizeAccount(account);
+    grouped.get(presence.instanceId).push({
+      username: record.username || usernameKey,
+      displayName: record.displayName || record.username || usernameKey,
+      verified: record.verified === true,
+      shirtColor: /^#[0-9a-f]{6}$/i.test(record.shirtColor || '') ? record.shirtColor : '#416e9c',
+      faceUrl: faceImageUrl(effectiveFaceForAccount(record)),
+      avatar: avatarSnapshotForAccount(record)
+    });
+  }
+  const servers = [];
+  for (const [instanceId, players] of grouped) {
+    const server = nativeGameServers.get(nativeGameServerKey(gameId, instanceId));
+    servers.push({
+      id: instanceId,
+      instanceId,
+      name: 'Servidor ' + instanceId.slice(0, 4).toUpperCase(),
+      status: 'active',
+      players,
+      playerCount: players.length,
+      maxPlayers: MAX_NATIVE_GAME_PLAYERS,
+      createdAt: server?.createdAt ? new Date(server.createdAt).toISOString() : new Date(now).toISOString()
+    });
+  }
+  return servers.sort((a, b) => b.playerCount - a.playerCount || a.createdAt.localeCompare(b.createdAt));
 }
 
 function safeGroupThumbnail(dataUrl, groupId) {
@@ -3818,15 +3884,35 @@ app.post('/api/me/presence', (req, res) => {
   const game = getGame(gameId);
   if (!game) return res.status(404).json({ error: 'La experiencia no existe o ya no está publicada.' });
 
+  const instanceId = cleanText(req.body?.instanceId || 'default', 100);
+  if (!/^[A-Za-z0-9._-]{1,100}$/.test(instanceId)) {
+    return res.status(400).json({ error: 'El identificador del servidor no es válido.' });
+  }
+  const now = Date.now();
+  pruneNativeGamePresence(now);
+  const playersInInstance = [...nativeGamePresence.entries()].filter(([name, presence]) =>
+    name !== usernameKey && presence?.gameId === gameId && presence?.instanceId === instanceId &&
+    presence.expiresAt > now
+  ).length;
+  if (playersInInstance >= MAX_NATIVE_GAME_PLAYERS) {
+    return res.status(409).json({ error: 'Este servidor está lleno. Elige otro servidor de la lista.' });
+  }
+
   const title = game.title || 'Partida';
+  const key = nativeGameServerKey(gameId, instanceId);
+  const server = nativeGameServers.get(key) || { gameId, instanceId, createdAt: now };
+  server.lastSeenAt = now;
+  nativeGameServers.set(key, server);
   nativeGamePresence.set(usernameKey, {
     gameId,
+    instanceId,
     gameTitle: title,
     serverUrl: getLocalPublicOrigin(req),
-    expiresAt: Date.now() + NATIVE_PRESENCE_TTL_MS
+    createdAt: now,
+    expiresAt: now + NATIVE_PRESENCE_TTL_MS
   });
   res.set('Cache-Control', 'no-store');
-  return res.json({ online: true, playingGameId: gameId, playingGameTitle: title });
+  return res.json({ online: true, playingGameId: gameId, playingGameTitle: title, instanceId, maxPlayers: MAX_NATIVE_GAME_PLAYERS });
 });
 
 app.get('/api/friends', async (req, res) => {
@@ -4734,6 +4820,50 @@ app.get('/api/failover/:gameId', async (req, res) => {
   available.sort((a, b) => a.players - b.players);
   res.setHeader('Cache-Control', 'no-store');
   res.json({ gameId, servers: available, note: 'Los servidores alternos deben tener sincronizados el mismo GameID, las cuentas y los sectores del mundo.' });
+});
+
+app.get('/api/games/:id/servers', (req, res) => {
+  const session = accountFromRequest(req);
+  if (!session) return res.status(401).json({ error: 'Inicia sesión para ver los servidores activos.' });
+  if (!systemServices.games) return res.status(503).json({ error: 'El servicio de juegos está temporalmente desactivado. Vuelve pronto.' });
+  const gameId = cleanText(req.params.id, 100);
+  const game = gameId ? getGame(gameId) : null;
+  if (!game) return res.status(404).json({ error: 'Experiencia no encontrada.' });
+  const servers = listNativeGameServers(gameId);
+  res.set('Cache-Control', 'no-store');
+  return res.json({
+    game: { id: game.id, title: game.title, description: game.description || '', thumbnailUrl: safeMediaUrl(game.thumbnailUrl, 'image') },
+    servers,
+    maxPlayers: MAX_NATIVE_GAME_PLAYERS,
+    activeServers: servers.length
+  });
+});
+
+app.post('/api/games/:id/servers', (req, res) => {
+  const session = accountFromRequest(req);
+  if (!session) return res.status(401).json({ error: 'Inicia sesión para crear un servidor.' });
+  if (!systemServices.games) return res.status(503).json({ error: 'El servicio de juegos está temporalmente desactivado. Vuelve pronto.' });
+  const gameId = cleanText(req.params.id, 100);
+  const game = gameId ? getGame(gameId) : null;
+  if (!game) return res.status(404).json({ error: 'Experiencia no encontrada.' });
+  const instanceId = 'srv-' + crypto.randomUUID();
+  const now = Date.now();
+  nativeGameServers.set(nativeGameServerKey(gameId, instanceId), {
+    gameId,
+    instanceId,
+    createdAt: now,
+    lastSeenAt: now,
+    createdBy: session.username
+  });
+  res.set('Cache-Control', 'no-store');
+  return res.status(201).json({
+    created: true,
+    gameId,
+    instanceId,
+    name: 'Nuevo servidor',
+    maxPlayers: MAX_NATIVE_GAME_PLAYERS,
+    message: 'Servidor reservado. Conectando…'
+  });
 });
 
 app.get('/api/games', (_req, res) => {
