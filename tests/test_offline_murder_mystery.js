@@ -8,6 +8,11 @@ const bridge = fs.readFileSync('app/src/main/cpp/network/JNIBridge.cpp', 'utf8')
 const bridgeHeader = fs.readFileSync('app/src/main/cpp/network/GameChatBridge.h', 'utf8');
 const home = fs.readFileSync('app/src/main/java/com/flingengine/game/MainActivity.java', 'utf8');
 const activity = fs.readFileSync('app/src/main/java/com/flingengine/game/GameNativeActivity.java', 'utf8');
+const physics = fs.readFileSync('app/src/main/cpp/physics/PhysicsWorld.h', 'utf8');
+const character = fs.readFileSync('app/src/main/cpp/character/Character.h', 'utf8');
+const protocol = fs.readFileSync('app/src/main/cpp/network/Protocol.h', 'utf8');
+const server = fs.readFileSync('server/MurderMystery.h', 'utf8');
+const serverMain = fs.readFileSync('server/main.cpp', 'utf8');
 
 function contains(source, expression, message) {
   assert.match(source, expression, message);
@@ -34,4 +39,15 @@ contains(bridge, /g_offlineMurderCommands\.push_back/, 'Offline HUD actions must
 contains(activity, /presenceGameId\.equals\("murder-mystery"\)/, 'The Murder Mystery HUD must be created for the offline game ID.');
 contains(main, /if \(!gs\.offlineMode && !gs\.connectionHandled/, 'Online connection handling must remain gated to online sessions.');
 
-console.log('Offline Murder Mystery checks passed: 10 bots + player, roles, map voting, local timers, sensors and local HUD commands.');
+assert.ok(physics.includes('bool raycast('), 'NPC sight must use a world-geometry raycast.');
+assert.ok(main.includes('offlineMurderCanSeeTarget'), 'Murder bots must use a forward vision cone.');
+assert.ok(main.includes('bot.wanderTarget'), 'Murder bots must patrol instead of following the player.');
+assert.ok(main.includes('npc.anim.triggerRagdoll()'), 'Eliminated bots must remain in ragdoll physics.');
+assert.ok(main.includes('gs.player.anim.triggerRagdoll()'), 'An eliminated local player must ragdoll.');
+assert.ok(main.includes('gs.player.equippedTool = murder.playerRole'), 'Offline roles must equip the correct tool model.');
+assert.ok(character.includes('triggerRemoteRagdoll'), 'Online eliminations need a remote ragdoll path.');
+assert.ok(protocol.includes('MurderRagdoll = 20'), 'The Murder-only ragdoll message must be registered.');
+assert.ok(server.includes('proto::MsgType::MurderRagdoll'), 'The server broadcasts the eliminated player position.');
+assert.ok(serverMain.includes('!g_murderMystery->updatePosition'), 'Dead participants must stop sending movement broadcasts.');
+assert.ok(main.includes('remote.updateRemoteVisual(dt, gs.world)'), 'Remote ragdolls must collide with the world.');
+console.log('Murder Mystery checks passed: role AI, patrols, visibility, ragdolls and online replication.');

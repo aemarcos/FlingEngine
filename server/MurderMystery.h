@@ -92,27 +92,28 @@ public:
         sendStates(room);
     }
 
-    void updatePosition(int fd, const std::string& gameId, const std::string& payload) {
-        if (!isMurderGame(gameId)) return;
+    bool updatePosition(int fd, const std::string& gameId, const std::string& payload) {
+        if (!isMurderGame(gameId)) return true;
         float x = 0.f, y = 0.f, z = 0.f, yaw = 0.f;
         char c1 = 0, c2 = 0, c3 = 0;
         std::istringstream input(payload);
-        if (!(input >> x >> c1 >> y >> c2 >> z)) return;
-        if (c1 != ',' || c2 != ',') return;
+        if (!(input >> x >> c1 >> y >> c2 >> z)) return false;
+        if (c1 != ',' || c2 != ',') return false;
         if (input >> c3) {
             if (c3 != ',' || !(input >> yaw)) yaw = 0.f;
         }
         if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z) ||
             !std::isfinite(yaw) || std::fabs(x) > 10000.f ||
-            std::fabs(y) > 1000.f || std::fabs(z) > 10000.f) return;
+            std::fabs(y) > 1000.f || std::fabs(z) > 10000.f) return false;
 
         std::lock_guard<std::mutex> lock(mutex_);
         auto roomIt = rooms_.find(gameId);
-        if (roomIt == rooms_.end()) return;
+        if (roomIt == rooms_.end()) return false;
         Participant* player = findHuman(roomIt->second, fd);
-        if (!player) return;
+        if (!player || !player->alive) return false;
         player->position = {x, y, z};
         player->yaw = yaw;
+        return true;
     }
 
     void vote(int fd, const std::string& gameId, const std::string& mapId) {
@@ -696,11 +697,16 @@ private:
     }
 
     void eliminate(Room& room, Participant& target) {
+        if (!target.alive) return;
         target.alive = false;
-        if (target.bot) {
-            target.position = lobbySpawn();
-        } else {
-            sendTeleport(target, lobbySpawn());
+        const std::string payload = target.name + "|" +
+            std::to_string(target.position.x) + "," +
+            std::to_string(target.position.y) + "," +
+            std::to_string(target.position.z);
+        for (const auto& player : room.players) {
+            if (!player.bot) {
+                sendRaw(player.fd, proto::MsgType::MurderRagdoll, payload);
+            }
         }
     }
 

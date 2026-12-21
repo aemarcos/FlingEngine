@@ -75,6 +75,7 @@ std::mutex g_gameChatMutex;
 NetClient* g_gameChatClient = nullptr;
 bool g_offlineGameChatMode = false;
 std::deque<OfflineMurderCommand> g_offlineMurderCommands;
+bool g_murderToolAttackQueued = false;
 }
 
 void setActiveGameChatClient(NetClient* client) {
@@ -85,7 +86,10 @@ void setActiveGameChatClient(NetClient* client) {
 void setOfflineGameChatMode(bool enabled) {
     std::lock_guard<std::mutex> lock(g_gameChatMutex);
     g_offlineGameChatMode = enabled;
-    if (!enabled) g_offlineMurderCommands.clear();
+    if (!enabled) {
+        g_offlineMurderCommands.clear();
+        g_murderToolAttackQueued = false;
+    }
 }
 
 bool popOfflineMurderCommand(OfflineMurderCommand& command) {
@@ -94,6 +98,13 @@ bool popOfflineMurderCommand(OfflineMurderCommand& command) {
     command = std::move(g_offlineMurderCommands.front());
     g_offlineMurderCommands.pop_front();
     return true;
+}
+
+bool popMurderToolAttack() {
+    std::lock_guard<std::mutex> lock(g_gameChatMutex);
+    const bool queued = g_murderToolAttackQueued;
+    g_murderToolAttackQueued = false;
+    return queued;
 }
 }
 
@@ -207,6 +218,7 @@ Java_com_flingengine_game_GameNativeActivity_nativeMurderVote(JNIEnv* env, jclas
 extern "C" JNIEXPORT void JNICALL
 Java_com_flingengine_game_GameNativeActivity_nativeMurderAction(JNIEnv*, jclass) {
     std::lock_guard<std::mutex> lock(fling::g_gameChatMutex);
+    fling::g_murderToolAttackQueued = true;
     if (fling::g_offlineGameChatMode) {
         if (fling::g_offlineMurderCommands.size() < 16) {
             fling::g_offlineMurderCommands.push_back(

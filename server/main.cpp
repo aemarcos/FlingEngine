@@ -337,7 +337,7 @@ void handleClient(int fd) {
                     gameId = g_clients[fd].gameId;
                 }
                 if (playerName.empty()) break; // must be logged in to broadcast position
-                if (g_murderMystery) g_murderMystery->updatePosition(fd, gameId, payload);
+                if (g_murderMystery && !g_murderMystery->updatePosition(fd, gameId, payload)) break;
                 if (gameId.empty()) {
                     broadcastExcept(fd, {proto::MsgType::PositionBroadcast, playerName + "," + payload});
                 } else {

@@ -256,6 +256,54 @@ public:
         body.angularVelocity = {3.8f, 7.2f, 2.6f};
     }
 
+    void triggerRemoteRagdoll(const Vec3& position) {
+        body.position = position;
+        remoteTargetPosition_ = position;
+        remoteInitialized_ = true;
+        equippedTool = CharacterTool::None;
+        anim.triggerRagdoll();
+        body.velocity = {0.35f, 1.7f, -0.25f};
+        body.angularVelocity = {3.2f, 4.6f, -2.8f};
+    }
+
+    void updateRemoteVisual(float dt, const PhysicsWorld& world) {
+        if (anim.state() != AnimState::Ragdoll) {
+            updateRemoteVisual(dt);
+            return;
+        }
+        const Vec3 previous = body.position;
+        body.integrate(dt, world.gravity);
+        const CollisionHit hit = world.testCharacterSweep(previous, body.position,
+                                                           body.radius, body.height);
+        if (hit.hit) {
+            body.position = hit.centerPosition +
+                    hit.contactNormal * (hit.penetration + 0.004f);
+            const float into = Vec3::dot(body.velocity, hit.contactNormal);
+            if (into < 0.f) {
+                body.velocity -= hit.contactNormal * (into * 1.18f);
+                body.velocity.x *= 0.82f;
+                body.velocity.z *= 0.82f;
+            }
+            body.angularVelocity *= 0.84f;
+        }
+        float support = 0.f;
+        const float feet = body.position.y - body.height * 0.5f;
+        if (world.findSupportHeight(body.position.x, body.position.z, body.radius, support) &&
+                feet <= support + 0.06f && feet >= support - 0.22f &&
+                body.velocity.y <= 0.65f) {
+            body.position.y = support + body.height * 0.5f;
+            if (body.velocity.y < 0.f) body.velocity.y = 0.f;
+            body.velocity.x *= std::exp(-3.8f * dt);
+            body.velocity.z *= std::exp(-3.8f * dt);
+            body.angularVelocity *= std::exp(-2.8f * dt);
+            if (body.speed() < 0.58f && body.angularVelocity.length() < 0.72f) {
+                body.velocity = {};
+                body.angularVelocity = {};
+            }
+        }
+        anim.update(dt);
+    }
+
     void updateRemoteVisual(float dt) {
         toolAttackTimer_ = std::max(0.f, toolAttackTimer_ - std::max(0.f, dt));
         const Vec3 delta = remoteTargetPosition_ - body.position;

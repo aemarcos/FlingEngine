@@ -29,6 +29,7 @@ enum class MsgType : uint8_t {
     MurderAction = 17,      // client -> server: server-validated role action
     MurderTeleport = 18,    // server -> client: authoritative spawn x,y,z
     MurderMapWorld = 19,    // server -> client: replace lobby scene with the voted map
+    MurderRagdoll = 20,    // server -> room clients: eliminated participant and position
     Error = 99,
 };
 

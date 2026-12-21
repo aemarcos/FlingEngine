@@ -59,6 +59,51 @@ public:
     }
 
 
+    // Segment/AABB raycast for game visibility checks.
+    bool raycast(const Vec3& from, const Vec3& to, float radius = 0.f) const {
+        const Vec3 travel = to - from;
+        const float origins[3] = {from.x, from.y, from.z};
+        const float directions[3] = {travel.x, travel.y, travel.z};
+        const float padding = std::max(0.f, radius);
+        for (const auto& block : blocks_) {
+            if (!block.collidable) continue;
+            const float mins[3] = {
+                block.center.x - block.halfExtents.x - padding,
+                block.center.y - block.halfExtents.y - padding,
+                block.center.z - block.halfExtents.z - padding
+            };
+            const float maxs[3] = {
+                block.center.x + block.halfExtents.x + padding,
+                block.center.y + block.halfExtents.y + padding,
+                block.center.z + block.halfExtents.z + padding
+            };
+            float nearT = 0.f;
+            float farT = 1.f;
+            bool intersects = true;
+            for (int axis = 0; axis < 3; ++axis) {
+                if (std::fabs(directions[axis]) < 1e-7f) {
+                    if (origins[axis] < mins[axis] || origins[axis] > maxs[axis]) {
+                        intersects = false;
+                        break;
+                    }
+                    continue;
+                }
+                const float inverse = 1.f / directions[axis];
+                float a = (mins[axis] - origins[axis]) * inverse;
+                float b = (maxs[axis] - origins[axis]) * inverse;
+                if (a > b) std::swap(a, b);
+                nearT = std::max(nearT, a);
+                farT = std::min(farT, b);
+                if (nearT > farT) {
+                    intersects = false;
+                    break;
+                }
+            }
+            if (intersects && farT >= 0.f && nearT <= 1.f) return true;
+        }
+        return false;
+    }
+
     // Detect when the capsule is supported by the rounded margin just outside
     // a block's top footprint. Used for high-speed corner-drop impacts.
     bool findSupportEdge(float x, float z, float radius,

@@ -17,4 +17,5 @@ struct OfflineMurderCommand {
 void setActiveGameChatClient(NetClient* client);
 void setOfflineGameChatMode(bool enabled);
 bool popOfflineMurderCommand(OfflineMurderCommand& command);
+bool popMurderToolAttack();
 }
