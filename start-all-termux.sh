@@ -46,8 +46,13 @@ esac
 
 [[ "$GAME_PORT" =~ ^[0-9]+$ ]] && (( GAME_PORT >= 1 && GAME_PORT <= 65535 )) || fail "Puerto TCP no válido: $GAME_PORT"
 [[ "$PUBLIC_PANEL_MODE" == "0" || "$PUBLIC_PANEL_MODE" == "1" ]] || fail "ROBAD_PUBLIC_PANEL solo admite 0 o 1."
+if [[ "$PUBLIC_PANEL_MODE" == "1" ]] && ! command -v cloudflared >/dev/null 2>&1; then
+  command -v pkg >/dev/null 2>&1 || fail "No encuentro el gestor de paquetes de Termux para instalar cloudflared."
+  echo "=== Instalando cloudflared para crear el enlace HTTPS temporal ==="
+  pkg install -y cloudflared || fail "No se pudo instalar cloudflared. Actualiza los repositorios de Termux e inténtalo otra vez."
+fi
 if [[ "$PUBLIC_PANEL_MODE" == "1" ]]; then
-  command -v cloudflared >/dev/null 2>&1 || fail "Falta cloudflared. Instálalo con: pkg install cloudflared -y"
+  command -v cloudflared >/dev/null 2>&1 || fail "cloudflared no quedó instalado correctamente."
 fi
 [[ -f "$ROBAD/server.js" ]] || fail "No encuentro robad-platform/server.js"
 [[ -f "$GAME/main.cpp" && -f "$GAME/start-server-termux.sh" ]] || fail "No encuentro el servidor C++ en server/"
