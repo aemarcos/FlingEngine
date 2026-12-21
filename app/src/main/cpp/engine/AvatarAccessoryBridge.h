@@ -11,4 +11,10 @@ void publishAvatarAccessoryMesh(std::vector<float> vertices,
 bool consumeAvatarAccessoryMesh(std::vector<float>& vertices,
                                 std::vector<uint32_t>& indices,
                                 std::array<float, 8>& placement);
+
+// Full-body Robad default avatar. Each vertex is position(3), normal(3), color(4).
+void publishDefaultAvatarMesh(std::vector<float> vertices,
+                              std::vector<uint32_t> indices);
+bool copyDefaultAvatarMesh(std::vector<float>& vertices,
+                           std::vector<uint32_t>& indices);
 }
