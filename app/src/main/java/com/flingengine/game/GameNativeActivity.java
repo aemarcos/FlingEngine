@@ -95,6 +95,7 @@ public class GameNativeActivity extends NativeActivity {
     private String presenceApiToken;
     private String presenceGameId;
     private String presenceGameTitle;
+    private String presenceInstanceId = "default";
     private long gameStartedAtElapsed = 0L;
     private boolean gameStartReported = false;
     private final ExecutorService presenceIo = Executors.newSingleThreadExecutor();
@@ -139,12 +140,16 @@ public class GameNativeActivity extends NativeActivity {
         String launchApiBase = launchIntent.getStringExtra("api_base");
         String launchApiToken = launchIntent.getStringExtra("api_token");
         String launchGameId = launchIntent.getStringExtra("game_id");
+        String launchInstanceId = launchIntent.getStringExtra("server_instance_id");
+        if (launchInstanceId == null || !launchInstanceId.matches("[A-Za-z0-9._-]{1,100}")) {
+            launchInstanceId = "default";
+        }
         if (!launchOffline) {
             if (launchApiBase != null && launchApiBase.startsWith("https://")
                     && launchApiToken != null && !launchApiToken.isEmpty()
                     && launchGameId != null && !launchGameId.isEmpty()) {
                 try {
-                    nativeTcpProxy = new NativeTcpSocketProxy(launchApiBase, launchApiToken, launchGameId);
+                    nativeTcpProxy = new NativeTcpSocketProxy(launchApiBase, launchApiToken, launchGameId, launchInstanceId);
                     int localPort = nativeTcpProxy.start();
                     launchIntent.putExtra("server_host", "127.0.0.1");
                     launchIntent.putExtra("server_port", localPort);
@@ -175,6 +180,10 @@ public class GameNativeActivity extends NativeActivity {
         presenceApiToken = getIntent().getStringExtra("api_token");
         presenceGameId = getIntent().getStringExtra("game_id");
         presenceGameTitle = getIntent().getStringExtra("game_title");
+        presenceInstanceId = getIntent().getStringExtra("server_instance_id");
+        if (presenceInstanceId == null || !presenceInstanceId.matches("[A-Za-z0-9._-]{1,100}")) {
+            presenceInstanceId = "default";
+        }
         buildOverlay();
         buildJoiningOverlay();
         if (nativeProxyStartupError != null && joiningStatusText != null) {
@@ -1232,7 +1241,10 @@ public class GameNativeActivity extends NativeActivity {
                 try {
                     JSONObject body = new JSONObject();
                     body.put("gameId", gameId);
-                    if (playing) body.put("gameTitle", gameTitle);
+                    if (playing) {
+                        body.put("gameTitle", gameTitle);
+                        body.put("instanceId", presenceInstanceId);
+                    }
                     RobadApiClient.request(base, "/api/me/presence", "POST", body, token);
                 } catch (Exception error) {
                     Log.w("RobadPresence", "No se pudo actualizar la presencia del jugador", error);
