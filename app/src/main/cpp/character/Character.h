@@ -226,6 +226,18 @@ public:
     float runBlend() const { return runBlend_; }
     float yaw() const { return facingYaw; }
 
+    // Stable model root for the static Robad avatar. It follows facing and
+    // rigid-body flings, but deliberately omits walk/idle bob and torso sway.
+    Mat4 rigidWorldMatrix() const {
+        Mat4 base = Mat4::multiply(Mat4::translation(body.position),
+                                   Mat4::rotation({0.f, 1.f, 0.f}, facingYaw));
+        if (anim.isPhysicsDriven() || anim.state() == AnimState::GettingUp) {
+            base = Mat4::multiply(base,
+                    Mat4::rotation(body.orientation.axis, body.orientation.angleRad));
+        }
+        return base;
+    }
+
     void resetToSpawn(const Vec3& spawnPosition) {
         body = RigidBody{};
         body.height = 1.8f;
