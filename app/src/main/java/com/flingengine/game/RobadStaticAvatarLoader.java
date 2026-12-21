@@ -9,7 +9,7 @@ import java.util.List;
  * Builds Robad's static block avatar in a fixed pose.
  *
  * This is deliberately a geometry-only avatar: it contains no skeleton,
- * animation clips, Casual_Walk playback, idle bob or gait animation.
+ * animation clips, idle bob or gait animation.
  * Rounded parts and per-vertex colors keep the classic blue-and-orange look.
  */
 final class RobadStaticAvatarLoader {
