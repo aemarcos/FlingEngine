@@ -6,6 +6,7 @@ import android.app.AlertDialog;
 import android.app.Dialog;
 import android.app.NativeActivity;
 import android.Manifest;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
@@ -58,6 +59,8 @@ public class GameNativeActivity extends NativeActivity {
     private TextView remoteAudioToggleButton;
     private TextView voiceStatusText;
     private RobadVoiceChat voiceChat;
+    private NativeTcpSocketProxy nativeTcpProxy;
+    private String nativeProxyStartupError;
     private boolean remoteAudioMuted = false;
     private boolean offlineMode = false;
     private boolean accessoryLoadStarted = false;
@@ -126,6 +129,39 @@ public class GameNativeActivity extends NativeActivity {
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        // Prepare a loopback TCP endpoint before NativeActivity launches the C++
+        // engine. NetClient keeps its existing frame protocol over the WSS relay.
+        Intent launchIntent = getIntent();
+        boolean launchOffline = launchIntent.getBooleanExtra("offline_mode", false);
+        String launchApiBase = launchIntent.getStringExtra("api_base");
+        String launchApiToken = launchIntent.getStringExtra("api_token");
+        String launchGameId = launchIntent.getStringExtra("game_id");
+        if (!launchOffline) {
+            if (launchApiBase != null && launchApiBase.startsWith("https://")
+                    && launchApiToken != null && !launchApiToken.isEmpty()
+                    && launchGameId != null && !launchGameId.isEmpty()) {
+                try {
+                    nativeTcpProxy = new NativeTcpSocketProxy(launchApiBase, launchApiToken, launchGameId);
+                    int localPort = nativeTcpProxy.start();
+                    launchIntent.putExtra("server_host", "127.0.0.1");
+                    launchIntent.putExtra("server_port", localPort);
+                } catch (Exception error) {
+                    nativeProxyStartupError = error.getMessage() == null
+                            ? "No se pudo iniciar el túnel seguro del juego." : error.getMessage();
+                    launchIntent.putExtra("server_host", "127.0.0.1");
+                    launchIntent.putExtra("server_port", -1);
+                    Log.e("RobadNativeProxy", nativeProxyStartupError, error);
+                }
+            } else if (launchApiBase != null && launchApiBase.startsWith("http://127.0.0.1")) {
+                // Explicit loopback development mode only; public hosts never use raw TCP.
+                launchIntent.putExtra("server_host", "127.0.0.1");
+                launchIntent.putExtra("server_port", 7777);
+            } else {
+                nativeProxyStartupError = "Falta el enlace HTTPS de Robad. Regresa al menú y vuelve a conectar.";
+                launchIntent.putExtra("server_host", "127.0.0.1");
+                launchIntent.putExtra("server_port", -1);
+            }
+        }
         super.onCreate(savedInstanceState);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         hideSystemBars();
@@ -138,6 +174,10 @@ public class GameNativeActivity extends NativeActivity {
         presenceGameTitle = getIntent().getStringExtra("game_title");
         buildOverlay();
         buildJoiningOverlay();
+        if (nativeProxyStartupError != null && joiningStatusText != null) {
+            joiningStatusText.setText(nativeProxyStartupError);
+            if (waitingServerText != null) waitingServerText.setText("Secure connection unavailable");
+        }
         if (!offlineMode && presenceApiBase != null && presenceApiToken != null
                 && presenceGameId != null && !presenceGameId.trim().isEmpty()) {
             reportGamePresence(true);
@@ -1208,6 +1248,10 @@ public class GameNativeActivity extends NativeActivity {
 
     @Override
     protected void onDestroy() {
+        if (nativeTcpProxy != null) {
+            nativeTcpProxy.close();
+            nativeTcpProxy = null;
+        }
         ui.removeCallbacks(joiningStatusCycle);
         stopJoinThumbnailAnimation();
         ui.removeCallbacks(presenceHeartbeat);
