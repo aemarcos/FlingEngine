@@ -569,12 +569,8 @@ void Renderer::drawDefaultAvatar(const Mat4& root) {
     glUniformMatrix4fv(defaultAvatarShader_.uniformLocation("uModel"), 1, GL_FALSE, root.m);
     glUniformMatrix4fv(defaultAvatarShader_.uniformLocation("uView"), 1, GL_FALSE, currentView_.m);
     glUniformMatrix4fv(defaultAvatarShader_.uniformLocation("uProj"), 1, GL_FALSE, currentProjection_.m);
-    const Vec3 cameraPosition{
-            currentView_.m[12], currentView_.m[13], currentView_.m[14]};
-    // The camera uniform only affects fog. The view translation is sufficient
-    // for the gentle distance fade on this static avatar shader.
     glUniform3f(defaultAvatarShader_.uniformLocation("uCameraPos"),
-                -cameraPosition.x, -cameraPosition.y, -cameraPosition.z);
+                currentCameraPosition_.x, currentCameraPosition_.y, currentCameraPosition_.z);
     glBindVertexArray(defaultAvatarVao_);
     glDrawElements(GL_TRIANGLES, defaultAvatarIndexCount_, GL_UNSIGNED_INT, nullptr);
     glBindVertexArray(0);
@@ -892,6 +888,7 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
     shader_.setMat4("uView", view.m);
     shader_.setMat4("uProj", proj.m);
     const Vec3 cameraPosition = cam.position(character.body.position);
+    currentCameraPosition_ = cameraPosition;
     shader_.setVec3("uCameraPos", cameraPosition.x, cameraPosition.y, cameraPosition.z);
 
     for (const auto& block : world.blocks()) {
