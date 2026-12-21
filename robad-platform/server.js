@@ -4,6 +4,7 @@ const path = require('node:path');
 const fs = require('node:fs');
 const crypto = require('node:crypto');
 const http = require('node:http');
+const net = require('node:net');
 const { Worker } = require('node:worker_threads');
 const express = require('express');
 const { Server } = require('socket.io');
@@ -40,6 +41,7 @@ const {
   AUTO_FLAG_THRESHOLD
 } = require('./scripts/moderation-neural-network');
 const { normalizeProgress, recordGameJoin, recordPlaySession, toggleFavorite, recordPublishedGame, normalizeEmote, serializeAchievements } = require('./scripts/player-progression');
+const createNativeHttpBridge = require('./scripts/native-http-bridge');
 const { classifyModerationText, createRepeatedContentGuard } = require('./scripts/moderation-policy');
 const { dailyRewardStatus, claimDailyReward } = require('./scripts/daily-rewards');
 const { normalizeCustomEmote } = require('./scripts/custom-emotes');
@@ -3082,6 +3084,30 @@ app.use('/vendor/three', express.static(path.join(ROOT, 'node_modules', 'three')
 }));
 app.use(express.static(path.join(ROOT, 'public'), { dotfiles: 'deny', etag: true, maxAge: '1h' }));
 
+// The public Cloudflare Quick Tunnel is created by start-all-termux.sh.
+// The app reads this local endpoint to discover the current temporary HTTPS origin.
+app.get('/api/public-origin', (_req, res) => {
+  const originFile = process.env.AEMARCOS_PUBLIC_ORIGIN_FILE || path.resolve(ROOT, '..', 'robad-public-panel.url');
+  try {
+    const origin = fs.readFileSync(originFile, 'utf8').trim().replace(/\\/+$/, '');
+    if (!/^https:\\/\\/[a-z0-9-]+\\.trycloudflare\\.com$/i.test(origin)) {
+      return res.status(503).json({ ok: false, error: 'El túnel público todavía no está listo.' });
+    }
+    res.set('Cache-Control', 'no-store');
+    return res.json({ ok: true, url: origin, transport: 'https+wss' });
+  } catch {
+    return res.status(503).json({ ok: false, error: 'El túnel público todavía no está listo.' });
+  }
+});
+
+// Expose the native TCP game protocol through authenticated HTTPS requests.
+// The bridge opens TCP sockets only on this Termux device; TCP/7777 is never published.
+app.use('/api/native-bridge', createNativeHttpBridge({
+  host: '127.0.0.1',
+  port: Number(process.env.ROBAD_NATIVE_PORT || 7777),
+  accountFromRequest
+}));
+
 // MeshPart uploads are stored separately from world JSON; Parts keep only a UUID.
 app.post('/api/studio/mesh-assets', (req, res, next) => {
   const account = accountFromRequest(req);
@@ -5902,6 +5928,64 @@ io.on('connection', (socket) => {
 
   const token = cleanText(socket.handshake.auth?.token, 100);
   const account = token ? getSessionByToken(token) : null;
+  const nativeTcp = socket.handshake.auth?.nativeTcp === true || socket.handshake.auth?.nativeTcp === 'true';
+  if (nativeTcp) {
+    const session = socket.data.authSession;
+    const usernameKey = String(session?.username || '').toLowerCase();
+    const accountRecord = accounts[usernameKey];
+    if (!session || !accountRecord || accountRecord.systemAccount === true ||
+        deletedUsernames[usernameKey] || isModerationBlocked(accountRecord) || systemServices.games === false) {
+      socket.disconnect(true);
+      return;
+    }
+    const nativePort = Number(process.env.ROBAD_NATIVE_PORT || 7777);
+    if (!Number.isInteger(nativePort) || nativePort < 1 || nativePort > 65535) {
+      socket.emit('native-tcp:error', { message: 'El puerto del servidor nativo no está configurado.' });
+      socket.disconnect(true);
+      return;
+    }
+    const upstream = net.createConnection({ host: '127.0.0.1', port: nativePort });
+    socket.data.nativeTcp = true;
+    socket.data.nativeTcpUpstream = upstream;
+    let closed = false;
+    const closeTunnel = () => {
+      if (closed) return;
+      closed = true;
+      upstream.destroy();
+    };
+    upstream.setNoDelay(true);
+    upstream.once('connect', () => {
+      if (socket.connected) socket.emit('native-tcp:ready', { ok: true });
+    });
+    upstream.on('data', (chunk) => {
+      if (!closed && socket.connected) socket.emit('native-tcp:data', chunk);
+    });
+    upstream.on('error', (error) => {
+      if (!closed && socket.connected) socket.emit('native-tcp:error', { message: error.message || 'El servidor nativo no está disponible.' });
+      closeTunnel();
+      if (socket.connected) socket.disconnect(true);
+    });
+    upstream.on('close', () => {
+      closeTunnel();
+      if (socket.connected) socket.disconnect(true);
+    });
+    socket.on('native-tcp:data', (payload) => {
+      if (closed || !upstream.writable) return;
+      let data = null;
+      if (Buffer.isBuffer(payload)) data = payload;
+      else if (payload instanceof ArrayBuffer) data = Buffer.from(payload);
+      else if (ArrayBuffer.isView(payload)) data = Buffer.from(payload.buffer, payload.byteOffset, payload.byteLength);
+      else if (payload && payload.type === 'Buffer' && Array.isArray(payload.data)) data = Buffer.from(payload.data);
+      if (!data || data.length < 1 || data.length > 64 * 1024 || upstream.writableLength > 512 * 1024) {
+        socket.disconnect(true);
+        closeTunnel();
+        return;
+      }
+      upstream.write(data);
+    });
+    socket.once('disconnect', closeTunnel);
+    return;
+  }
   const guestName = cleanText(socket.handshake.auth?.guestName, 16).replace(/[^A-Za-z0-9_]/g, '') || `Guest${Math.floor(1000 + Math.random() * 9000)}`;
   const name = account?.username || guestName;
   const gameId = String(socket.handshake.auth?.gameId || 'classic-baseplate');
