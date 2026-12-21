@@ -7,6 +7,7 @@ enum class AnimState {
     Normal,     // idle/walk/run, driven by player input as usual
     Flinging,   // STIFF — body is a single rigid piece tumbling through the air/ground
     GettingUp,  // short recovery animation, no player control yet
+    Ragdoll,    // eliminated Murder Mystery character; remains limp until next round
 };
 
 // Drives which animation clip plays and how long the character stays "tiesa" (stiff)
@@ -20,6 +21,11 @@ public:
 
     void triggerFling() {
         state_ = AnimState::Flinging;
+        timer_ = 0.f;
+    }
+
+    void triggerRagdoll() {
+        state_ = AnimState::Ragdoll;
         timer_ = 0.f;
     }
 
@@ -49,6 +55,9 @@ public:
                     timer_ = 0.f;
                 }
                 break;
+
+            case AnimState::Ragdoll:
+                break; // eliminated participants remain down until the next round
         }
     }
 
@@ -56,7 +65,9 @@ public:
 
     // True while the body should be driven purely by rigid-body physics
     // (no normal walk/run animation, no player movement input).
-    bool isPhysicsDriven() const { return state_ == AnimState::Flinging; }
+    bool isPhysicsDriven() const {
+        return state_ == AnimState::Flinging || state_ == AnimState::Ragdoll;
+    }
 
     // True while the player has no movement control (stiff + getting up).
     bool isControlLocked() const { return state_ != AnimState::Normal; }
@@ -66,6 +77,7 @@ public:
             case AnimState::Normal:    return "idle_or_locomotion";
             case AnimState::Flinging:  return "stiff_tpose_fling"; // frozen brace pose
             case AnimState::GettingUp: return "get_up";
+            case AnimState::Ragdoll:   return "murder_mystery_ragdoll";
         }
         return "idle_or_locomotion";
     }

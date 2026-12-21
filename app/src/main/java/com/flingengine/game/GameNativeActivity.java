@@ -77,6 +77,8 @@ public class GameNativeActivity extends NativeActivity {
     private Button murderVoteMansion;
     private Button murderVoteNeon;
     private Button murderActionButton;
+    private LinearLayout murderHotbar;
+    private TextView murderWeaponSlot;
     private FrameLayout overlayRoot;
     private FrameLayout joiningOverlay;
     private Dialog joiningDialog;
@@ -415,12 +417,41 @@ public class GameNativeActivity extends NativeActivity {
         murderVoteRow.setVisibility(View.GONE);
 
         murderActionButton = createMurderButton("USAR HABILIDAD", null, 0xFF9A4D35);
-        LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(-1, dp(36));
-        actionParams.topMargin = dp(5);
-        murderHud.addView(murderActionButton, actionParams);
         murderActionButton.setVisibility(View.GONE);
+        murderHotbar = new LinearLayout(this);
+        murderHotbar.setOrientation(LinearLayout.HORIZONTAL);
+        murderHotbar.setGravity(Gravity.CENTER_VERTICAL);
+        murderHotbar.setPadding(dp(8), dp(7), dp(8), dp(7));
+        murderHotbar.setBackground(rounded(0xEE111B2A, 0xFF83BEEB));
+        murderHotbar.setElevation(dp(12));
+
+        murderWeaponSlot = new TextView(this);
+        murderWeaponSlot.setText("SIN ARMA");
+        murderWeaponSlot.setTextColor(Color.WHITE);
+        murderWeaponSlot.setTextSize(11);
+        murderWeaponSlot.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        murderWeaponSlot.setGravity(Gravity.CENTER);
+        murderWeaponSlot.setPadding(dp(8), dp(4), dp(8), dp(4));
+        murderWeaponSlot.setBackground(rounded(0xFF26384E, 0xFF6E8EAC));
+        murderHotbar.addView(murderWeaponSlot, new LinearLayout.LayoutParams(dp(112), dp(50)));
+
+        LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(0, dp(50), 1f);
+        actionParams.leftMargin = dp(8);
+        murderHotbar.addView(murderActionButton, actionParams);
         murderActionButton.setOnClickListener(v -> {
             murderActionButton.setEnabled(false);
+            if (murderWeaponSlot != null) {
+                boolean knife = murderWeaponSlot.getText().toString().contains("CUCHILLO");
+                murderWeaponSlot.animate().cancel();
+                murderWeaponSlot.setRotation(0f);
+                murderWeaponSlot.setScaleX(1f);
+                murderWeaponSlot.setScaleY(1f);
+                murderWeaponSlot.animate().rotation(knife ? -38f : 8f)
+                        .scaleX(1.10f).scaleY(1.10f).setDuration(120L)
+                        .withEndAction(() -> murderWeaponSlot.animate()
+                                .rotation(0f).scaleX(1f).scaleY(1f).setDuration(180L).start())
+                        .start();
+            }
             try {
                 nativeMurderAction();
             } catch (UnsatisfiedLinkError | RuntimeException error) {
@@ -430,6 +461,14 @@ public class GameNativeActivity extends NativeActivity {
                 if (murderActionButton != null) murderActionButton.setEnabled(true);
             }, 900L);
         });
+
+        FrameLayout.LayoutParams hotbarParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        hotbarParams.leftMargin = dp(16);
+        hotbarParams.rightMargin = dp(16);
+        hotbarParams.bottomMargin = dp(28);
+        overlayRoot.addView(murderHotbar, hotbarParams);
+        murderHotbar.setVisibility(View.GONE);
 
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(dp(238), -2,
                 Gravity.TOP | Gravity.LEFT);
@@ -496,12 +535,20 @@ public class GameNativeActivity extends NativeActivity {
 
             boolean canAct = "PLAYING".equals(phase) && selfAlive &&
                     ("Sheriff".equals(role) || "Asesino".equals(role));
+            murderHotbar.setVisibility(canAct ? View.VISIBLE : View.GONE);
             murderActionButton.setVisibility(canAct ? View.VISIBLE : View.GONE);
             if (canAct) {
-                murderActionButton.setText("Asesino".equals(role)
-                        ? "ETIQUETAR OBJETIVO" : "SHERIFF  ·  DISPARAR AL ASESINO");
-                murderActionButton.setBackground(rounded(
-                        "Asesino".equals(role) ? 0xFF8C3445 : 0xFF8A6630, 0x887FA5C7));
+                if ("Asesino".equals(role)) {
+                    murderWeaponSlot.setText("🔪\\nCUCHILLO");
+                    murderWeaponSlot.setBackground(rounded(0xFF542936, 0xFFE77B88));
+                    murderActionButton.setText("ACUCHILLAR");
+                    murderActionButton.setBackground(rounded(0xFF8C3445, 0x887FA5C7));
+                } else {
+                    murderWeaponSlot.setText("🔫\\nSHERIFF");
+                    murderWeaponSlot.setBackground(rounded(0xFF514126, 0xFFFFD58B));
+                    murderActionButton.setText("DISPARAR");
+                    murderActionButton.setBackground(rounded(0xFF8A6630, 0x887FA5C7));
+                }
             }
         });
     }

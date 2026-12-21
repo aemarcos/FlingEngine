@@ -591,6 +591,12 @@ void Renderer::drawAvatar(const Character& character, bool localPlayer) {
     const float armSwing = swing * 0.68f;
     float armSwingLeft = -armSwing + limbWobble;
     float armSwingRight = armSwing - limbWobble * 0.72f;
+    const float toolAttack = character.toolAttackBlend();
+    if (!flinging && character.equippedTool == CharacterTool::Knife) {
+        armSwingRight -= 1.08f * toolAttack;
+    } else if (!flinging && character.equippedTool == CharacterTool::SheriffBlaster) {
+        armSwingRight -= 0.38f * toolAttack;
+    }
     float legSwingLeft = swing - limbWobble * 0.48f;
     float legSwingRight = -swing + limbWobble * 0.84f;
     if (character.anim.state() == AnimState::GettingUp) {
@@ -612,6 +618,34 @@ void Renderer::drawAvatar(const Character& character, bool localPlayer) {
 
     drawLimb(root, {-0.43f, 0.34f, 0.f}, {0.24f, 0.68f, 0.29f}, armSwingLeft, character.armColor);
     drawLimb(root, { 0.43f, 0.34f, 0.f}, {0.24f, 0.68f, 0.29f}, armSwingRight, character.armColor);
+
+    if (!flinging && character.equippedTool != CharacterTool::None) {
+        Mat4 handRoot = Mat4::multiply(root, Mat4::translation({0.43f, 0.34f, 0.f}));
+        handRoot = Mat4::multiply(handRoot, Mat4::rotation({1.f, 0.f, 0.f}, armSwingRight));
+        handRoot = Mat4::multiply(handRoot, Mat4::translation({0.f, -0.62f, 0.14f}));
+        if (character.equippedTool == CharacterTool::Knife) {
+            Mat4 bladeRoot = Mat4::multiply(handRoot,
+                    Mat4::rotation({1.f, 0.f, 0.f}, -0.72f * toolAttack));
+            drawBox(bladeRoot, {0.f, 0.f, -0.075f}, {0.075f, 0.10f, 0.19f},
+                    {0.16f, 0.18f, 0.22f});
+            drawBox(bladeRoot, {0.f, 0.f, 0.145f}, {0.095f, 0.045f, 0.27f},
+                    {0.78f, 0.86f, 0.94f});
+            drawBox(bladeRoot, {0.f, 0.f, 0.29f}, {0.035f, 0.027f, 0.075f},
+                    {0.96f, 0.98f, 1.0f});
+        } else if (character.equippedTool == CharacterTool::SheriffBlaster) {
+            drawBox(handRoot, {0.f, 0.f, 0.01f}, {0.18f, 0.13f, 0.28f},
+                    {0.15f, 0.20f, 0.29f});
+            drawBox(handRoot, {0.f, -0.13f, -0.01f}, {0.095f, 0.20f, 0.105f},
+                    {0.10f, 0.13f, 0.19f});
+            drawBox(handRoot, {0.f, 0.012f, 0.19f}, {0.075f, 0.075f, 0.22f},
+                    {0.45f, 0.55f, 0.66f});
+            if (toolAttack > 0.82f) {
+                drawSphere(handRoot, {0.f, 0.01f, 0.34f}, {0.13f, 0.13f, 0.13f},
+                        {1.0f, 0.78f, 0.28f});
+            }
+        }
+    }
+
     drawLimb(root, {-0.16f, -0.21f, 0.f}, {0.28f, 0.70f, 0.31f}, legSwingLeft, character.legColor);
     drawLimb(root, { 0.16f, -0.21f, 0.f}, {0.28f, 0.70f, 0.31f}, legSwingRight, character.legColor);
 

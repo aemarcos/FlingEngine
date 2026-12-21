@@ -8,6 +8,12 @@
 
 namespace fling {
 
+enum class CharacterTool {
+    None,
+    Knife,
+    SheriffBlaster
+};
+
 // Classic R6-style avatar data. The renderer builds the six visible parts
 // procedurally; no external model or skeletal asset is required.
 class Character {
@@ -15,6 +21,7 @@ public:
     std::string playerName;
     RigidBody body;
     AnimationController anim;
+    CharacterTool equippedTool = CharacterTool::None;
 
     // Classic 2014 palette: yellow head/arms, blue shirt, green legs.
     Vec3 headColor{1.00f, 0.78f, 0.12f};
@@ -30,6 +37,16 @@ public:
         body.height = 1.8f;
         body.radius = 0.34f;
         body.mass = 70.f;
+    }
+
+    void triggerToolAttack() {
+        if (equippedTool != CharacterTool::None) toolAttackTimer_ = TOOL_ATTACK_DURATION;
+    }
+
+    float toolAttackBlend() const {
+        if (toolAttackTimer_ <= 0.f) return 0.f;
+        const float progress = 1.f - toolAttackTimer_ / TOOL_ATTACK_DURATION;
+        return std::sin(std::max(0.f, std::min(1.f, progress)) * 3.14159265f);
     }
 
     bool tryJump(const PhysicsWorld& world) {
@@ -62,6 +79,7 @@ public:
 
     void update(FlingSystem& flingSystem, const PhysicsWorld& world, float dt) {
         dt = std::max(0.f, std::min(dt, 0.05f));
+        toolAttackTimer_ = std::max(0.f, toolAttackTimer_ - dt);
         const bool flingingAtStart = anim.isPhysicsDriven();
         const Vec3 previousPosition = body.position;
         const float previousFeetY = previousPosition.y - body.height * 0.5f;
@@ -214,6 +232,8 @@ public:
         body.radius = 0.34f;
         body.position = spawnPosition;
         anim.reset();
+        equippedTool = CharacterTool::None;
+        toolAttackTimer_ = 0.f;
         facingYaw = 0.f;
         moveInput_ = {};
         gaitPhase_ = gaitBlend_ = runBlend_ = idleTime_ = 0.f;
@@ -237,6 +257,7 @@ public:
     }
 
     void updateRemoteVisual(float dt) {
+        toolAttackTimer_ = std::max(0.f, toolAttackTimer_ - std::max(0.f, dt));
         const Vec3 delta = remoteTargetPosition_ - body.position;
         const float distance = delta.length();
         const float blend = 1.f - std::exp(-14.f * std::max(0.f, dt));
@@ -267,6 +288,8 @@ private:
         return std::max(current - maxDelta, target);
     }
 
+    static constexpr float TOOL_ATTACK_DURATION = 0.46f;
+    float toolAttackTimer_ = 0.f;
     Vec3 moveInput_{};
     float gaitPhase_ = 0.f;
     float gaitBlend_ = 0.f;
