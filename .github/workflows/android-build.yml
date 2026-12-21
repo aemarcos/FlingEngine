@@ -123,13 +123,19 @@ jobs:
             echo "Skipping stale APK publication: workflow commit $GITHUB_SHA is not branch head $REMOTE_HEAD."
             exit 0
           fi
-          TAG="v0.5.30-demo"
+          TAG="v0.5.30-active-servers-demo"
           APK_SOURCE="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
           test -n "$APK_SOURCE"
           APK_ASSET="$RUNNER_TEMP/Robad-v0.5.30-Android.apk"
           cp "$APK_SOURCE" "$APK_ASSET"
           NOTES="$RUNNER_TEMP/robad-release-notes.md"
           cat > "$NOTES" <<'EOF'
+          ## Novedades
+
+          - Ficha «Acerca de este juego» y lista de servidores activos.
+          - Instancias separadas por juego, con límite de 12 jugadores.
+          - La invitación a una partida conserva el servidor seleccionado.
+
           ## ⚠️ Aviso: versión demo
 
           Robad se encuentra actualmente en fase de demostración. Durante este período, los servidores pueden experimentar caídas frecuentes e interrupciones, y algunas funciones podrían no estar disponibles temporalmente.
@@ -144,7 +150,7 @@ jobs:
           Esta publicación adjunta únicamente los instalables oficiales; no adjunta el código fuente, paquetes de depuración, AAB ni compilaciones de simulador.
           EOF
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.30 Demo" --notes-file "$NOTES" --prerelease || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.30 Demo · Servidores activos" --notes-file "$NOTES" --prerelease || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
           fi
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.30 Demo" --notes-file "$NOTES" --prerelease
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.30 Demo · Servidores activos" --notes-file "$NOTES" --prerelease
           gh release upload "$TAG" "$APK_ASSET" --repo "$GITHUB_REPOSITORY" --clobber
