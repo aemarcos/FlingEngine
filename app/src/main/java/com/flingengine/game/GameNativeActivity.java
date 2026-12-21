@@ -709,7 +709,7 @@ public class GameNativeActivity extends NativeActivity {
         if (offlineMode || voiceChat != null || presenceApiBase == null
                 || presenceApiToken == null || presenceGameId == null || presenceGameId.trim().isEmpty()) return;
         voiceChat = new RobadVoiceChat(getApplicationContext(), presenceApiBase,
-                presenceApiToken, presenceGameId, new RobadVoiceChat.Listener() {
+                presenceApiToken, presenceGameId, presenceInstanceId, new RobadVoiceChat.Listener() {
             @Override public void onVoiceState(String state, boolean active) {
                 ui.post(() -> updateVoiceUi(state, active));
             }
