@@ -27,11 +27,28 @@ final class RobadApiClient {
         String value = host == null ? "127.0.0.1" : host.trim();
         if (value.isEmpty()) value = "127.0.0.1";
         if (value.startsWith("https://") || value.startsWith("http://")) {
-            value = value.replaceAll("/+$", "");
-            if (value.matches("^https?://[^/]+:[0-9]+$")) return value;
-            return value + ":8081";
+            try {
+                URL parsed = new URL(value);
+                String protocol = parsed.getProtocol().toLowerCase(java.util.Locale.ROOT);
+                String hostname = parsed.getHost();
+                if (!("https".equals(protocol) || "http".equals(protocol)) || hostname.isEmpty()
+                        || parsed.getUserInfo() != null) {
+                    throw new IllegalArgumentException("La dirección del servidor no es válida.");
+                }
+                int port = parsed.getPort();
+                String authority = hostname;
+                if (port >= 0) authority += ":" + port;
+                else if ("http".equals(protocol) &&
+                        ("localhost".equalsIgnoreCase(hostname) || "127.0.0.1".equals(hostname) ||
+                                "::1".equals(hostname))) authority += ":8081";
+                return protocol + "://" + authority;
+            } catch (java.net.MalformedURLException error) {
+                throw new IllegalArgumentException("La dirección del servidor no es válida.", error);
+            }
         }
-        if (value.contains("/") || value.contains("\\")) throw new IllegalArgumentException("El host del servidor no es válido.");
+        if (value.contains("/") || value.contains("\\") || value.contains("@")) {
+            throw new IllegalArgumentException("El host del servidor no es válido.");
+        }
         return "http://" + value + ":8081";
     }
 
