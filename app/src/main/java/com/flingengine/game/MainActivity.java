@@ -63,7 +63,6 @@ import org.json.JSONObject;
 /** FlingEngine login, server settings and published-games menu. */
 public class MainActivity extends Activity {
     private static final int DEFAULT_PORT = 7777;
-    private static final int REQUEST_TERMUX_RUN_COMMAND = 9401;
     private static final String PREFS = "fling_engine_settings";
 
     private final NetBridge net = new NetBridge();
@@ -73,7 +72,7 @@ public class MainActivity extends Activity {
 
     private EditText hostField, portField, userField, passField;
     private TextView statusText, accountText, gamesEmptyText, walletBalanceText;
-    private Button coinsButton, friendsButton, supportButton;
+    private Button coinsButton, friendsButton, supportButton, inviteButton;
     private LinearLayout gamesContainer;
     private Button connectButton, registerButton, loginButton, playButton;
     private ScrollView scrollView;
@@ -97,6 +96,9 @@ public class MainActivity extends Activity {
     private volatile String apiToken = null;
     private volatile String apiBase = null;
     private volatile boolean apiReady = false;
+    private volatile String pendingDeepLinkApiBase = null;
+    private volatile boolean serverCheckInFlight = false;
+    private long lastServerCheckAtMs = 0L;
     private static final String SUPPORT_CHANNEL = "robad_support_updates";
     private static final String FRIEND_CHANNEL = "robad_friend_activity";
     private static final long FRIEND_PRESENCE_INTERVAL_MS = 15_000L;
@@ -113,7 +115,6 @@ public class MainActivity extends Activity {
     private boolean authScreenVisible = true;
     private boolean outageScreenVisible = false;
     private boolean offlineMode = false;
-    private boolean termuxPermissionRequestInFlight = false;
     private int connectionGeneration = 0;
     private int graphicsQuality = 0;
     private Bitmap officialAvatarBitmap;
@@ -200,8 +201,9 @@ public class MainActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-        serverHost = prefs.getString("host", "127.0.0.1");
-        serverPort = prefs.getInt("port", DEFAULT_PORT);
+        serverHost = "127.0.0.1";
+        serverPort = DEFAULT_PORT;
+        apiBase = prefs.getString("api_base", null);
         graphicsQuality = Math.max(0, Math.min(2, prefs.getInt("graphics_quality", 0)));
         acceptGameDeepLink(getIntent());
         hasRememberedSession = SessionStore.hasStoredSession(this);
@@ -293,19 +295,13 @@ public class MainActivity extends Activity {
         connectButton.setOnClickListener(v -> connectToServer(true));
         root.addView(connectButton, new LinearLayout.LayoutParams(-1, dp(50)));
 
-        Button serverSettings = actionButton("Configuración del servidor", Color.rgb(53, 57, 72));
-        serverSettings.setOnClickListener(v -> showSettings());
-        LinearLayout.LayoutParams settingsParams = new LinearLayout.LayoutParams(-1, dp(48));
-        settingsParams.topMargin = dp(8);
-        root.addView(serverSettings, settingsParams);
-
         Button offlineButton = actionButton("Probar juegos oficiales sin conexión", Color.rgb(27, 145, 104));
         offlineButton.setOnClickListener(v -> enterOfflineMode());
         LinearLayout.LayoutParams offlineParams = new LinearLayout.LayoutParams(-1, dp(50));
         offlineParams.topMargin = dp(10);
         root.addView(offlineButton, offlineParams);
 
-        // Retain the host/port fields for the existing connection settings dialog.
+        // Hidden legacy fields are retained for backwards compatibility; the host is fixed to Robad.
         LinearLayout hiddenConnectionFields = new LinearLayout(this);
         hiddenConnectionFields.setVisibility(View.GONE);
         hostField = editField("IP o host del servidor", InputType.TYPE_CLASS_TEXT);
@@ -636,7 +632,6 @@ public class MainActivity extends Activity {
         quickRow.addView(actionTile(R.drawable.profile_button_icon, "Perfil", () -> showProfile()));
         quickRow.addView(actionTile(R.drawable.settings_button_icon, "Gráficos", () -> showGraphicsSettings()));
         quickRow.addView(actionTile(R.drawable.play_button_icon, "Modo Offline", () -> enterOfflineMode()));
-        quickRow.addView(actionTile(R.drawable.settings_button_icon, "Ajustes", () -> showSettings()));
         quickScroll.addView(quickRow, new HorizontalScrollView.LayoutParams(-2, -2));
         root.addView(quickScroll, new LinearLayout.LayoutParams(-1, -2));
 
@@ -1765,27 +1760,6 @@ public class MainActivity extends Activity {
         new AlertDialog.Builder(this).setTitle("Tu perfil").setMessage(name
                 + (offlineMode ? "\nSolo experiencias oficiales locales." : "\nServidor: " + serverHost + ":" + serverPort))
                 .setPositiveButton("Cerrar", null).show();
-    }
-
-    private void showSettings() {
-        LinearLayout box = new LinearLayout(this);
-        box.setPadding(dp(18), dp(8), dp(18), dp(8));
-        box.setOrientation(LinearLayout.VERTICAL);
-        EditText host = editField("IP o host", InputType.TYPE_CLASS_TEXT);
-        host.setText(serverHost);
-        EditText port = editField("Puerto", InputType.TYPE_CLASS_NUMBER);
-        port.setText(String.valueOf(serverPort));
-        box.addView(host, new LinearLayout.LayoutParams(-1, dp(50)));
-        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, dp(50));
-        p.topMargin = dp(8);
-        box.addView(port, p);
-        new AlertDialog.Builder(this).setTitle("Ajustes de conexión").setView(box)
-                .setNegativeButton("Cancelar", null)
-                .setPositiveButton("Guardar y conectar", (dialog, which) -> {
-                    hostField.setText(host.getText().toString().trim());
-                    portField.setText(port.getText().toString().trim());
-                    connectToServer(true);
-                }).show();
     }
 
     /** Commit the remembered login before Android backgrounds or destroys this Activity. */
