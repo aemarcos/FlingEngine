@@ -6068,6 +6068,14 @@ io.on('connection', (socket) => {
       socket.disconnect(true);
       return;
     }
+    const nativeGameId = cleanText(socket.handshake.auth?.gameId, 100);
+    const nativeInstanceId = cleanText(socket.handshake.auth?.instanceId || 'default', 100);
+    if (!/^[A-Za-z0-9._-]{1,100}$/.test(nativeGameId) ||
+        !/^[A-Za-z0-9._-]{1,100}$/.test(nativeInstanceId)) {
+      socket.emit('native-tcp:error', { message: 'El juego o el servidor seleccionado no es válido.' });
+      socket.disconnect(true);
+      return;
+    }
     const nativePort = Number(process.env.ROBAD_NATIVE_PORT || 7777);
     if (!Number.isInteger(nativePort) || nativePort < 1 || nativePort > 65535) {
       socket.emit('native-tcp:error', { message: 'El puerto del servidor nativo no está configurado.' });
@@ -6085,7 +6093,20 @@ io.on('connection', (socket) => {
     };
     upstream.setNoDelay(true);
     upstream.once('connect', () => {
-      if (socket.connected) socket.emit('native-tcp:ready', { ok: true });
+      // Select the logical game instance before Android starts sending login/world frames.
+      // The native C++ server isolates movement, chat events and round state by this key.
+      const selectionBody = Buffer.from('21|' + nativeGameId + '|' + nativeInstanceId, 'utf8');
+      const selectionHeader = Buffer.alloc(4);
+      selectionHeader.writeUInt32BE(selectionBody.length, 0);
+      upstream.write(Buffer.concat([selectionHeader, selectionBody]), (error) => {
+        if (error) {
+          if (socket.connected) socket.emit('native-tcp:error', { message: 'No se pudo seleccionar el servidor de la partida.' });
+          closeTunnel();
+          if (socket.connected) socket.disconnect(true);
+          return;
+        }
+        if (socket.connected) socket.emit('native-tcp:ready', { ok: true, instanceId: nativeInstanceId });
+      });
     });
     upstream.on('data', (chunk) => {
       if (!closed && socket.connected) socket.emit('native-tcp:data', chunk);
