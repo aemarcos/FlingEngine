@@ -61,7 +61,7 @@ public final class NativeTcpSocketProxy implements Closeable {
         options.auth = new HashMap<>();
         options.auth.put("token", sessionToken);
         options.auth.put("gameId", gameId);
-        options.auth.put("nativeTcp", true);
+        options.auth.put("nativeTcp", "true");
 
         try {
             remote = io.socket.client.IO.socket(apiBase, options);
