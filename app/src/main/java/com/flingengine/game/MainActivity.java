@@ -99,6 +99,7 @@ public class MainActivity extends Activity {
     private long nextReconnectAtMs = 0L;
     private boolean hasRememberedSession = false;
     private String pendingDeepLinkGameId = null;
+    private String pendingDeepLinkServerInstanceId = null;
     private volatile String apiToken = null;
     private volatile String apiBase = null;
     private volatile boolean apiReady = false;
@@ -1335,6 +1336,10 @@ public class MainActivity extends Activity {
         serverHost = "127.0.0.1";
         serverPort = DEFAULT_PORT;
         pendingDeepLinkGameId = gameId;
+        String linkedInstanceId = uri.getQueryParameter("server_id");
+        pendingDeepLinkServerInstanceId = linkedInstanceId != null
+                && linkedInstanceId.matches("[A-Za-z0-9._-]{1,100}")
+                ? linkedInstanceId : "default";
         if (hostField != null) hostField.setText(serverHost);
         if (portField != null) portField.setText(String.valueOf(serverPort));
         if (!connected || !socketAuthenticated || apiBaseChanged) {
@@ -1357,7 +1362,10 @@ public class MainActivity extends Activity {
         for (int i = 0; i < games.size(); i++) {
             if (pendingDeepLinkGameId.equals(games.get(i)[0])) {
                 selectedGameIndex = i;
+                selectedServerInstanceId = pendingDeepLinkServerInstanceId == null
+                        ? "default" : pendingDeepLinkServerInstanceId;
                 pendingDeepLinkGameId = null;
+                pendingDeepLinkServerInstanceId = null;
                 updateAuthControls();
                 setStatus("Abriendo " + games.get(i)[1] + " desde Robad...", false);
                 launchSelectedGame();
@@ -1891,8 +1899,10 @@ public class MainActivity extends Activity {
             return;
         }
         String gameId = games.get(selectedGameIndex)[0];
+        String instanceId = selectedServerInstanceId == null ? "default" : selectedServerInstanceId;
         Uri appLink = new Uri.Builder().scheme("robad").authority("game").appendPath(gameId)
-                .appendQueryParameter("api_base", apiBase).build();
+                .appendQueryParameter("api_base", apiBase)
+                .appendQueryParameter("server_id", instanceId).build();
         String webLink = apiBase.replaceAll("/+$", "") + "/game/" + Uri.encode(gameId);
         Intent share = new Intent(Intent.ACTION_SEND);
         share.setType("text/plain");
