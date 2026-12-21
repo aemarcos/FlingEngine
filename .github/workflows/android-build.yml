@@ -10,6 +10,12 @@ on:
 permissions:
   contents: write
 
+# Only the newest build for a branch may publish the shared demo APK.
+# This prevents a slower, older workflow from overwriting a newer release asset.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-android:
     name: Compile Android APK (Java + C++ NDK)
