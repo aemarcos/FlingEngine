@@ -1656,6 +1656,112 @@ public class MainActivity extends Activity {
         super.onStop();
     }
 
+    private void openCoinStore() {
+        if (!apiReady) { requireApiSession(); return; }
+        Intent intent = new Intent(this, CoinStoreActivity.class);
+        intent.putExtra("api_base", apiBase); intent.putExtra("api_token", apiToken);
+        intent.putExtra("api_username", loggedInUser);
+        startActivity(intent);
+    }
+
+    private void openFriends() {
+        if (!apiReady) { requireApiSession(); return; }
+        Intent intent = new Intent(this, FriendsActivity.class);
+        intent.putExtra("api_base", apiBase); intent.putExtra("api_token", apiToken);
+        startActivity(intent);
+    }
+
+    private void openSupport() {
+        if (!apiReady) { requireApiSession(); return; }
+        Intent intent = new Intent(this, SupportActivity.class);
+        intent.putExtra("api_base", apiBase); intent.putExtra("api_token", apiToken);
+        intent.putExtra("is_admin", "aemarcos".equalsIgnoreCase(loggedInUser));
+        startActivity(intent);
+    }
+
+    private void requireApiSession() {
+        if (!apiReady || apiToken == null || apiBase == null) {
+            Toast.makeText(this, "Primero inicia sesión y espera la sincronización con Robad.", Toast.LENGTH_LONG).show();
+        }
+    }
+
+    private void createSupportNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            NotificationChannel channel = new NotificationChannel(SUPPORT_CHANNEL, "Soporte de Robad", NotificationManager.IMPORTANCE_DEFAULT);
+            channel.setDescription("Avisos de nuevas solicitudes recibidas por el soporte de Robad.");
+            NotificationChannel friends = new NotificationChannel(FRIEND_CHANNEL,
+                    "Actividad de amigos", NotificationManager.IMPORTANCE_HIGH);
+            friends.setDescription("Avisos cuando uno de tus amigos entra a una experiencia de Robad.");
+            NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager != null) {
+                manager.createNotificationChannel(channel);
+                manager.createNotificationChannel(friends);
+            }
+        }
+    }
+
+    private void requestSupportNotificationPermission() {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, 402);
+        }
+    }
+
+    private void checkSupportInbox() {
+        if (!apiReady || apiToken == null || loggedInUser == null || !"aemarcos".equalsIgnoreCase(loggedInUser)) return;
+        SharedPreferences preferences = getSharedPreferences(PREFS, MODE_PRIVATE);
+        long after = preferences.getLong("support_last_seen_ms", 0L);
+        io.execute(() -> {
+            try {
+                JSONObject result = RobadApiClient.request(apiBase,
+                        "/api/admin/support/tickets?after=" + after, "GET", null, apiToken);
+                JSONArray tickets = result.optJSONArray("tickets");
+                long latest = result.optLong("latestAt", after);
+                if (after == 0L) {
+                    preferences.edit().putLong("support_last_seen_ms", latest).apply();
+                    return;
+                }
+                if (tickets != null && tickets.length() > 0) {
+                    JSONObject first = tickets.optJSONObject(0);
+                    String who = first == null ? "Un jugador" : first.optString("username", "Un jugador");
+                    String subject = first == null ? "Nueva solicitud" : first.optString("subject", "Nueva solicitud");
+                    showSupportNotification(tickets.length(), who, subject);
+                    preferences.edit().putLong("support_last_seen_ms", Math.max(after, latest)).apply();
+                }
+            } catch (Exception error) {
+                Log.w("RobadSupport", "No se pudo consultar el buzón de soporte", error);
+            }
+        });
+    }
+
+    private void showSupportNotification(int count, String who, String subject) {
+        if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) return;
+        NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager == null) return;
+        PendingIntent pending = PendingIntent.getActivity(this, 403,
+                new Intent(this, MainActivity.class), PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                ? new Notification.Builder(this, SUPPORT_CHANNEL) : new Notification.Builder(this);
+        Notification notification = builder.setSmallIcon(R.drawable.ic_launcher)
+                .setContentTitle(count == 1 ? "Nueva solicitud de soporte Robad" : count + " nuevas solicitudes de soporte")
+                .setContentText(who + ": " + subject)
+                .setStyle(new Notification.BigTextStyle().bigText(who + ": " + subject))
+                .setContentIntent(pending).setAutoCancel(true).build();
+        manager.notify(403, notification);
+    }
+
+    private void showGames() {
+        if (scrollView != null && gamesContainer != null) {
+            scrollView.smoothScrollTo(0, gamesContainer.getTop());
+        }
+        if (offlineMode) {
+            Toast.makeText(this, "Juegos oficiales disponibles sin conexión.", Toast.LENGTH_SHORT).show();
+        } else if (apiReady) {
+            Toast.makeText(this, "Catálogo de juegos de Robad actualizado.", Toast.LENGTH_SHORT).show();
+        } else {
+            Toast.makeText(this, "Conecta e inicia sesión para cargar los juegos.", Toast.LENGTH_SHORT).show();
+        }
+    }
+
     private String apiBaseForCurrentHost() {
         if (apiBase != null && !apiBase.trim().isEmpty()) return apiBase;
         return "http://127.0.0.1:8081";
