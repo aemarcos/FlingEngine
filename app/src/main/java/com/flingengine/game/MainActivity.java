@@ -54,6 +54,10 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.Locale;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -69,6 +73,7 @@ public class MainActivity extends Activity {
     private final Handler handler = new Handler();
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final List<String[]> games = new ArrayList<>();
+    private final Map<String, Bitmap> serverAvatarFaceCache = new HashMap<>();
 
     private EditText hostField, portField, userField, passField;
     private TextView statusText, accountText, gamesEmptyText, walletBalanceText;
@@ -1629,18 +1634,20 @@ public class MainActivity extends Activity {
             int color;
             try { color = Color.parseColor(shirt); }
             catch (Exception invalidColor) { color = Color.rgb(65, 110, 156); }
-            TextView avatar = label(username.isEmpty() ? "?" :
-                    username.substring(0, 1).toUpperCase(Locale.ROOT), 12, Color.WHITE, true);
-            avatar.setGravity(Gravity.CENTER);
+            ImageView avatar = new ImageView(this);
+            avatar.setImageResource(R.drawable.classic_avatar);
+            avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
             avatar.setContentDescription("Avatar de " + username);
             GradientDrawable circle = new GradientDrawable();
             circle.setShape(GradientDrawable.OVAL);
             circle.setColor(color);
             circle.setStroke(dp(1), Color.rgb(205, 220, 236));
             avatar.setBackground(circle);
-            LinearLayout.LayoutParams avatarParams = new LinearLayout.LayoutParams(dp(34), dp(34));
+            avatar.setClipToOutline(true);
+            LinearLayout.LayoutParams avatarParams = new LinearLayout.LayoutParams(dp(36), dp(36));
             avatarParams.rightMargin = dp(5);
             avatars.addView(avatar, avatarParams);
+            loadServerAvatarFace(avatar, player.optString("faceUrl", ""));
         }
         card.addView(avatars);
 
@@ -1657,6 +1664,58 @@ public class MainActivity extends Activity {
             launchSelectedGame();
         });
         list.addView(card, cardParams);
+    }
+
+    private void loadServerAvatarFace(ImageView target, String faceUrl) {
+        if (target == null || faceUrl == null || faceUrl.trim().isEmpty() || apiBase == null) return;
+        final String base = apiBase;
+        final String token = apiToken;
+        final String requestUrl = faceUrl.startsWith("http://") || faceUrl.startsWith("https://")
+                ? faceUrl : base.replaceAll("/+$", "") + (faceUrl.startsWith("/") ? faceUrl : "/" + faceUrl);
+        target.setTag(requestUrl);
+        Bitmap cached = serverAvatarFaceCache.get(requestUrl);
+        if (cached != null && !cached.isRecycled()) {
+            target.setImageBitmap(cached);
+            return;
+        }
+        io.execute(() -> {
+            HttpURLConnection connection = null;
+            Bitmap decoded = null;
+            try {
+                connection = (HttpURLConnection) new URL(requestUrl).openConnection();
+                connection.setConnectTimeout(4000);
+                connection.setReadTimeout(5000);
+                connection.setUseCaches(true);
+                connection.setRequestProperty("Accept", "image/*");
+                if (token != null && !token.isEmpty()) {
+                    connection.setRequestProperty("Authorization", "Bearer " + token);
+                }
+                if (connection.getResponseCode() >= 200 && connection.getResponseCode() < 300) {
+                    try (InputStream input = connection.getInputStream()) {
+                        decoded = BitmapFactory.decodeStream(input);
+                    }
+                }
+                if (decoded != null && (decoded.getWidth() > 144 || decoded.getHeight() > 144)) {
+                    Bitmap scaled = Bitmap.createScaledBitmap(decoded, 144, 144, true);
+                    if (scaled != decoded) decoded.recycle();
+                    decoded = scaled;
+                }
+            } catch (Exception error) {
+                Log.w("RobadServers", "No se pudo cargar la cara del avatar", error);
+            } finally {
+                if (connection != null) connection.disconnect();
+            }
+            final Bitmap result = decoded;
+            if (result == null) return;
+            runOnUiThread(() -> {
+                if (isFinishing()) {
+                    result.recycle();
+                    return;
+                }
+                serverAvatarFaceCache.put(requestUrl, result);
+                if (requestUrl.equals(target.getTag())) target.setImageBitmap(result);
+            });
+        });
     }
 
     private void createGameServer(int gameIndex, String gameId, Dialog dialog, Button createButton) {
