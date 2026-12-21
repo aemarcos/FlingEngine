@@ -6157,7 +6157,7 @@ io.on('connection', (socket) => {
   const gameId = String(socket.handshake.auth?.gameId || 'classic-baseplate');
   const game = getGame(gameId) || BUILTIN_GAMES[0];
   const selectedGameId = game.id;
-  const roomId = selectedGameId;
+  let roomId = selectedGameId;
 
   const handleGameVoiceToggle = (enabled) => {
     const current = socket.data.player;
@@ -6235,6 +6235,12 @@ io.on('connection', (socket) => {
       socket.disconnect(true);
       return;
     }
+    const voiceInstanceId = cleanText(socket.handshake.auth?.instanceId || 'default', 100);
+    if (!/^[A-Za-z0-9._-]{1,100}$/.test(voiceInstanceId)) {
+      socket.disconnect(true);
+      return;
+    }
+    roomId = selectedGameId + '@' + voiceInstanceId;
     socket.data.roomId = roomId;
     socket.data.game = game;
     socket.data.voiceOnly = true;
