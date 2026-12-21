@@ -315,8 +315,10 @@ void handleClient(int fd) {
             case proto::MsgType::Login: {
                 auto fields = proto::splitFields(payload); // user|pass
                 if (fields.size() == 2 && g_accounts->checkLogin(fields[0], fields[1])) {
-                    std::lock_guard<std::mutex> lock(g_clientsMutex);
-                    g_clients[fd].playerName = fields[0];
+                    {
+                        std::lock_guard<std::mutex> lock(g_clientsMutex);
+                        g_clients[fd].playerName = fields[0];
+                    }
                     printf("[Auth] login accepted for %s (fd=%d)\n", fields[0].c_str(), fd);
                     fflush(stdout);
                     sendMessage(fd, {proto::MsgType::LoginOk, fields[0]});
