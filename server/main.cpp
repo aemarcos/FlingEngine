@@ -40,6 +40,8 @@ struct ClientConn {
     int fd = -1;
     std::string playerName; // empty until logged in
     std::string gameId;
+    std::string instanceId = "default";
+    std::string roomId;
 };
 
 std::mutex g_clientsMutex;
@@ -83,10 +85,10 @@ void broadcastExcept(int exceptFd, const proto::Message& msg) {
     }
 }
 
-void broadcastGameExcept(int exceptFd, const std::string& gameId, const proto::Message& msg) {
+void broadcastGameExcept(int exceptFd, const std::string& roomId, const proto::Message& msg) {
     std::lock_guard<std::mutex> lock(g_clientsMutex);
     for (auto& [fd, conn] : g_clients) {
-        if (fd == exceptFd || conn.playerName.empty() || conn.gameId != gameId) continue;
+        if (fd == exceptFd || conn.playerName.empty() || conn.roomId != roomId) continue;
         sendMessage(fd, msg);
     }
 }
@@ -105,6 +107,10 @@ bool validGameId(const std::string& id) {
         if (!std::isalnum(c) && c != '.' && c != '_' && c != '-') return false;
     }
     return true;
+}
+
+std::string makeRoomId(const std::string& gameId, const std::string& instanceId) {
+    return gameId + "@" + instanceId;
 }
 
 std::string builtinNativeWorld(const std::string& gameId) {
@@ -258,6 +264,17 @@ void handleClient(int fd) {
         auto type = static_cast<proto::MsgType>(typeNum);
 
         switch (type) {
+            case proto::MsgType::SelectServerInstance: {
+                const auto fields = proto::splitFields(payload);
+                if (fields.size() != 2 || !validGameId(fields[0]) || !validGameId(fields[1])) {
+                    sendMessage(fd, {proto::MsgType::Error, "INVALID_SERVER_INSTANCE"});
+                    break;
+                }
+                std::lock_guard<std::mutex> lock(g_clientsMutex);
+                g_clients[fd].gameId = fields[0];
+                g_clients[fd].instanceId = fields[1];
+                break;
+            }
             case proto::MsgType::Register: {
                 auto fields = proto::splitFields(payload); // user|pass
                 std::string err;
@@ -300,94 +317,121 @@ void handleClient(int fd) {
                 break;
             }
             case proto::MsgType::GameWorldRequest: {
+                if (!validGameId(payload)) {
+                    sendMessage(fd, {proto::MsgType::Error, "INVALID_GAME_ID"});
+                    break;
+                }
                 std::string playerName;
-                std::string previousGameId;
+                std::string previousRoomId;
+                std::string instanceId;
+                const std::string requestedGameId = payload;
+                std::string requestedRoomId;
+                bool roomFull = false;
                 {
                     std::lock_guard<std::mutex> lock(g_clientsMutex);
-                    playerName = g_clients[fd].playerName;
-                    previousGameId = g_clients[fd].gameId;
-                    if (!playerName.empty()) g_clients[fd].gameId = payload;
+                    ClientConn& current = g_clients[fd];
+                    playerName = current.playerName;
+                    instanceId = current.instanceId.empty() ? "default" : current.instanceId;
+                    requestedRoomId = makeRoomId(requestedGameId, instanceId);
+                    if (!playerName.empty()) {
+                        size_t playersInRoom = 0;
+                        for (const auto& [otherFd, other] : g_clients) {
+                            if (otherFd != fd && !other.playerName.empty() && other.roomId == requestedRoomId) {
+                                ++playersInRoom;
+                            }
+                        }
+                        roomFull = playersInRoom >= 12;
+                        if (!roomFull) {
+                            previousRoomId = current.roomId;
+                            current.gameId = requestedGameId;
+                            current.roomId = requestedRoomId;
+                        }
+                    }
                 }
                 if (playerName.empty()) break;
-                if (g_murderMystery && !previousGameId.empty() && previousGameId != payload) {
-                    g_murderMystery->leave(fd, previousGameId);
+                if (roomFull) {
+                    sendMessage(fd, {proto::MsgType::Error, "SERVER_FULL|Este servidor ya tiene 12 jugadores. Elige otro servidor."});
+                    break;
                 }
-                if (g_murderMystery && MurderMystery::isMurderGame(payload)) {
-                    g_murderMystery->join(fd, playerName, payload);
+                if (g_murderMystery && !previousRoomId.empty() && previousRoomId != requestedRoomId) {
+                    g_murderMystery->leave(fd, previousRoomId);
                 }
-                printf("[WorldSync] request from %s for game '%s'\n", playerName.c_str(), payload.c_str());
+                if (g_murderMystery && MurderMystery::isMurderGame(requestedGameId)) {
+                    g_murderMystery->join(fd, playerName, requestedRoomId);
+                }
+                printf("[WorldSync] request from %s for game '%s' in instance '%s'\n",
+                       playerName.c_str(), requestedGameId.c_str(), instanceId.c_str());
                 fflush(stdout);
-                // Confirm the request before reading/serializing the world. A current
-                // client can distinguish an older server that ignores message type 12
-                // from a slow world transfer. Once acknowledged, large worlds have no
-                // arbitrary loading timeout in the Android client.
-                sendMessage(fd, {proto::MsgType::GameWorldLoading, payload});
-                const std::string world = loadNativeGameWorld(payload);
-                printf("[WorldSync] response for '%s': %zu bytes\n", payload.c_str(), world.size());
+                sendMessage(fd, {proto::MsgType::GameWorldLoading, requestedGameId});
+                const std::string world = loadNativeGameWorld(requestedGameId);
+                printf("[WorldSync] response for '%s': %zu bytes\n", requestedGameId.c_str(), world.size());
                 fflush(stdout);
                 sendMessage(fd, {proto::MsgType::GameWorldResponse, world});
                 break;
             }
             case proto::MsgType::PositionUpdate: {
                 std::string playerName;
-                std::string gameId;
+                std::string roomId;
                 {
                     std::lock_guard<std::mutex> lock(g_clientsMutex);
                     playerName = g_clients[fd].playerName;
-                    gameId = g_clients[fd].gameId;
+                    roomId = g_clients[fd].roomId;
                 }
-                if (playerName.empty()) break; // must be logged in to broadcast position
-                if (g_murderMystery && !g_murderMystery->updatePosition(fd, gameId, payload)) break;
-                if (gameId.empty()) {
+                if (playerName.empty()) break;
+                if (g_murderMystery && !g_murderMystery->updatePosition(fd, roomId, payload)) break;
+                if (roomId.empty()) {
                     broadcastExcept(fd, {proto::MsgType::PositionBroadcast, playerName + "," + payload});
                 } else {
-                    broadcastGameExcept(fd, gameId, {proto::MsgType::PositionBroadcast, playerName + "," + payload});
+                    broadcastGameExcept(fd, roomId, {proto::MsgType::PositionBroadcast, playerName + "," + payload});
                 }
                 break;
             }
             case proto::MsgType::MurderVote: {
-                std::string gameId;
+                std::string roomId;
                 {
                     std::lock_guard<std::mutex> lock(g_clientsMutex);
                     if (g_clients[fd].playerName.empty()) break;
-                    gameId = g_clients[fd].gameId;
+                    roomId = g_clients[fd].roomId;
                 }
-                if (g_murderMystery) g_murderMystery->vote(fd, gameId, payload);
+                if (g_murderMystery) g_murderMystery->vote(fd, roomId, payload);
                 break;
             }
             case proto::MsgType::MurderAction: {
-                std::string gameId;
+                std::string roomId;
                 {
                     std::lock_guard<std::mutex> lock(g_clientsMutex);
                     if (g_clients[fd].playerName.empty()) break;
-                    gameId = g_clients[fd].gameId;
+                    roomId = g_clients[fd].roomId;
                 }
-                if (g_murderMystery) g_murderMystery->action(fd, gameId, payload);
+                if (g_murderMystery) g_murderMystery->action(fd, roomId, payload);
                 break;
             }
             case proto::MsgType::FlingEvent: {
                 std::string playerName;
-                std::string gameId;
+                std::string roomId;
                 {
                     std::lock_guard<std::mutex> lock(g_clientsMutex);
                     playerName = g_clients[fd].playerName;
-                    gameId = g_clients[fd].gameId;
+                    roomId = g_clients[fd].roomId;
                 }
                 if (playerName.empty()) break;
-                if (gameId.empty()) broadcastExcept(fd, {proto::MsgType::FlingEvent, playerName});
-                else broadcastGameExcept(fd, gameId, {proto::MsgType::FlingEvent, playerName});
+                if (roomId.empty()) broadcastExcept(fd, {proto::MsgType::FlingEvent, playerName});
+                else broadcastGameExcept(fd, roomId, {proto::MsgType::FlingEvent, playerName});
                 break;
             }
             case proto::MsgType::ChatMessage: {
                 std::string playerName;
+                std::string roomId;
                 {
                     std::lock_guard<std::mutex> lock(g_clientsMutex);
                     playerName = g_clients[fd].playerName;
+                    roomId = g_clients[fd].roomId;
                 }
                 if (playerName.empty()) break;
                 const std::string message = cleanChatText(payload);
                 if (message.empty()) break;
-                broadcastAll({proto::MsgType::ChatBroadcast, playerName + "|" + message});
+                if (roomId.empty()) broadcastAll({proto::MsgType::ChatBroadcast, playerName + "|" + message});
+                else broadcastGameExcept(fd, roomId, {proto::MsgType::ChatBroadcast, playerName + "|" + message});
                 break;
             }
             default:
@@ -395,19 +439,19 @@ void handleClient(int fd) {
         }
     }
 
-    std::string leavingGameId;
+    std::string leavingRoomId;
     {
         std::lock_guard<std::mutex> lock(g_clientsMutex);
         auto it = g_clients.find(fd);
         if (it != g_clients.end()) {
-            leavingGameId = it->second.gameId;
+            leavingRoomId = it->second.roomId;
             printf("[-] client disconnected: %s (fd=%d)\n",
                    it->second.playerName.c_str(), fd);
             g_clients.erase(it);
         }
     }
-    if (g_murderMystery && !leavingGameId.empty()) {
-        g_murderMystery->leave(fd, leavingGameId);
+    if (g_murderMystery && !leavingRoomId.empty()) {
+        g_murderMystery->leave(fd, leavingRoomId);
     }
     close(fd);
 }
