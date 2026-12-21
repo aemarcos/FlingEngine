@@ -166,9 +166,11 @@ public class MainActivity extends Activity {
 
     private final Runnable apiSyncRetry = new Runnable() {
         @Override public void run() {
-            if (isFinishing() || apiReady || apiSyncInFlight || !connected || !socketAuthenticated
-                    || loggedInUser == null || activePassword == null) return;
-            syncRobadApiSession(loggedInUser, activePassword);
+            if (isFinishing() || apiReady || apiSyncInFlight || !connected) return;
+            String user = loggedInUser != null ? loggedInUser : rememberedUsername;
+            String password = activePassword != null ? activePassword : rememberedPassword;
+            if (user == null || password == null) return;
+            syncRobadApiSession(user, password, false);
         }
     };
 
@@ -464,11 +466,15 @@ public class MainActivity extends Activity {
         NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager == null) return;
 
-        String joinHost = serverHost;
+        String joinApiBase = apiBase == null ? "" : apiBase;
         try {
             Uri serverUri = Uri.parse(serverUrl);
-            if (serverUri.getHost() != null && !serverUri.getHost().trim().isEmpty()) {
-                joinHost = serverUri.getHost();
+            if ("https".equalsIgnoreCase(serverUri.getScheme())
+                    && serverUri.getHost() != null && !serverUri.getHost().trim().isEmpty()) {
+                Uri.Builder origin = new Uri.Builder()
+                        .scheme("https")
+                        .authority(serverUri.getAuthority());
+                joinApiBase = origin.build().toString();
             }
         } catch (Exception ignored) { }
 
@@ -476,8 +482,7 @@ public class MainActivity extends Activity {
                 .scheme("robad")
                 .authority("game")
                 .appendPath(gameId)
-                .appendQueryParameter("host", joinHost)
-                .appendQueryParameter("port", String.valueOf(serverPort))
+                .appendQueryParameter("api_base", joinApiBase)
                 .build();
         Intent intent = new Intent(Intent.ACTION_VIEW, deepLink, this, MainActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP);
@@ -1661,6 +1666,9 @@ public class MainActivity extends Activity {
                 });
             } catch (Exception error) {
                 if (syncGeneration != apiSyncGeneration) return;
+                boolean retryable = !createAccount &&
+                        (!(error instanceof RobadApiClient.ApiException)
+                                || ((RobadApiClient.ApiException) error).statusCode >= 500);
                 runOnUiThread(() -> {
                     if (syncGeneration != apiSyncGeneration || isFinishing()) return;
                     apiSyncInFlight = false;
@@ -1668,6 +1676,12 @@ public class MainActivity extends Activity {
                     apiReady = false;
                     apiToken = null;
                     socketAuthenticated = false;
+                    if (retryable) {
+                        rememberedUsername = username;
+                        rememberedPassword = password;
+                        handler.removeCallbacks(apiSyncRetry);
+                        handler.postDelayed(apiSyncRetry, 10_000L);
+                    }
                     if (walletBalanceText != null) walletBalanceText.setText("Saldo Robad no disponible");
                     setStatus((createAccount ? "No se pudo crear la cuenta: " : "No se pudo iniciar sesión: ")
                             + (error.getMessage() == null ? "error de conexión." : error.getMessage()), true);
