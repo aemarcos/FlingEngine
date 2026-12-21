@@ -128,6 +128,8 @@ public class GameNativeActivity extends NativeActivity {
     private static native void nativeSetFaceBitmap(Bitmap bitmap);
     private static native void nativeSetAvatarAccessory(float[] vertices, int[] indices, float[] placement);
     private static native void nativeClearAvatarAccessory();
+    private static native void nativeSetDefaultAvatar(float[] vertices, int[] indices);
+    private static native void nativeClearDefaultAvatar();
     private static native void nativeMurderVote(String mapId);
     private static native void nativeMurderAction();
 
@@ -175,6 +177,7 @@ public class GameNativeActivity extends NativeActivity {
         hideSystemBars();
         joiningStartedAt = SystemClock.uptimeMillis();
         try { nativeClearAvatarAccessory(); } catch (UnsatisfiedLinkError ignored) { }
+        loadRobadDefaultAvatar();
         offlineMode = getIntent().getBooleanExtra("offline_mode", false);
         presenceApiBase = getIntent().getStringExtra("api_base");
         presenceApiToken = getIntent().getStringExtra("api_token");
@@ -216,6 +219,19 @@ public class GameNativeActivity extends NativeActivity {
             } finally {
                 if (!face.isRecycled()) face.recycle();
             }
+        }
+    }
+
+    private void loadRobadDefaultAvatar() {
+        try {
+            RobadStaticAvatarLoader.MeshData mesh = RobadStaticAvatarLoader.load(this);
+            nativeSetDefaultAvatar(mesh.vertices, mesh.indices);
+            Log.i("RobadAvatar", "Avatar estático Robad cargado: " +
+                    (mesh.vertices.length / 10) + " vértices, " +
+                    (mesh.indices.length / 3) + " triángulos. Sin animaciones.");
+        } catch (Exception | UnsatisfiedLinkError error) {
+            Log.e("RobadAvatar", "No se pudo cargar el avatar 3D estático; se usará el modelo clásico de respaldo.", error);
+            try { nativeClearDefaultAvatar(); } catch (UnsatisfiedLinkError ignored) { }
         }
     }
 
