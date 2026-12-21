@@ -71,6 +71,28 @@ bool consumeAvatarAccessoryMesh(std::vector<float>& vertices,
 }
 
 namespace {
+std::mutex g_defaultAvatarMutex;
+std::vector<float> g_defaultAvatarVertices;
+std::vector<uint32_t> g_defaultAvatarIndices;
+}
+
+void publishDefaultAvatarMesh(std::vector<float> vertices,
+                              std::vector<uint32_t> indices) {
+    std::lock_guard<std::mutex> lock(g_defaultAvatarMutex);
+    g_defaultAvatarVertices = std::move(vertices);
+    g_defaultAvatarIndices = std::move(indices);
+}
+
+bool copyDefaultAvatarMesh(std::vector<float>& vertices,
+                           std::vector<uint32_t>& indices) {
+    std::lock_guard<std::mutex> lock(g_defaultAvatarMutex);
+    if (g_defaultAvatarVertices.empty() || g_defaultAvatarIndices.empty()) return false;
+    vertices = g_defaultAvatarVertices;
+    indices = g_defaultAvatarIndices;
+    return true;
+}
+
+namespace {
 std::mutex g_gameChatMutex;
 NetClient* g_gameChatClient = nullptr;
 bool g_offlineGameChatMode = false;
@@ -169,6 +191,52 @@ Java_com_flingengine_game_GameNativeActivity_nativeSetAvatarAccessory(
 extern "C" JNIEXPORT void JNICALL
 Java_com_flingengine_game_GameNativeActivity_nativeClearAvatarAccessory(JNIEnv*, jclass) {
     fling::publishAvatarAccessoryMesh({}, {}, {});
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_flingengine_game_GameNativeActivity_nativeSetDefaultAvatar(
+        JNIEnv* env, jclass, jfloatArray jVertices, jintArray jIndices) {
+    constexpr jsize FLOATS_PER_VERTEX = 10;
+    constexpr jsize MAX_VERTICES = 20000;
+    constexpr jsize MAX_INDICES = 90000;
+    if (!jVertices || !jIndices) return;
+    const jsize floatCount = env->GetArrayLength(jVertices);
+    const jsize indexCount = env->GetArrayLength(jIndices);
+    if (floatCount < FLOATS_PER_VERTEX * 3 || floatCount % FLOATS_PER_VERTEX != 0 ||
+        floatCount > MAX_VERTICES * FLOATS_PER_VERTEX ||
+        indexCount < 3 || indexCount > MAX_INDICES || indexCount % 3 != 0) return;
+
+    std::vector<float> vertices(static_cast<size_t>(floatCount));
+    std::vector<jint> rawIndices(static_cast<size_t>(indexCount));
+    env->GetFloatArrayRegion(jVertices, 0, floatCount, vertices.data());
+    env->GetIntArrayRegion(jIndices, 0, indexCount, rawIndices.data());
+    if (env->ExceptionCheck()) { env->ExceptionClear(); return; }
+    for (size_t i = 0; i < vertices.size(); i += FLOATS_PER_VERTEX) {
+        for (size_t c = 0; c < FLOATS_PER_VERTEX; ++c) {
+            float& value = vertices[i + c];
+            if (!std::isfinite(value)) return;
+            if (c >= 6) value = std::max(0.f, std::min(1.f, value));
+        }
+        const float normalLength = std::sqrt(
+                vertices[i + 3] * vertices[i + 3] +
+                vertices[i + 4] * vertices[i + 4] +
+                vertices[i + 5] * vertices[i + 5]);
+        if (normalLength < 0.0001f) return;
+    }
+
+    const uint32_t vertexCount = static_cast<uint32_t>(floatCount / FLOATS_PER_VERTEX);
+    std::vector<uint32_t> indices;
+    indices.reserve(rawIndices.size());
+    for (jint index : rawIndices) {
+        if (index < 0 || static_cast<uint32_t>(index) >= vertexCount) return;
+        indices.push_back(static_cast<uint32_t>(index));
+    }
+    fling::publishDefaultAvatarMesh(std::move(vertices), std::move(indices));
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_flingengine_game_GameNativeActivity_nativeClearDefaultAvatar(JNIEnv*, jclass) {
+    fling::publishDefaultAvatarMesh({}, {});
 }
 
 extern "C" JNIEXPORT void JNICALL
