@@ -63,7 +63,6 @@ public class GameNativeActivity extends NativeActivity {
     private String nativeProxyStartupError;
     private boolean remoteAudioMuted = false;
     private boolean offlineMode = false;
-    private boolean accessoryLoadStarted = false;
     private static final int REQUEST_GAME_MICROPHONE = 7301;
     private TextView chatTranscript;
     private EditText gameChatInput;
@@ -126,8 +125,6 @@ public class GameNativeActivity extends NativeActivity {
 
     private static native void nativeSendChat(String message);
     private static native void nativeSetFaceBitmap(Bitmap bitmap);
-    private static native void nativeSetAvatarAccessory(float[] vertices, int[] indices, float[] placement);
-    private static native void nativeClearAvatarAccessory();
     private static native void nativeSetDefaultAvatar(float[] vertices, int[] indices);
     private static native void nativeClearDefaultAvatar();
     private static native void nativeMurderVote(String mapId);
@@ -1127,53 +1124,6 @@ public class GameNativeActivity extends NativeActivity {
         joiningThumbnailStack = null;
     }
 
-    private void loadEquippedAvatarAccessory() {
-        if (presenceApiBase == null || presenceApiToken == null) return;
-        final String base = presenceApiBase;
-        final String token = presenceApiToken;
-        try {
-            presenceIo.execute(() -> {
-                try {
-                    JSONObject profile = RobadApiClient.request(base, "/api/me", "GET", null, token);
-                    JSONObject user = profile.optJSONObject("user");
-                    if (user == null || !user.optString("equippedAvatarId", "").isEmpty()) {
-                        nativeClearAvatarAccessory();
-                        return;
-                    }
-                    String equippedId = user.optString("equippedModelId", "");
-                    if (equippedId.isEmpty()) {
-                        nativeClearAvatarAccessory();
-                        return;
-                    }
-
-                    JSONObject catalog = RobadApiClient.request(base, "/api/catalog", "GET", null, token);
-                    JSONArray items = catalog.optJSONArray("items");
-                    String modelUrl = "";
-                    for (int i = 0; items != null && i < items.length(); i++) {
-                        JSONObject item = items.optJSONObject(i);
-                        if (item == null || !equippedId.equals(item.optString("id", "")) ||
-                                !"model3d".equals(item.optString("assetType", ""))) continue;
-                        modelUrl = item.optString("modelUrl", "");
-                        break;
-                    }
-                    if (modelUrl.isEmpty()) {
-                        nativeClearAvatarAccessory();
-                        return;
-                    }
-
-                    byte[] glb = downloadEquippedGlb(base, modelUrl, token);
-                    JSONObject placement = user.optJSONObject("equippedModelPlacement");
-                    RobadGlbMeshLoader.MeshData mesh = RobadGlbMeshLoader.parse(glb, placement);
-                    nativeSetAvatarAccessory(mesh.vertices, mesh.indices, mesh.placement);
-                    Log.i("RobadAvatar", "Accesorio GLB cargado en el motor nativo: " + equippedId);
-                } catch (Exception error) {
-                    try { nativeClearAvatarAccessory(); } catch (UnsatisfiedLinkError ignored) { }
-                    Log.w("RobadAvatar", "No se pudo cargar el accesorio 3D equipado en el motor nativo", error);
-                }
-            });
-        } catch (java.util.concurrent.RejectedExecutionException ignored) { }
-    }
-
     private byte[] downloadEquippedGlb(String baseUrl, String modelPath, String token) throws Exception {
         String normalizedPath = modelPath.startsWith("/") ? modelPath : "/" + modelPath;
         HttpURLConnection connection = null;
@@ -1303,7 +1253,7 @@ public class GameNativeActivity extends NativeActivity {
             }
             if (!offlineMode && !accessoryLoadStarted && presenceApiBase != null && presenceApiToken != null) {
                 accessoryLoadStarted = true;
-                ui.postDelayed(this::loadEquippedAvatarAccessory, 600L);
+                // The full-body Robad avatar is loaded as one static mesh; no accessory animation is requested.
             }
             long elapsed = SystemClock.uptimeMillis() - joiningStartedAt;
             long minimumDisplay = 2100L;
