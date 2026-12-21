@@ -89,7 +89,7 @@ final class RobadStaticAvatarLoader {
                             } else {
                                 x = u * hx; y = v * hy; z = sign * hz;
                             }
-                            addRoundedVertex(cx + x, cy + y, cz + z,
+                            addRoundedVertex(x, y, z, cx, cy, cz,
                                     hx, hy, hz, r, red, green, blue, alpha);
                         }
                     }
@@ -111,6 +111,7 @@ final class RobadStaticAvatarLoader {
         }
 
         private void addRoundedVertex(float x, float y, float z,
+                                      float cx, float cy, float cz,
                                       float hx, float hy, float hz, float radius,
                                       float red, float green, float blue, float alpha) {
             float qx = clamp(x, -hx + radius, hx - radius);
@@ -130,9 +131,9 @@ final class RobadStaticAvatarLoader {
             if (length < 0.00001f) length = 1f;
             nx /= length; ny /= length; nz /= length;
 
-            vertices.add(qx + nx * radius);
-            vertices.add(qy + ny * radius);
-            vertices.add(qz + nz * radius);
+            vertices.add(cx + qx + nx * radius);
+            vertices.add(cy + qy + ny * radius);
+            vertices.add(cz + qz + nz * radius);
             vertices.add(nx); vertices.add(ny); vertices.add(nz);
             vertices.add(red); vertices.add(green); vertices.add(blue); vertices.add(alpha);
         }
