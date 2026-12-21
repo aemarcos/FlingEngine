@@ -50,4 +50,20 @@ assert.ok(protocol.includes('MurderRagdoll = 20'), 'The Murder-only ragdoll mess
 assert.ok(server.includes('proto::MsgType::MurderRagdoll'), 'The server broadcasts the eliminated player position.');
 assert.ok(serverMain.includes('!g_murderMystery->updatePosition'), 'Dead participants must stop sending movement broadcasts.');
 assert.ok(main.includes('remote.updateRemoteVisual(dt, gs.world)'), 'Remote ragdolls must collide with the world.');
-console.log('Murder Mystery checks passed: role AI, patrols, visibility, ragdolls and online replication.');
+
+contains(main, /murderTouchActionQueued/, 'A finger tap in the play area must queue a role action.');
+contains(main, /murderTouchAimPitch/, 'Finger aiming must include vertical direction.');
+contains(main, /playerLobbyTeleportTimer/, 'An eliminated offline player must return to the lobby after the ragdoll moment.');
+contains(main, /setupOfflineMurderLobbyWorld/, 'The offline voting lobby must be separate from arena maps.');
+contains(main, /playerRole == OfflineMurderRole::Sheriff/, 'The assassin bot must prioritize a visible sheriff.');
+contains(activity, /createMurderMapThumbnail/, 'Map voting must show visual thumbnails.');
+contains(activity, /ELIGE UNA ZONA PARA VOTAR/, 'The voting area must be clearly labelled.');
+contains(server, /returnEliminatedPlayersToLobby/, 'The online server must return eliminated players to the lobby.');
+contains(server, /actionPitch/, 'Online sheriff shots must accept finger vertical aim.');
+contains(server, /candidate\.role != "Sheriff"/, 'The assassin bot must identify and prioritize the sheriff.');
+const animation = fs.readFileSync('app/src/main/cpp/character/AnimationController.h', 'utf8');
+contains(animation, /stateTime\(\) const/, 'Ragdoll animation must expose elapsed time for damped limb motion.');
+const renderer = fs.readFileSync('app/src/main/cpp/engine/Renderer.cpp', 'utf8');
+contains(renderer, /drawSheriffBeam/, 'The sheriff shot must render a visible laser tracer.');
+contains(renderer, /armTwistLeft/, 'Ragdoll arms must move independently instead of remaining stiff.');
+console.log('Murder Mystery checks passed: touch combat, 3D sheriff aim, lobby, vote thumbnails, AI priority and articulated ragdolls.');

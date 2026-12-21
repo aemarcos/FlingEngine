@@ -22,7 +22,10 @@ public:
     const std::string& lastError() const { return lastError_; }
     void renderFrame(const PhysicsWorld& world, const Character& character,
                      const std::vector<Character>& remotePlayers, const Camera& camera,
-                     float stickX = 0.f, float stickZ = 0.f);
+                     float stickX = 0.f, float stickZ = 0.f,
+                     const Vec3* sheriffShotFrom = nullptr,
+                     const Vec3* sheriffShotTo = nullptr,
+                     float sheriffShotTimer = 0.f);
 
 private:
     EGLDisplay display_ = EGL_NO_DISPLAY;
@@ -69,7 +72,8 @@ private:
     void drawAvatarAccessory(const Mat4& root, const Vec3& headCenter);
     void drawFaceDecal(const Mat4& root, const Vec3& headCenter);
     void drawLimb(const Mat4& root, const Vec3& pivot, const Vec3& size,
-                  float swingRadians, const Vec3& color);
+                  float swingRadians, const Vec3& color, float twistRadians = 0.f);
+    void drawSheriffBeam(const Vec3& from, const Vec3& to, float intensity);
     void drawAvatar(const Character& character, bool localPlayer);
 };
 

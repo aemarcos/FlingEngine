@@ -362,7 +362,7 @@ void handleClient(int fd) {
                     if (g_clients[fd].playerName.empty()) break;
                     gameId = g_clients[fd].gameId;
                 }
-                if (g_murderMystery) g_murderMystery->action(fd, gameId);
+                if (g_murderMystery) g_murderMystery->action(fd, gameId, payload);
                 break;
             }
             case proto::MsgType::FlingEvent: {

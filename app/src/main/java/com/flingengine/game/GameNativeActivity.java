@@ -13,6 +13,7 @@ import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
@@ -69,6 +70,7 @@ public class GameNativeActivity extends NativeActivity {
     private EditText gameChatInput;
     private LinearLayout murderHud;
     private LinearLayout murderVoteRow;
+    private TextView murderVoteHint;
     private TextView murderPhaseText;
     private TextView murderRoleText;
     private TextView murderEventText;
@@ -351,6 +353,116 @@ public class GameNativeActivity extends NativeActivity {
         return button;
     }
 
+    private ImageView createMurderMapThumbnail(String mapId) {
+        final int width = 480;
+        final int height = 240;
+        Bitmap bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888);
+        Canvas canvas = new Canvas(bitmap);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+        if ("grand-hotel".equals(mapId)) {
+            canvas.drawColor(0xFF9BC3D8);
+            paint.setColor(0xFFE9D5B0);
+            canvas.drawRect(0, 55, width, 176, paint);
+            paint.setColor(0xFF76513B);
+            canvas.drawRect(48, 76, 432, 190, paint);
+            paint.setColor(0xFFB88958);
+            canvas.drawRect(28, 55, 452, 82, paint);
+            paint.setColor(0xFF4A7485);
+            for (int row = 0; row < 2; row++) {
+                for (int col = 0; col < 7; col++) {
+                    float x = 72 + col * 55;
+                    float y = 94 + row * 45;
+                    canvas.drawRect(x, y, x + 30, y + 26, paint);
+                }
+            }
+            paint.setColor(0xFFF2D7A0);
+            canvas.drawRect(0, 180, width, height, paint);
+            paint.setColor(0xFFB58B62);
+            canvas.drawRect(170, 160, 310, 205, paint);
+        } else if ("moonlit-mansion".equals(mapId)) {
+            canvas.drawColor(0xFF172746);
+            paint.setColor(0xFFE9E4D4);
+            canvas.drawCircle(385, 48, 31, paint);
+            paint.setColor(0xFF344B55);
+            canvas.drawRect(0, 166, width, height, paint);
+            paint.setColor(0xFFB8B9B1);
+            canvas.drawRect(95, 86, 385, 183, paint);
+            paint.setColor(0xFF777F83);
+            canvas.drawRect(72, 72, 408, 94, paint);
+            paint.setColor(0xFF6A7882);
+            Path roof = new Path();
+            roof.moveTo(72, 75);
+            roof.lineTo(240, 18);
+            roof.lineTo(408, 75);
+            roof.close();
+            canvas.drawPath(roof, paint);
+            paint.setColor(0xFF527D92);
+            for (int col = 0; col < 5; col++) {
+                float x = 125 + col * 54;
+                canvas.drawRect(x, 107, x + 27, 143, paint);
+            }
+            paint.setColor(0xFFDFB86E);
+            canvas.drawRect(211, 128, 269, 183, paint);
+        } else {
+            canvas.drawColor(0xFF171D43);
+            paint.setColor(0xFF262C52);
+            canvas.drawRect(0, 160, width, height, paint);
+            int[] neon = {0xFF36D7E7, 0xFFE34AC1, 0xFF8B79FF};
+            for (int i = 0; i < 3; i++) {
+                float x = 45 + i * 145;
+                paint.setColor(0xFF313A68 + i * 0x000000);
+                canvas.drawRect(x, 72 - (i % 2) * 20, x + 105, 180, paint);
+                paint.setColor(neon[i]);
+                canvas.drawRect(x + 12, 91 - (i % 2) * 20, x + 93, 98 - (i % 2) * 20, paint);
+                paint.setColor(0xFF8BEAF2);
+                for (int row = 0; row < 2; row++) {
+                    canvas.drawRect(x + 17, 116 + row * 27, x + 38, 134 + row * 27, paint);
+                    canvas.drawRect(x + 66, 116 + row * 27, x + 87, 134 + row * 27, paint);
+                }
+            }
+            paint.setColor(0xFF50D5E8);
+            canvas.drawRect(0, 196, width, 203, paint);
+            paint.setColor(0xFFF08AD9);
+            canvas.drawRect(0, 216, width, 222, paint);
+        }
+
+        paint.setColor(0x55FFFFFF);
+        paint.setStyle(Paint.Style.STROKE);
+        paint.setStrokeWidth(5f);
+        canvas.drawRoundRect(new RectF(3, 3, width - 3, height - 3), 18, 18, paint);
+        paint.setStyle(Paint.Style.FILL);
+
+        ImageView image = new ImageView(this);
+        image.setImageBitmap(bitmap);
+        image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        image.setBackground(rounded(0xFF172333, 0xFF7BA7C6));
+        image.setClipToOutline(true);
+        image.setContentDescription(mapTitle(mapId));
+        return image;
+    }
+
+    private LinearLayout createMurderMapCard(Button voteButton, String mapId) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(3), dp(3), dp(3), dp(3));
+        card.setBackground(rounded(0xFF172638, 0x886EA6D8));
+
+        ImageView thumbnail = createMurderMapThumbnail(mapId);
+        LinearLayout.LayoutParams imageParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(55));
+        imageParams.bottomMargin = dp(2);
+        card.addView(thumbnail, imageParams);
+
+        voteButton.setTextSize(9);
+        voteButton.setMinHeight(dp(31));
+        voteButton.setMinimumHeight(dp(31));
+        LinearLayout.LayoutParams buttonParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(32));
+        card.addView(voteButton, buttonParams);
+        return card;
+    }
+
     private void buildMurderMysteryHud() {
         murderHud = new LinearLayout(this);
         murderHud.setOrientation(LinearLayout.VERTICAL);
@@ -400,23 +512,33 @@ public class GameNativeActivity extends NativeActivity {
         murderEventText.setPadding(0, dp(3), 0, dp(5));
         murderHud.addView(murderEventText);
 
+        murderVoteHint = new TextView(this);
+        murderVoteHint.setText("ELIGE UNA ZONA PARA VOTAR");
+        murderVoteHint.setTextColor(0xFFFFE4A1);
+        murderVoteHint.setTextSize(9);
+        murderVoteHint.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        murderVoteHint.setPadding(0, dp(4), 0, dp(2));
+        murderVoteHint.setVisibility(View.GONE);
+        murderHud.addView(murderVoteHint);
+
         murderVoteRow = new LinearLayout(this);
         murderVoteRow.setOrientation(LinearLayout.HORIZONTAL);
         murderVoteRow.setGravity(Gravity.CENTER);
         murderVoteHotel = createMurderButton("Hotel 0", "grand-hotel", 0xFF315B7C);
         murderVoteMansion = createMurderButton("Mansión 0", "moonlit-mansion", 0xFF53634F);
         murderVoteNeon = createMurderButton("Neón 0", "neon-plaza", 0xFF663D78);
-        murderVoteRow.addView(murderVoteHotel, new LinearLayout.LayoutParams(0, dp(34), 1f));
-        LinearLayout.LayoutParams mansionParams = new LinearLayout.LayoutParams(0, dp(34), 1f);
-        mansionParams.leftMargin = dp(4);
-        murderVoteRow.addView(murderVoteMansion, mansionParams);
-        LinearLayout.LayoutParams neonParams = new LinearLayout.LayoutParams(0, dp(34), 1f);
-        neonParams.leftMargin = dp(4);
-        murderVoteRow.addView(murderVoteNeon, neonParams);
+        LinearLayout.LayoutParams mapCardParams = new LinearLayout.LayoutParams(0, dp(92), 1f);
+        murderVoteRow.addView(createMurderMapCard(murderVoteHotel, "grand-hotel"), mapCardParams);
+        LinearLayout.LayoutParams mansionCardParams = new LinearLayout.LayoutParams(0, dp(92), 1f);
+        mansionCardParams.leftMargin = dp(4);
+        murderVoteRow.addView(createMurderMapCard(murderVoteMansion, "moonlit-mansion"), mansionCardParams);
+        LinearLayout.LayoutParams neonCardParams = new LinearLayout.LayoutParams(0, dp(92), 1f);
+        neonCardParams.leftMargin = dp(4);
+        murderVoteRow.addView(createMurderMapCard(murderVoteNeon, "neon-plaza"), neonCardParams);
         murderHud.addView(murderVoteRow);
         murderVoteRow.setVisibility(View.GONE);
 
-        murderActionButton = createMurderButton("USAR HABILIDAD", null, 0xFF9A4D35);
+        murderActionButton = createMurderButton("TOCA PARA ATACAR", null, 0xFF9A4D35);
         murderActionButton.setVisibility(View.GONE);
         murderHotbar = new LinearLayout(this);
         murderHotbar.setOrientation(LinearLayout.HORIZONTAL);
@@ -470,10 +592,11 @@ public class GameNativeActivity extends NativeActivity {
         overlayRoot.addView(murderHotbar, hotbarParams);
         murderHotbar.setVisibility(View.GONE);
 
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(dp(238), -2,
-                Gravity.TOP | Gravity.LEFT);
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
         params.topMargin = dp(10);
         params.leftMargin = dp(10);
+        params.rightMargin = dp(10);
         overlayRoot.addView(murderHud, params);
 
     }
@@ -525,11 +648,13 @@ public class GameNativeActivity extends NativeActivity {
             murderEventText.setText(event);
 
             if ("VOTE".equals(phase)) {
+                murderVoteHint.setVisibility(View.VISIBLE);
                 murderVoteRow.setVisibility(View.VISIBLE);
-                murderVoteHotel.setText("Hotel " + hotelVotes);
-                murderVoteMansion.setText("Mansión " + mansionVotes);
-                murderVoteNeon.setText("Neón " + neonVotes);
+                murderVoteHotel.setText("HOTEL  ·  " + hotelVotes);
+                murderVoteMansion.setText("MANSIÓN  ·  " + mansionVotes);
+                murderVoteNeon.setText("NEÓN  ·  " + neonVotes);
             } else {
+                murderVoteHint.setVisibility(View.GONE);
                 murderVoteRow.setVisibility(View.GONE);
             }
 
@@ -541,13 +666,13 @@ public class GameNativeActivity extends NativeActivity {
                 if ("Asesino".equals(role)) {
                     murderWeaponSlot.setText("🔪\\nCUCHILLO");
                     murderWeaponSlot.setBackground(rounded(0xFF542936, 0xFFE77B88));
-                    murderActionButton.setText("ACUCHILLAR");
-                    murderActionButton.setBackground(rounded(0xFF8C3445, 0x887FA5C7));
+                    murderActionButton.setText("TOCA PARA ACUCHILLAR");
+                    murderActionButton.setBackground(rounded(0xFF8C3445, 0xFFFFA0AA));
                 } else {
                     murderWeaponSlot.setText("🔫\\nSHERIFF");
                     murderWeaponSlot.setBackground(rounded(0xFF514126, 0xFFFFD58B));
-                    murderActionButton.setText("DISPARAR");
-                    murderActionButton.setBackground(rounded(0xFF8A6630, 0x887FA5C7));
+                    murderActionButton.setText("TOCA PARA DISPARAR");
+                    murderActionButton.setBackground(rounded(0xFF8A6630, 0xFFFFE39A));
                 }
             }
         });

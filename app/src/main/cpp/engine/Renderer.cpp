@@ -560,16 +560,33 @@ void Renderer::drawFaceDecal(const Mat4& root, const Vec3& headCenter) {
 }
 
 void Renderer::drawLimb(const Mat4& root, const Vec3& pivot, const Vec3& size,
-                        float swingRadians, const Vec3& color) {
+                        float swingRadians, const Vec3& color, float twistRadians) {
     Mat4 model = Mat4::multiply(root, Mat4::translation(pivot));
-    // The avatar faces +Z. Swing around its local X axis so limbs travel
-    // forward and backward in the character's depth plane, not sideways.
+    // A second joint axis lets eliminated R6 limbs swing independently instead
+    // of remaining welded in a stiff T-pose while the torso tumbles.
     model = Mat4::multiply(model, Mat4::rotation({1.f, 0.f, 0.f}, swingRadians));
+    model = Mat4::multiply(model, Mat4::rotation({0.f, 0.f, 1.f}, twistRadians));
     model = Mat4::multiply(model, Mat4::translation({0.f, -size.y * 0.5f, 0.f}));
     model = Mat4::multiply(model, scaleMatrix(size));
     shader_.setMat4("uModel", model.m);
     shader_.setVec3("uColor", color.x, color.y, color.z);
     boxMesh_.draw();
+}
+
+void Renderer::drawSheriffBeam(const Vec3& from, const Vec3& to, float intensity) {
+    const Vec3 delta = to - from;
+    const float length = delta.length();
+    if (length < 0.08f || intensity <= 0.f) return;
+    const float horizontal = std::sqrt(delta.x * delta.x + delta.z * delta.z);
+    const float yaw = std::atan2(delta.x, delta.z);
+    const float pitch = -std::atan2(delta.y, std::max(0.001f, horizontal));
+    const Vec3 midpoint = (from + to) * 0.5f;
+    Mat4 root = Mat4::translation(midpoint);
+    root = Mat4::multiply(root, Mat4::rotation({0.f, 1.f, 0.f}, yaw));
+    root = Mat4::multiply(root, Mat4::rotation({1.f, 0.f, 0.f}, pitch));
+    const float thickness = 0.035f + 0.018f * std::min(1.f, intensity);
+    drawBox(root, {0.f, 0.f, 0.f}, {thickness, thickness, length},
+            {1.f, 0.83f, 0.30f});
 }
 
 void Renderer::drawAvatar(const Character& character, bool localPlayer) {
@@ -591,6 +608,12 @@ void Renderer::drawAvatar(const Character& character, bool localPlayer) {
     const float armSwing = swing * 0.68f;
     float armSwingLeft = -armSwing + limbWobble;
     float armSwingRight = armSwing - limbWobble * 0.72f;
+    float armTwistLeft = 0.f;
+    float armTwistRight = 0.f;
+    float legTwistLeft = 0.f;
+    float legTwistRight = 0.f;
+    const bool ragdoll = character.anim.state() == AnimState::Ragdoll;
+    const float ragdollTime = character.anim.stateTime();
     const float toolAttack = character.toolAttackBlend();
     if (!flinging && character.equippedTool == CharacterTool::Knife) {
         armSwingRight -= 1.08f * toolAttack;
@@ -614,10 +637,33 @@ void Renderer::drawAvatar(const Character& character, bool localPlayer) {
         armSwingRight = -0.68f;
         legSwingLeft = -0.24f;
         legSwingRight = 0.24f;
+    } else if (ragdoll) {
+        // Damped, asymmetric joint motion reacts to angular momentum. The
+        // limbs settle into a loose pose instead of freezing straight out.
+        const float decay = std::exp(-0.82f * ragdollTime);
+        const Vec3 spin = character.body.angularVelocity;
+        armSwingLeft = std::max(-1.55f, std::min(1.55f,
+                0.26f + (std::sin(ragdollTime * 8.8f + spin.z * 0.18f) * 0.82f
+                        + spin.x * 0.055f) * decay));
+        armSwingRight = std::max(-1.55f, std::min(1.55f,
+                -0.34f + (std::sin(ragdollTime * 7.6f + 1.2f - spin.x * 0.16f) * 0.90f
+                         - spin.z * 0.05f) * decay));
+        legSwingLeft = std::max(-1.1f, std::min(1.1f,
+                -0.16f + (std::sin(ragdollTime * 6.2f + 0.7f) * 0.54f
+                         + spin.x * 0.035f) * decay));
+        legSwingRight = std::max(-1.1f, std::min(1.1f,
+                0.18f + (std::sin(ragdollTime * 6.8f + 2.0f) * 0.58f
+                         - spin.z * 0.035f) * decay));
+        armTwistLeft = (0.48f + std::sin(ragdollTime * 5.3f) * 0.42f) * decay;
+        armTwistRight = (-0.52f + std::sin(ragdollTime * 5.8f + 1.6f) * 0.38f) * decay;
+        legTwistLeft = (0.20f + std::sin(ragdollTime * 4.1f + 0.4f) * 0.20f) * decay;
+        legTwistRight = (-0.18f + std::sin(ragdollTime * 4.7f + 1.8f) * 0.22f) * decay;
     }
 
-    drawLimb(root, {-0.43f, 0.34f, 0.f}, {0.24f, 0.68f, 0.29f}, armSwingLeft, character.armColor);
-    drawLimb(root, { 0.43f, 0.34f, 0.f}, {0.24f, 0.68f, 0.29f}, armSwingRight, character.armColor);
+    drawLimb(root, {-0.43f, 0.34f, 0.f}, {0.24f, 0.68f, 0.29f},
+             armSwingLeft, character.armColor, armTwistLeft);
+    drawLimb(root, { 0.43f, 0.34f, 0.f}, {0.24f, 0.68f, 0.29f},
+             armSwingRight, character.armColor, armTwistRight);
 
     if (!flinging && character.equippedTool != CharacterTool::None) {
         Mat4 handRoot = Mat4::multiply(root, Mat4::translation({0.43f, 0.34f, 0.f}));
@@ -646,8 +692,10 @@ void Renderer::drawAvatar(const Character& character, bool localPlayer) {
         }
     }
 
-    drawLimb(root, {-0.16f, -0.21f, 0.f}, {0.28f, 0.70f, 0.31f}, legSwingLeft, character.legColor);
-    drawLimb(root, { 0.16f, -0.21f, 0.f}, {0.28f, 0.70f, 0.31f}, legSwingRight, character.legColor);
+    drawLimb(root, {-0.16f, -0.21f, 0.f}, {0.28f, 0.70f, 0.31f},
+             legSwingLeft, character.legColor, legTwistLeft);
+    drawLimb(root, { 0.16f, -0.21f, 0.f}, {0.28f, 0.70f, 0.31f},
+             legSwingRight, character.legColor, legTwistRight);
 
     // Classic noob head: a true cylinder with a flat 2D face decal layout.
     const Vec3 headCenter{0.f, 0.72f + headBob, 0.f};
@@ -678,7 +726,9 @@ void Renderer::drawAvatar(const Character& character, bool localPlayer) {
 
 void Renderer::renderFrame(const PhysicsWorld& world, const Character& character,
                            const std::vector<Character>& remotePlayers, const Camera& camera,
-                           float stickX, float stickZ) {
+                           float stickX, float stickZ,
+                           const Vec3* sheriffShotFrom, const Vec3* sheriffShotTo,
+                           float sheriffShotTimer) {
     if (display_ == EGL_NO_DISPLAY || surface_ == EGL_NO_SURFACE) return;
     glViewport(0, 0, width_, height_);
     glClearColor(0.48f, 0.72f, 0.94f, 1.0f);
@@ -722,6 +772,10 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
 
     for (const Character& remote : remotePlayers) drawAvatar(remote, false);
     drawAvatar(character, true);
+    if (sheriffShotFrom && sheriffShotTo && sheriffShotTimer > 0.f) {
+        drawSheriffBeam(*sheriffShotFrom, *sheriffShotTo,
+                        std::min(1.f, sheriffShotTimer / 0.18f));
+    }
 
     drawTouchControls(stickX, stickZ);
     if (!eglSwapBuffers(display_, surface_)) {

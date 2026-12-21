@@ -57,11 +57,13 @@ public:
                 break;
 
             case AnimState::Ragdoll:
+                timer_ += dt; // elapsed time drives damped, articulated limp-limb motion
                 break; // eliminated participants remain down until the next round
         }
     }
 
     AnimState state() const { return state_; }
+    float stateTime() const { return timer_; }
 
     // True while the body should be driven purely by rigid-body physics
     // (no normal walk/run animation, no player movement input).

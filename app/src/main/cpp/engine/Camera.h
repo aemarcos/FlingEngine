@@ -23,6 +23,7 @@ public:
     }
 
     float yawRadians() const { return yaw_; }
+    float pitchRadians() const { return pitch_; }
 
     Vec3 position(const Vec3& targetPos) const {
         const Vec3 focus = targetPos + Vec3{0.f, 0.48f, 0.f};

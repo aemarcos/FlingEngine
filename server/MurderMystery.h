@@ -130,7 +130,7 @@ public:
         sendStates(room);
     }
 
-    void action(int fd, const std::string& gameId) {
+    void action(int fd, const std::string& gameId, const std::string& payload) {
         if (!isMurderGame(gameId)) return;
         std::lock_guard<std::mutex> lock(mutex_);
         auto roomIt = rooms_.find(gameId);
@@ -146,22 +146,41 @@ public:
         actor->lastAction = now;
 
         const bool sheriff = actor->role == "Sheriff";
+        float actionYaw = actor->yaw;
+        float actionPitch = 0.f;
+        std::istringstream aimInput(payload);
+        float requestedAim = 0.f;
+        char separator = 0;
+        float requestedPitch = 0.f;
+        if (aimInput >> requestedAim && std::isfinite(requestedAim)) {
+            actionYaw = std::remainder(requestedAim, 6.28318530718f);
+            if (aimInput >> separator >> requestedPitch && separator == ',' &&
+                    std::isfinite(requestedPitch)) {
+                actionPitch = std::max(-0.85f, std::min(0.85f, requestedPitch));
+            }
+        }
         Participant* target = nullptr;
         if (sheriff) {
-            // Server-authoritative, non-graphic hitscan tag along the player's
-            // facing direction. The client cannot choose a target or report a hit.
-            const float directionX = std::sin(actor->yaw);
-            const float directionZ = std::cos(actor->yaw);
+            // Server-authoritative finger-aimed hitscan. Only the server selects
+            // the murderer and validates range, alignment and elevation.
+            const float horizontalScale = std::cos(actionPitch);
+            const float directionX = horizontalScale * std::sin(actionYaw);
+            const float directionY = std::sin(actionPitch);
+            const float directionZ = horizontalScale * std::cos(actionYaw);
             float nearestAlong = 22.f;
             for (auto& candidate : room.players) {
                 if (&candidate == actor || !candidate.alive || candidate.role != "Asesino") continue;
                 const float dx = candidate.position.x - actor->position.x;
                 const float dy = candidate.position.y - actor->position.y;
                 const float dz = candidate.position.z - actor->position.z;
-                const float along = dx * directionX + dz * directionZ;
-                const float side = std::fabs(dx * directionZ - dz * directionX);
-                if (along <= 0.f || along > nearestAlong || side > 1.65f ||
-                    std::fabs(dy) > 3.f) continue;
+                const float along = dx * directionX + dy * directionY + dz * directionZ;
+                const float perpendicularX = dx - directionX * along;
+                const float perpendicularY = dy - directionY * along;
+                const float perpendicularZ = dz - directionZ * along;
+                const float side = std::sqrt(perpendicularX * perpendicularX +
+                                             perpendicularY * perpendicularY +
+                                             perpendicularZ * perpendicularZ);
+                if (along <= 0.f || along > nearestAlong || side > 1.65f) continue;
                 nearestAlong = along;
                 target = &candidate;
             }
@@ -227,6 +246,7 @@ public:
                 case Phase::Playing: {
                     moveBots(room, 0.25f);
                     botActions(room, now);
+                    returnEliminatedPlayersToLobby(room, now);
                     evaluateRound(room, now);
                     if (room.phase == Phase::Playing &&
                         now - room.phaseStarted >= std::chrono::seconds(150)) {
@@ -339,6 +359,21 @@ public:
             for (int z = -4; z <= 4; z += 4) {
                 box(x, .7f, static_cast<float>(z), 2.2f, .35f, .38f, .42f, .28f, .18f, false);
             }
+        }
+        // Three unmistakable voting kiosks in the separate Robad lounge.
+        const float voteColors[3][3] = {
+            {.78f, .48f, .22f}, {.40f, .62f, .82f}, {.68f, .30f, .76f}
+        };
+        for (int i = 0; i < 3; ++i) {
+            const float x = (static_cast<float>(i) - 1.f) * 10.f;
+            box(x, .22f, -18.f, 2.6f, .22f, 1.8f,
+                voteColors[i][0], voteColors[i][1], voteColors[i][2]);
+            box(x, 1.25f, -18.f, 1.65f, .80f, 1.05f,
+                voteColors[i][0], voteColors[i][1], voteColors[i][2], false);
+            box(x, 2.25f, -18.f, 2.0f, .16f, 1.35f,
+                std::min(1.f, voteColors[i][0] + .18f),
+                std::min(1.f, voteColors[i][1] + .18f),
+                std::min(1.f, voteColors[i][2] + .18f), false);
         }
 
         if (selectedMap == "grand-hotel") {
@@ -496,9 +531,11 @@ private:
         std::string vote;
         bool bot = false;
         bool alive = true;
+        bool returnedToLobby = false;
         Vec3 position{0.f, 1.f, 0.f};
         float yaw = 0.f;
         Clock::time_point lastAction{};
+        Clock::time_point eliminatedAt{};
     };
 
     struct Room {
@@ -678,6 +715,8 @@ private:
         for (size_t i = 0; i < room.players.size(); ++i) {
             Participant& player = room.players[i];
             player.alive = true;
+            player.returnedToLobby = false;
+            player.eliminatedAt = Clock::time_point{};
             player.vote.clear();
             player.role = i == murderer ? "Asesino" : (i == sheriff ? "Sheriff" : "Inocente");
             player.position = mapSpawn(room, i);
@@ -699,6 +738,8 @@ private:
     void eliminate(Room& room, Participant& target) {
         if (!target.alive) return;
         target.alive = false;
+        target.returnedToLobby = false;
+        target.eliminatedAt = Clock::now();
         const std::string payload = target.name + "|" +
             std::to_string(target.position.x) + "," +
             std::to_string(target.position.y) + "," +
@@ -707,6 +748,18 @@ private:
             if (!player.bot) {
                 sendRaw(player.fd, proto::MsgType::MurderRagdoll, payload);
             }
+        }
+    }
+
+    void returnEliminatedPlayersToLobby(Room& room, Clock::time_point now) {
+        constexpr auto RAGDOLL_DISPLAY_TIME = std::chrono::milliseconds(1650);
+        for (auto& player : room.players) {
+            if (player.alive || player.returnedToLobby ||
+                    player.eliminatedAt == Clock::time_point{} ||
+                    now - player.eliminatedAt < RAGDOLL_DISPLAY_TIME) continue;
+            player.position = lobbySpawn();
+            player.returnedToLobby = true;
+            if (!player.bot) sendTeleport(player, lobbySpawn());
         }
     }
 
@@ -739,21 +792,48 @@ private:
         }
     }
 
+    bool canSeeParticipant(const Participant& watcher, const Participant& candidate,
+                            float maxRange = 28.f) const {
+        const float dx = candidate.position.x - watcher.position.x;
+        const float dz = candidate.position.z - watcher.position.z;
+        const float distance = std::sqrt(dx * dx + dz * dz);
+        if (distance < 0.1f || distance > maxRange) return false;
+        const float forwardX = std::sin(watcher.yaw);
+        const float forwardZ = std::cos(watcher.yaw);
+        return (dx * forwardX + dz * forwardZ) / distance >= 0.22f;
+    }
+
     void moveBots(Room& room, float dt) {
         if (room.phase != Phase::Playing) return;
         for (auto& bot : room.players) {
             if (!bot.bot || !bot.alive) continue;
             Participant* target = nullptr;
             float best = std::numeric_limits<float>::max();
-            for (auto& candidate : room.players) {
-                if (&candidate == &bot || !candidate.alive) continue;
-                if (bot.role == "Asesino" && candidate.role == "Asesino") continue;
-                if (bot.role == "Sheriff" && candidate.role != "Asesino") continue;
-                if (bot.role == "Inocente" && candidate.bot) continue;
-                const float dx = candidate.position.x - bot.position.x;
-                const float dz = candidate.position.z - bot.position.z;
-                const float d2 = dx * dx + dz * dz;
-                if (d2 < best) { best = d2; target = &candidate; }
+
+            // The assassin recognizes the sheriff's equipped blaster and
+            // prioritizes that visible threat before pursuing nearby innocents.
+            if (bot.role == "Asesino") {
+                for (auto& candidate : room.players) {
+                    if (&candidate == &bot || !candidate.alive ||
+                            candidate.role != "Sheriff" ||
+                            !canSeeParticipant(bot, candidate)) continue;
+                    const float dx = candidate.position.x - bot.position.x;
+                    const float dz = candidate.position.z - bot.position.z;
+                    const float d2 = dx * dx + dz * dz;
+                    if (d2 < best) { best = d2; target = &candidate; }
+                }
+            }
+            if (!target) {
+                for (auto& candidate : room.players) {
+                    if (&candidate == &bot || !candidate.alive) continue;
+                    if (bot.role == "Asesino" && candidate.role == "Asesino") continue;
+                    if (bot.role == "Sheriff" && candidate.role != "Asesino") continue;
+                    if (bot.role == "Inocente" && candidate.bot) continue;
+                    const float dx = candidate.position.x - bot.position.x;
+                    const float dz = candidate.position.z - bot.position.z;
+                    const float d2 = dx * dx + dz * dz;
+                    if (d2 < best) { best = d2; target = &candidate; }
+                }
             }
             if (!target && bot.role != "Sheriff") {
                 for (auto& candidate : room.players) {
@@ -794,6 +874,7 @@ private:
             Participant* target = nullptr;
             const float range = sheriff ? 22.f : 2.25f;
             float best = range * range;
+            float bestScore = std::numeric_limits<float>::max();
             for (auto& candidate : room.players) {
                 if (&candidate == &bot || !candidate.alive) continue;
                 if (sheriff ? candidate.role != "Asesino" : candidate.role == "Asesino") continue;
@@ -801,7 +882,13 @@ private:
                 const float dy = candidate.position.y - bot.position.y;
                 const float dz = candidate.position.z - bot.position.z;
                 const float d2 = dx * dx + dy * dy + dz * dz;
-                if (d2 < best) { best = d2; target = &candidate; }
+                if (d2 > best) continue;
+                const float priority = (!sheriff && candidate.role == "Sheriff") ? -100.f : 0.f;
+                const float score = d2 + priority;
+                if (score < bestScore) {
+                    bestScore = score;
+                    target = &candidate;
+                }
             }
             if (target) {
                 eliminate(room, *target);
@@ -821,7 +908,8 @@ private:
             std::ostringstream payload;
             payload << bot.name << ',' << std::fixed << std::setprecision(3)
                     << bot.position.x << ',' << bot.position.y << ','
-                    << bot.position.z << ',' << bot.yaw;
+                    << bot.position.z << ',' << bot.yaw << ','
+                    << (bot.alive ? bot.role : "Espectador");
             for (const auto& player : room.players) {
                 if (!player.bot) sendRaw(player.fd, proto::MsgType::PositionBroadcast, payload.str());
             }

@@ -52,6 +52,8 @@ struct OfflineMurderState {
     int playerVote = -1;
     float phaseTimer = 0.f;
     float playerActionCooldown = 0.f;
+    float playerLobbyTeleportTimer = 0.f;
+    float playerAimYaw = 0.f;
     float uiRefreshTimer = 0.f;
     uint32_t randomState = 0x4D595354u;
     std::string event = "Preparando la partida local.";
@@ -112,6 +114,17 @@ struct GameState {
     float moveX = 0.f, moveZ = 0.f;
     int32_t cameraPointerId = -1;
     float cameraLastX = 0.f, cameraLastY = 0.f;
+    int32_t murderTouchPointerId = -1;
+    float murderTouchStartX = 0.f, murderTouchStartY = 0.f;
+    bool murderTouchMoved = false;
+    bool murderTouchActionQueued = false;
+    float murderTouchAimYaw = 0.f;
+    float murderTouchAimPitch = 0.f;
+    bool murderOnlineCanAct = false;
+    bool murderOnlineSheriff = false;
+    Vec3 sheriffShotFrom{};
+    Vec3 sheriffShotTo{};
+    float sheriffShotTimer = 0.f;
     float networkSendTimer = 0.f;
     AnimState previousAnimState = AnimState::Normal;
     std::string gameId;
@@ -342,6 +355,51 @@ void setupWorld(PhysicsWorld& world) {
     }
 }
  
+Vec3 offlineMurderLobbySpawn() {
+    return {-48.f, 0.90f, -9.f};
+}
+
+void addOfflineMurderLobby(PhysicsWorld& world, float centerX) {
+    addBlock(world, "murder_lobby_floor", {centerX, -0.25f, 0.f},
+             {16.f, 0.25f, 15.f}, {0.24f, 0.36f, 0.43f});
+    addBlock(world, "murder_lobby_walkway", {centerX, 0.015f, 0.f},
+             {12.f, 0.015f, 10.f}, {0.42f, 0.57f, 0.64f}, false);
+    addBlock(world, "murder_lobby_fountain_base", {centerX, 0.22f, 6.f},
+             {2.4f, 0.22f, 1.5f}, {0.19f, 0.39f, 0.49f});
+    addBlock(world, "murder_lobby_fountain_water", {centerX, 0.50f, 6.f},
+             {1.7f, 0.06f, 0.95f}, {0.18f, 0.72f, 0.88f}, false);
+    addBlock(world, "murder_lobby_sign_left", {centerX - 13.5f, 2.4f, -2.f},
+             {0.35f, 2.4f, 0.35f}, {0.76f, 0.84f, 0.91f}, false);
+    addBlock(world, "murder_lobby_sign_right", {centerX + 13.5f, 2.4f, -2.f},
+             {0.35f, 2.4f, 0.35f}, {0.76f, 0.84f, 0.91f}, false);
+
+    const Vec3 colors[] = {
+        {0.72f, 0.43f, 0.20f},
+        {0.42f, 0.56f, 0.78f},
+        {0.65f, 0.25f, 0.72f}
+    };
+    for (int i = 0; i < 3; ++i) {
+        const float x = centerX + (static_cast<float>(i) - 1.f) * 8.f;
+        const std::string podium = "murder_vote_podium_" + std::to_string(i);
+        const std::string column = "murder_vote_column_" + std::to_string(i);
+        const std::string canopy = "murder_vote_canopy_" + std::to_string(i);
+        addBlock(world, podium.c_str(), {x, 0.22f, -1.f},
+                 {2.7f, 0.22f, 2.1f}, colors[i]);
+        addBlock(world, column.c_str(), {x, 1.30f, -1.f},
+                 {1.75f, 0.88f, 1.05f}, colors[i], false);
+        addBlock(world, canopy.c_str(), {x, 2.28f, -1.f},
+                 {2.15f, 0.16f, 1.35f},
+                 i == 0 ? Vec3{0.96f, 0.73f, 0.40f}
+                        : (i == 1 ? Vec3{0.60f, 0.80f, 0.98f}
+                                  : Vec3{0.92f, 0.52f, 0.94f}), false);
+    }
+}
+
+void setupOfflineMurderLobbyWorld(PhysicsWorld& world) {
+    world.clearBlocks();
+    addOfflineMurderLobby(world, offlineMurderLobbySpawn().x);
+}
+
 void setupOfflineMurderMap(PhysicsWorld& world, int mapIndex) {
     world.clearBlocks();
     addBlock(world, "murder_map_floor", {0.f, -0.25f, 0.f},
@@ -400,6 +458,9 @@ void setupOfflineMurderMap(PhysicsWorld& world, int mapIndex) {
         addBlock(world, "neon_bench", {7.f, 0.48f, 9.f}, {1.6f, 0.12f, 0.45f}, {0.12f, 0.20f, 0.31f});
         addBlock(world, "neon_bench_back", {7.f, 1.02f, 9.42f}, {1.6f, 0.42f, 0.12f}, {0.18f, 0.32f, 0.46f});
     }
+    // Keep the distinct Robad lounge and voting kiosks beside every arena so
+    // eliminated players can return to the lobby without interrupting the round.
+    addOfflineMurderLobby(world, offlineMurderLobbySpawn().x);
 }
 
 void setupOfflineWorld(GameState& gs) {
@@ -411,7 +472,7 @@ void setupOfflineWorld(GameState& gs) {
     gs.flingSystem.reset();
 
     if (gs.gameId == "murder-mystery") {
-        setupOfflineMurderMap(gs.world, 0);
+        setupOfflineMurderLobbyWorld(gs.world);
     } else if (gs.gameId == "classic-obby") {
         setupWorld(gs.world);
     } else if (gs.gameId == "classic-stairs") {
@@ -451,7 +512,7 @@ void setupOfflineWorld(GameState& gs) {
     }
 
     gs.spawnPosition = gs.gameId == "murder-mystery"
-            ? Vec3{0.f, 0.90f, 0.f}
+            ? offlineMurderLobbySpawn()
             : Vec3{0.f, 0.90f, gs.gameId == "classic-stairs" ? -4.f : -5.f};
     gs.player.resetToSpawn(gs.spawnPosition);
     gs.worldLoaded = true;
@@ -531,6 +592,25 @@ bool offlineMurderTargetForBot(const GameState& gs, size_t botIndex,
     if (!bot.alive) return false;
 
     if (bot.role == OfflineMurderRole::Killer) {
+        // The sheriff's blaster is the primary threat: chase that visible role
+        // before switching to innocents, even when an innocent is closer.
+        if (murder.playerAlive && murder.playerRole == OfflineMurderRole::Sheriff &&
+                offlineMurderCanSeeTarget(gs.world, npc.body.position, npc.yaw(),
+                                           gs.player.body.position)) {
+            outTarget = gs.player.body.position;
+            return true;
+        }
+        for (size_t other = 0; other < gs.offlineBots.size(); ++other) {
+            if (other == botIndex || !gs.offlineBots[other].alive ||
+                    gs.offlineBots[other].role != OfflineMurderRole::Sheriff ||
+                    gs.offlineBots[other].characterIndex >= gs.remotePlayers.size()) continue;
+            const Vec3 sheriff = gs.remotePlayers[gs.offlineBots[other].characterIndex].body.position;
+            if (offlineMurderCanSeeTarget(gs.world, npc.body.position, npc.yaw(), sheriff)) {
+                outTarget = sheriff;
+                return true;
+            }
+        }
+
         float nearestDistance = 100000.f;
         bool found = false;
         if (murder.playerAlive && murder.playerRole != OfflineMurderRole::Killer &&
@@ -886,8 +966,9 @@ void setOfflineMurderEvent(GameState& gs, android_app* app,
     gs.offlineMurder.uiRefreshTimer = 0.45f;
 }
 
-void resetOfflineMurderCharacters(GameState& gs) {
-    gs.spawnPosition = {0.f, 0.90f, 0.f};
+void resetOfflineMurderCharacters(GameState& gs, bool toLobby = false) {
+    const Vec3 center = toLobby ? offlineMurderLobbySpawn() : Vec3{0.f, 0.90f, 0.f};
+    gs.spawnPosition = center;
     gs.player.resetToSpawn(gs.spawnPosition);
     gs.flingSystem.reset();
     gs.previousAnimState = AnimState::Normal;
@@ -900,9 +981,9 @@ void resetOfflineMurderCharacters(GameState& gs) {
         Character& npc = gs.remotePlayers[bot.characterIndex];
         const float angle = TAU * (static_cast<float>(i) + 0.5f) /
                             static_cast<float>(std::max<size_t>(1, gs.offlineBots.size()));
-        const float radius = 8.2f;
-        const float x = std::cos(angle) * radius;
-        const float z = std::sin(angle) * radius;
+        const float radius = toLobby ? 6.6f : 8.2f;
+        const float x = center.x + std::cos(angle) * radius;
+        const float z = center.z + std::sin(angle) * radius;
         float support = 0.f;
         gs.world.findSupportHeight(x, z, npc.body.radius, support);
         npc.resetToSpawn({x, support + npc.body.height * 0.5f, z});
@@ -994,7 +1075,7 @@ void beginOfflineMurderRound(GameState& gs, android_app* app) {
             ? tied[nextMurderRandom(gs) % static_cast<uint32_t>(tiedCount)] : 0;
 
     setupOfflineMurderMap(gs.world, murder.mapIndex);
-    resetOfflineMurderCharacters(gs);
+    resetOfflineMurderCharacters(gs, false);
     assignOfflineMurderRoles(gs);
     murder.phase = OfflineMurderPhase::Playing;
     murder.phaseTimer = 180.f;
@@ -1014,9 +1095,10 @@ void initializeOfflineMurder(GameState& gs, android_app* app) {
     gs.offlineMurder.phaseTimer = 7.f;
     gs.offlineMurder.randomState ^=
             static_cast<uint32_t>(std::chrono::steady_clock::now().time_since_epoch().count());
-    resetOfflineMurderCharacters(gs);
+    setupOfflineMurderLobbyWorld(gs.world);
+    resetOfflineMurderCharacters(gs, true);
     setOfflineMurderEvent(gs, app,
-            "Lobby offline: 10 bots se unieron. La votación de mapa comienza pronto.");
+            "Lobby Robad: vota en los tres puestos iluminados. 10 bots participan.");
     LOGI("offline Murder Mystery initialized locally with %zu bots", gs.offlineBots.size());
 }
 
@@ -1044,6 +1126,7 @@ void eliminateOfflineBot(GameState& gs, size_t botIndex, android_app* app,
 void eliminateOfflinePlayer(GameState& gs, android_app* app, const std::string& reason) {
     if (!gs.offlineMurder.playerAlive) return;
     gs.offlineMurder.playerAlive = false;
+    gs.offlineMurder.playerLobbyTeleportTimer = 1.65f;
     gs.player.equippedTool = CharacterTool::None;
     gs.player.anim.triggerRagdoll();
     gs.player.body.velocity = {-0.35f, 1.65f, 0.25f};
@@ -1052,7 +1135,8 @@ void eliminateOfflinePlayer(GameState& gs, android_app* app, const std::string& 
     setOfflineMurderEvent(gs, app, reason);
 }
 
-void handleOfflineMurderPlayerAction(GameState& gs, android_app* app) {
+void handleOfflineMurderPlayerAction(GameState& gs, android_app* app,
+                                     float aimYaw, float aimPitch) {
     OfflineMurderState& murder = gs.offlineMurder;
     if (murder.phase != OfflineMurderPhase::Playing || !murder.playerAlive ||
             murder.playerActionCooldown > 0.f) return;
@@ -1080,18 +1164,35 @@ void handleOfflineMurderPlayerAction(GameState& gs, android_app* app) {
             setOfflineMurderEvent(gs, app, "Acércate a otro participante para usar tu habilidad.", false);
         }
     } else if (murder.playerRole == OfflineMurderRole::Sheriff) {
+        const float horizontalScale = std::cos(aimPitch);
+        const Vec3 direction{horizontalScale * std::sin(aimYaw),
+                             std::sin(aimPitch),
+                             horizontalScale * std::cos(aimYaw)};
+        const Vec3 origin{gs.player.body.position.x,
+                          gs.player.body.position.y + 1.18f,
+                          gs.player.body.position.z};
+        gs.sheriffShotFrom = origin;
+        gs.sheriffShotTo = origin + direction * 22.f;
+        gs.sheriffShotTimer = 0.18f;
+
+        bool hit = false;
         if (murder.killerBotIndex >= 0 &&
                 static_cast<size_t>(murder.killerBotIndex) < gs.offlineBots.size()) {
             const OfflineBot& killer = gs.offlineBots[static_cast<size_t>(murder.killerBotIndex)];
-            if (killer.alive && killer.characterIndex < gs.remotePlayers.size() &&
-                    horizontalDistance(gs.player.body.position,
-                        gs.remotePlayers[killer.characterIndex].body.position) <= 4.2f &&
-                    offlineMurderHasLineOfSight(gs.world, gs.player.body.position,
-                        gs.remotePlayers[killer.characterIndex].body.position)) {
+            if (killer.alive && killer.characterIndex < gs.remotePlayers.size()) {
+                const Vec3 target = gs.remotePlayers[killer.characterIndex].body.position;
+                const Vec3 delta = target - origin;
+                const float along = Vec3::dot(delta, direction);
+                const Vec3 perpendicular = delta - direction * along;
+                const float side = perpendicular.length();
+                hit = along > 0.f && along <= 22.f && side <= 1.45f &&
+                      offlineMurderHasLineOfSight(gs.world, origin, target);
+            }
+            if (hit) {
                 eliminateOfflineBot(gs, static_cast<size_t>(murder.killerBotIndex), app,
-                        "¡El Sheriff detuvo al asesino!");
+                        "¡El Sheriff acertó el disparo y detuvo al asesino!");
             } else {
-                setOfflineMurderEvent(gs, app, "El asesino está demasiado lejos. Sigue buscando.", false);
+                setOfflineMurderEvent(gs, app, "El disparo no alcanzó al asesino. Ajusta la mira y vuelve a intentarlo.", false);
             }
         }
     }
@@ -1116,7 +1217,8 @@ void processOfflineMurderCommands(GameState& gs, android_app* app) {
                     offlineMurderMapName(choice) + ".";
             setOfflineMurderEvent(gs, app, message, true);
         } else if (command.type == OfflineMurderCommandType::Action) {
-            handleOfflineMurderPlayerAction(gs, app);
+            handleOfflineMurderPlayerAction(gs, app, gs.camera.yawRadians(),
+                                            -gs.camera.pitchRadians());
         }
     }
 }
@@ -1140,23 +1242,59 @@ void resolveOfflineMurderBotActions(GameState& gs, android_app* app, float dt) {
             float closest = 1.42f;
             bool targetPlayer = false;
             size_t targetBot = gs.offlineBots.size();
-            if (murder.playerAlive && murder.playerRole != OfflineMurderRole::Killer) {
+
+            // Finish the visible sheriff first, regardless of whether an
+            // innocent happens to be slightly closer to the assassin.
+            if (murder.sheriffIsPlayer && murder.playerAlive) {
                 const float d = horizontalDistance(npc.body.position, gs.player.body.position);
-                if (d < closest && offlineMurderHasLineOfSight(
-                        gs.world, npc.body.position, gs.player.body.position)) {
-                    closest = d; targetPlayer = true; targetBot = gs.offlineBots.size();
+                if (d < closest && offlineMurderCanSeeTarget(
+                        gs.world, npc.body.position, npc.yaw(), gs.player.body.position)) {
+                    closest = d;
+                    targetPlayer = true;
                 }
             }
-            for (size_t other = 0; other < gs.offlineBots.size(); ++other) {
-                if (other == i || !gs.offlineBots[other].alive ||
-                        gs.offlineBots[other].role == OfflineMurderRole::Killer ||
-                        gs.offlineBots[other].characterIndex >= gs.remotePlayers.size()) continue;
-                const float d = horizontalDistance(npc.body.position,
-                        gs.remotePlayers[gs.offlineBots[other].characterIndex].body.position);
-                if (d < closest && offlineMurderCanSeeTarget(
-                        gs.world, npc.body.position, npc.yaw(),
-                        gs.remotePlayers[gs.offlineBots[other].characterIndex].body.position)) {
-                    closest = d; targetPlayer = false; targetBot = other;
+            if (murder.sheriffBotIndex >= 0 &&
+                    static_cast<size_t>(murder.sheriffBotIndex) < gs.offlineBots.size()) {
+                const size_t sheriffIndex = static_cast<size_t>(murder.sheriffBotIndex);
+                const OfflineBot& sheriff = gs.offlineBots[sheriffIndex];
+                if (sheriff.alive && sheriff.characterIndex < gs.remotePlayers.size()) {
+                    const Vec3 sheriffPosition = gs.remotePlayers[sheriff.characterIndex].body.position;
+                    const float d = horizontalDistance(npc.body.position, sheriffPosition);
+                    if (d < closest && offlineMurderCanSeeTarget(
+                            gs.world, npc.body.position, npc.yaw(), sheriffPosition)) {
+                        closest = d;
+                        targetPlayer = false;
+                        targetBot = sheriffIndex;
+                    }
+                }
+            }
+
+            // Only if the sheriff is not an immediate visible target, allow the
+            // assassin to eliminate the nearest other innocent in contact range.
+            if (closest >= 1.42f) {
+                if (murder.playerAlive && murder.playerRole != OfflineMurderRole::Killer &&
+                        !murder.sheriffIsPlayer) {
+                    const float d = horizontalDistance(npc.body.position, gs.player.body.position);
+                    if (d < closest && offlineMurderHasLineOfSight(
+                            gs.world, npc.body.position, gs.player.body.position)) {
+                        closest = d;
+                        targetPlayer = true;
+                        targetBot = gs.offlineBots.size();
+                    }
+                }
+                for (size_t other = 0; other < gs.offlineBots.size(); ++other) {
+                    if (other == i || !gs.offlineBots[other].alive ||
+                            gs.offlineBots[other].role == OfflineMurderRole::Killer ||
+                            gs.offlineBots[other].role == OfflineMurderRole::Sheriff ||
+                            gs.offlineBots[other].characterIndex >= gs.remotePlayers.size()) continue;
+                    const Vec3 candidate = gs.remotePlayers[gs.offlineBots[other].characterIndex].body.position;
+                    const float d = horizontalDistance(npc.body.position, candidate);
+                    if (d < closest && offlineMurderCanSeeTarget(
+                            gs.world, npc.body.position, npc.yaw(), candidate)) {
+                        closest = d;
+                        targetPlayer = false;
+                        targetBot = other;
+                    }
                 }
             }
             if (closest < 1.42f) {
@@ -1198,6 +1336,8 @@ void finishOfflineMurderRound(GameState& gs, android_app* app, const std::string
     if (gs.offlineMurder.phase != OfflineMurderPhase::Playing) return;
     gs.offlineMurder.phase = OfflineMurderPhase::Results;
     gs.offlineMurder.phaseTimer = 9.f;
+    setupOfflineMurderLobbyWorld(gs.world);
+    resetOfflineMurderCharacters(gs, true);
     setOfflineMurderEvent(gs, app, result);
 }
 
@@ -1208,6 +1348,18 @@ void updateOfflineMurder(GameState& gs, float dt, android_app* app) {
     processOfflineMurderCommands(gs, app);
 
     if (murder.phase == OfflineMurderPhase::Playing) {
+        if (!murder.playerAlive && murder.playerLobbyTeleportTimer > 0.f) {
+            murder.playerLobbyTeleportTimer = std::max(0.f, murder.playerLobbyTeleportTimer - dt);
+            if (murder.playerLobbyTeleportTimer <= 0.f) {
+                gs.spawnPosition = offlineMurderLobbySpawn();
+                gs.player.resetToSpawn(gs.spawnPosition);
+                gs.player.equippedTool = CharacterTool::None;
+                gs.flingSystem.reset();
+                gs.jumpQueued = false;
+                gs.previousAnimState = AnimState::Normal;
+                LOGI("eliminated Murder Mystery player returned to the separate lobby zone");
+            }
+        }
         resolveOfflineMurderBotActions(gs, app, dt);
         bool killerAlive = false;
         if (murder.killerIsPlayer) killerAlive = murder.playerAlive;
@@ -1238,7 +1390,8 @@ void updateOfflineMurder(GameState& gs, float dt, android_app* app) {
         } else if (murder.phase == OfflineMurderPhase::Vote && murder.phaseTimer <= 0.f) {
             beginOfflineMurderRound(gs, app);
         } else if (murder.phase == OfflineMurderPhase::Results && murder.phaseTimer <= 0.f) {
-            resetOfflineMurderCharacters(gs);
+            setupOfflineMurderLobbyWorld(gs.world);
+            resetOfflineMurderCharacters(gs, true);
             murder.playerRole = OfflineMurderRole::Innocent;
             murder.playerAlive = true;
             murder.killerIsPlayer = false;
@@ -1246,6 +1399,7 @@ void updateOfflineMurder(GameState& gs, float dt, android_app* app) {
             murder.killerBotIndex = -1;
             murder.sheriffBotIndex = -1;
             murder.playerVote = -1;
+            murder.playerLobbyTeleportTimer = 0.f;
             murder.votes[0] = murder.votes[1] = murder.votes[2] = 0;
             murder.phase = OfflineMurderPhase::Lobby;
             murder.phaseTimer = 7.f;
@@ -1266,11 +1420,13 @@ void updateRemotePlayer(GameState& gs, const std::string& payload) {
     const std::string name = payload.substr(0, firstComma);
     std::istringstream stream(payload.substr(firstComma + 1));
     float x = 0.f, y = 0.f, z = 0.f, yaw = 0.f;
-    char comma1 = 0, comma2 = 0, comma3 = 0;
+    char comma1 = 0, comma2 = 0, comma3 = 0, comma4 = 0;
+    std::string role;
     if (!(stream >> x >> comma1 >> y >> comma2 >> z)) return;
     if (comma1 != ',' || comma2 != ',') return;
     if (stream >> comma3) {
         if (comma3 != ',' || !(stream >> yaw)) yaw = 0.f;
+        if (stream >> comma4 && comma4 == ',') stream >> role;
     }
     if (name.empty() || name == gs.player.playerName) return;
 
@@ -1282,6 +1438,9 @@ void updateRemotePlayer(GameState& gs, const std::string& payload) {
         found = gs.remoteIndices.find(name);
     }
     Character& remote = gs.remotePlayers[found->second];
+    if (role == "Asesino") remote.equippedTool = CharacterTool::Knife;
+    else if (role == "Sheriff") remote.equippedTool = CharacterTool::SheriffBlaster;
+    else if (!role.empty()) remote.equippedTool = CharacterTool::None;
     if (remote.anim.state() == AnimState::Ragdoll) return;
     remote.setRemotePose({x, y, z}, yaw);
 }
@@ -1443,6 +1602,9 @@ void handleNetMessages(GameState& gs, android_app* app) {
                 const std::vector<std::string> fields = proto::splitFields(msg.payload);
                 if ((gs.gameId == "murder-mystery" || gs.gameId == "murder-mystery-bots") &&
                         fields.size() >= 9) {
+                    gs.murderOnlineCanAct = fields[0] == "PLAYING" && fields[8] == "1" &&
+                            (fields[3] == "Asesino" || fields[3] == "Sheriff");
+                    gs.murderOnlineSheriff = gs.murderOnlineCanAct && fields[3] == "Sheriff";
                     if (fields[0] == "PLAYING") {
                         if (fields[8] == "1" && fields[3] == "Asesino") {
                             gs.player.equippedTool = CharacterTool::Knife;
@@ -1566,6 +1728,8 @@ int32_t onInput(struct android_app* app, AInputEvent* event) {
     if (masked == AMOTION_EVENT_ACTION_CANCEL) {
         gs->moveX = gs->moveZ = 0.f;
         gs->cameraPointerId = -1;
+        gs->murderTouchPointerId = -1;
+        gs->murderTouchMoved = false;
         return 1;
     }
 
@@ -1574,13 +1738,47 @@ int32_t onInput(struct android_app* app, AInputEvent* event) {
             const float x = AMotionEvent_getX(event, actionIndex);
             const float y = AMotionEvent_getY(event, actionIndex);
             const int32_t pointerId = AMotionEvent_getPointerId(event, actionIndex);
-            if (x < screenW * 0.22f && y < screenH * 0.18f) gs->chatQueued = true;
-            else if (x > screenW * 0.78f && y < screenH * 0.23f) gs->resetQueued = true;
-            else if (x > screenW * 0.62f && y > screenH * 0.56f) gs->jumpQueued = true;
-            else if (x > screenW * 0.52f && y < screenH * 0.54f) {
-                gs->cameraPointerId = pointerId;
-                gs->cameraLastX = x;
-                gs->cameraLastY = y;
+            const bool offlineMurderCanAct = gs->offlineMode && gs->offlineMurder.active &&
+                    gs->offlineMurder.phase == OfflineMurderPhase::Playing &&
+                    gs->offlineMurder.playerAlive &&
+                    (gs->offlineMurder.playerRole == OfflineMurderRole::Killer ||
+                     gs->offlineMurder.playerRole == OfflineMurderRole::Sheriff);
+            const bool canMurderTap = offlineMurderCanAct || gs->murderOnlineCanAct;
+            const bool isChatTap = x < screenW * 0.22f && y < screenH * 0.18f;
+            const bool isResetTap = x > screenW * 0.78f && y < screenH * 0.23f;
+            if (isChatTap) {
+                gs->chatQueued = true;
+            } else if (isResetTap) {
+                gs->resetQueued = true;
+            } else {
+                if (canMurderTap && x > screenW * 0.46f &&
+                        y > screenH * 0.18f && y < screenH * 0.94f) {
+                    gs->murderTouchPointerId = pointerId;
+                    gs->murderTouchStartX = x;
+                    gs->murderTouchStartY = y;
+                    gs->murderTouchMoved = false;
+                }
+                if (x > screenW * 0.52f && y < screenH * 0.54f) {
+                    gs->cameraPointerId = pointerId;
+                    gs->cameraLastX = x;
+                    gs->cameraLastY = y;
+                } else if (!canMurderTap && x > screenW * 0.62f &&
+                           y > screenH * 0.56f) {
+                    gs->jumpQueued = true;
+                }
+            }
+        }
+    }
+
+    if (masked == AMOTION_EVENT_ACTION_MOVE && gs->murderTouchPointerId >= 0) {
+        for (size_t i = 0; i < pointerCount; ++i) {
+            if (AMotionEvent_getPointerId(event, i) == gs->murderTouchPointerId) {
+                const float x = AMotionEvent_getX(event, i);
+                const float y = AMotionEvent_getY(event, i);
+                const float dx = x - gs->murderTouchStartX;
+                const float dy = y - gs->murderTouchStartY;
+                if (dx * dx + dy * dy > 22.f * 22.f) gs->murderTouchMoved = true;
+                break;
             }
         }
     }
@@ -1599,9 +1797,45 @@ int32_t onInput(struct android_app* app, AInputEvent* event) {
     }
 
     if ((masked == AMOTION_EVENT_ACTION_UP || masked == AMOTION_EVENT_ACTION_POINTER_UP) &&
-        actionIndex < static_cast<int>(pointerCount) &&
-        AMotionEvent_getPointerId(event, actionIndex) == gs->cameraPointerId) {
-        gs->cameraPointerId = -1;
+        actionIndex < static_cast<int>(pointerCount)) {
+        const int32_t releasedPointer = AMotionEvent_getPointerId(event, actionIndex);
+        if (releasedPointer == gs->murderTouchPointerId) {
+            const float x = AMotionEvent_getX(event, actionIndex);
+            const float y = AMotionEvent_getY(event, actionIndex);
+            const float dx = x - gs->murderTouchStartX;
+            const float dy = y - gs->murderTouchStartY;
+            if (!gs->murderTouchMoved && dx * dx + dy * dy <= 22.f * 22.f) {
+                const float aspect = screenH > 0.f ? screenW / screenH : 1.f;
+                const float halfHorizontalFov = std::atan(std::tan(0.52359878f) * aspect);
+                const float normalizedX = std::max(-1.f, std::min(1.f,
+                        (x / std::max(1.f, screenW)) * 2.f - 1.f));
+                const float normalizedY = std::max(-1.f, std::min(1.f,
+                        (y / std::max(1.f, screenH)) * 2.f - 1.f));
+                const float aimYaw = gs->camera.yawRadians() +
+                        normalizedX * halfHorizontalFov;
+                const float aimPitch = -gs->camera.pitchRadians() -
+                        normalizedY * 0.52359878f;
+                gs->murderTouchAimYaw = aimYaw;
+                gs->murderTouchAimPitch = aimPitch;
+                gs->murderTouchActionQueued = true;
+                const bool sheriff = gs->offlineMode
+                        ? gs->offlineMurder.playerRole == OfflineMurderRole::Sheriff
+                        : gs->murderOnlineSheriff;
+                if (sheriff) {
+                    const float horizontalScale = std::cos(aimPitch);
+                    const Vec3 direction{horizontalScale * std::sin(aimYaw),
+                                         std::sin(aimPitch),
+                                         horizontalScale * std::cos(aimYaw)};
+                    gs->sheriffShotFrom = {gs->player.body.position.x,
+                            gs->player.body.position.y + 1.18f, gs->player.body.position.z};
+                    gs->sheriffShotTo = gs->sheriffShotFrom + direction * 22.f;
+                    gs->sheriffShotTimer = 0.18f;
+                }
+            }
+            gs->murderTouchPointerId = -1;
+            gs->murderTouchMoved = false;
+        }
+        if (releasedPointer == gs->cameraPointerId) gs->cameraPointerId = -1;
     }
 
     // The left-bottom virtual stick can be held at the same time as Jump or camera drag.
@@ -1802,6 +2036,20 @@ void android_main(struct android_app* app) {
 
         handleNetMessages(gs, app);
         if (popMurderToolAttack()) gs.player.triggerToolAttack();
+        if (gs.murderTouchActionQueued) {
+            gs.murderTouchActionQueued = false;
+            gs.player.triggerToolAttack();
+            if (gs.offlineMode && gs.offlineMurder.active) {
+                handleOfflineMurderPlayerAction(gs, app, gs.murderTouchAimYaw,
+                                               gs.murderTouchAimPitch);
+            } else if (gs.net.isConnected()) {
+                char aim[72];
+                std::snprintf(aim, sizeof(aim), "%.6f,%.6f",
+                              gs.murderTouchAimYaw, gs.murderTouchAimPitch);
+                gs.net.send({proto::MsgType::MurderAction, aim});
+            }
+        }
+        gs.sheriffShotTimer = std::max(0.f, gs.sheriffShotTimer - dt);
         // Wait up to 50 seconds for Termux to acknowledge the login/world
         // request. This deadline stops as soon as GameWorldLoading arrives.
         // The subsequent map transfer and native scene construction have NO timeout.
@@ -1848,7 +2096,10 @@ void android_main(struct android_app* app) {
             0.f,
             -gs.moveX * s + gs.moveZ * c
         };
-        gs.player.applyMoveInput(moveWorld, dt);
+        const bool offlineMurderSpectator = gs.offlineMurder.active &&
+                gs.offlineMurder.phase == OfflineMurderPhase::Playing &&
+                !gs.offlineMurder.playerAlive;
+        gs.player.applyMoveInput(offlineMurderSpectator ? Vec3{} : moveWorld, dt);
         if (gs.resetQueued) {
             gs.player.resetToSpawn(gs.spawnPosition);
             gs.flingSystem.reset();
@@ -1894,7 +2145,10 @@ void android_main(struct android_app* app) {
         }
 
         gs.renderer.renderFrame(gs.world, gs.player, gs.remotePlayers,
-                                gs.camera, gs.moveX, gs.moveZ);
+                                gs.camera, gs.moveX, gs.moveZ,
+                                gs.sheriffShotTimer > 0.f ? &gs.sheriffShotFrom : nullptr,
+                                gs.sheriffShotTimer > 0.f ? &gs.sheriffShotTo : nullptr,
+                                gs.sheriffShotTimer);
         // Let the first real 3D frame reach the screen before hiding the
         // full-screen Java join card. Java enforces its minimum display time.
         if (!joinReadyNotified && gs.worldLoaded && joinElapsedSeconds >= 1.85f) {
