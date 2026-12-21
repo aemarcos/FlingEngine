@@ -13,7 +13,6 @@ import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
-import android.graphics.Path;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
@@ -391,12 +390,10 @@ public class GameNativeActivity extends NativeActivity {
             paint.setColor(0xFF777F83);
             canvas.drawRect(72, 72, 408, 94, paint);
             paint.setColor(0xFF6A7882);
-            Path roof = new Path();
-            roof.moveTo(72, 75);
-            roof.lineTo(240, 18);
-            roof.lineTo(408, 75);
-            roof.close();
-            canvas.drawPath(roof, paint);
+            paint.setStrokeWidth(18f);
+            canvas.drawLine(72, 75, 240, 18, paint);
+            canvas.drawLine(240, 18, 408, 75, paint);
+            paint.setStrokeWidth(1f);
             paint.setColor(0xFF527D92);
             for (int col = 0; col < 5; col++) {
                 float x = 125 + col * 54;
