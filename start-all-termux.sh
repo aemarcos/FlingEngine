@@ -6,7 +6,7 @@ ROBAD="$ROOT/robad-platform"
 GAME="$ROOT/server"
 WEB_PORT=8081
 GAME_PORT="${1:-7777}"
-PUBLIC_PANEL_MODE="${ROBAD_PUBLIC_PANEL:-0}"
+PUBLIC_PANEL_MODE="${ROBAD_PUBLIC_PANEL:-1}"
 PID_FILE="$ROOT/.robad-sidecar.pid"
 LOG_FILE="$ROOT/robad-platform-termux.log"
 TUNNEL_LOG_FILE="$ROOT/robad-public-panel-termux.log"
@@ -146,7 +146,7 @@ else
   fi
   (
     cd "$ROBAD"
-    nohup env PORT="$WEB_PORT" AEMARCOS_BIND_HOST="$WEB_BIND_HOST" AEMARCOS_TRUST_PROXY="$TRUST_PROXY" node server.js >> "$LOG_FILE" 2>&1 &
+    nohup env PORT="$WEB_PORT" ROBAD_NATIVE_PORT="$GAME_PORT" AEMARCOS_PUBLIC_ORIGIN_FILE="$PUBLIC_PANEL_URL_FILE" AEMARCOS_BIND_HOST="$WEB_BIND_HOST" AEMARCOS_TRUST_PROXY="$TRUST_PROXY" node server.js >> "$LOG_FILE" 2>&1 &
     echo $! > "$PID_FILE"
   )
   OWN_WEB=1
@@ -169,7 +169,7 @@ fi
 validate_native_world_files || fail "Robad no generó correctamente los mundos nativos. No iniciaré el juego con mapas incorrectos."
 
 if [[ "$PUBLIC_PANEL_MODE" == "1" ]]; then
-  echo "=== Publicando solamente el panel web/API mediante un túnel HTTPS ==="
+  echo "=== Publicando Robad API + Socket.IO WSS + puente TCP del juego mediante HTTPS ==="
   : > "$TUNNEL_LOG_FILE"
   nohup cloudflared tunnel --url "http://127.0.0.1:$WEB_PORT" >> "$TUNNEL_LOG_FILE" 2>&1 < /dev/null &
   TUNNEL_PID=$!
@@ -190,10 +190,10 @@ if [[ "$PUBLIC_PANEL_MODE" == "1" ]]; then
   printf '%s\n' "$TUNNEL_URL" > "$PUBLIC_PANEL_URL_FILE"
   chmod 600 "$PUBLIC_PANEL_URL_FILE"
   echo
-  echo "Panel web público: $TUNNEL_URL"
+  echo "Servidor público Robad (HTTPS/WSS): $TUNNEL_URL"
   echo "Robad Studio público: $TUNNEL_URL/studio"
-  echo "El enlace es temporal y deja de funcionar al detener este proceso."
-  echo "AVISO: el puerto TCP nativo $GAME_PORT NO se publica con este enlace."
+  echo "El juego nativo viaja por WSS autenticado; el puerto TCP $GAME_PORT permanece privado."
+  echo "El enlace temporal cambiará cuando reinicies este servidor."
 else
   echo
   echo "Robad Studio local: http://127.0.0.1:$WEB_PORT/studio"
