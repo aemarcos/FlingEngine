@@ -1105,8 +1105,8 @@ public class MainActivity extends Activity {
             throw new java.io.IOException("El servidor Robad está reiniciándose.");
         }
         JSONObject nativeHealth = RobadApiClient.request(base, "/api/native-bridge/health", "GET", null, null);
-        if (!nativeHealth.optBoolean("ok", false)
-                || !nativeHealth.optJSONObject("tcp").optBoolean("reachable", false)) {
+        JSONObject tcpHealth = nativeHealth.optJSONObject("tcp");
+        if (!nativeHealth.optBoolean("ok", false) || tcpHealth == null || !tcpHealth.optBoolean("reachable", false)) {
             throw new java.io.IOException("El servidor nativo de partidas todavía no está listo.");
         }
     }
@@ -1312,9 +1312,12 @@ public class MainActivity extends Activity {
             setStatus("El enlace de juego de Robad no es válido.", true);
             return;
         }
+        String previousApiBase = apiBase;
+        boolean apiBaseChanged = false;
         String linkedApiBase = uri.getQueryParameter("api_base");
         if (isHttpsApiBase(linkedApiBase)) {
             pendingDeepLinkApiBase = RobadApiClient.baseUrlForHost(linkedApiBase);
+            apiBaseChanged = !pendingDeepLinkApiBase.equals(previousApiBase);
             apiBase = pendingDeepLinkApiBase;
             getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("api_base", apiBase).apply();
         }
@@ -1323,7 +1326,7 @@ public class MainActivity extends Activity {
         pendingDeepLinkGameId = gameId;
         if (hostField != null) hostField.setText(serverHost);
         if (portField != null) portField.setText(String.valueOf(serverPort));
-        if (!connected || !socketAuthenticated || (pendingDeepLinkApiBase != null && !pendingDeepLinkApiBase.equals(apiBase))) {
+        if (!connected || !socketAuthenticated || apiBaseChanged) {
             connectToServer(false);
         } else {
             tryAutoLaunchPendingGame();
@@ -1639,11 +1642,11 @@ public class MainActivity extends Activity {
                         setStatus("Sesión iniciada, pero Android no pudo guardar el acceso en este dispositivo.", true);
                     }
 
+                    handler.removeCallbacks(apiSyncRetry);
+                    if (authScreenVisible || outageScreenVisible) showHomeScreen();
                     games.clear();
                     games.addAll(receivedGames);
                     renderGames();
-                    handler.removeCallbacks(apiSyncRetry);
-                    if (authScreenVisible || outageScreenVisible) showHomeScreen();
                     if (walletBalanceText != null) walletBalanceText.setText("Saldo: " + balance + " Robad Coins");
                     setStatus("Conectado al servidor público de Robad por HTTPS. Ya puedes jugar con amigos.", false);
                     updateAuthControls();
@@ -1672,23 +1675,6 @@ public class MainActivity extends Activity {
                 });
             }
         });
-    }
-
-    @Override
-    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
-        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        if (requestCode != REQUEST_TERMUX_RUN_COMMAND) return;
-        termuxPermissionRequestInFlight = false;
-        boolean granted = grantResults.length > 0
-                && grantResults[0] == PackageManager.PERMISSION_GRANTED;
-        if (granted) {
-            TermuxServerBootstrap.resetLaunchGuard();
-            nextReconnectAtMs = 0L;
-            connectToServer(true);
-        } else {
-            nextReconnectAtMs = SystemClock.uptimeMillis() + 60_000L;
-            setStatus("Permiso no concedido. En Ajustes de Android > Aplicaciones > Robad > Permisos adicionales, permite ejecutar comandos en Termux.", true);
-        }
     }
 
     @Override protected void onResume() {
