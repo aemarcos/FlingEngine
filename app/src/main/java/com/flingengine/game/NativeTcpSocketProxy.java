@@ -39,6 +39,10 @@ public final class NativeTcpSocketProxy implements Closeable {
     private volatile String startupError;
 
     public NativeTcpSocketProxy(String apiBase, String sessionToken, String gameId) throws IOException {
+        this(apiBase, sessionToken, gameId, "default");
+    }
+
+    public NativeTcpSocketProxy(String apiBase, String sessionToken, String gameId, String instanceId) throws IOException {
         if (apiBase == null || !apiBase.startsWith("https://")) {
             throw new IOException("El servidor público de Robad debe usar HTTPS.");
         }
@@ -47,6 +51,9 @@ public final class NativeTcpSocketProxy implements Closeable {
         }
         if (gameId == null || !gameId.matches("[A-Za-z0-9._-]{1,100}")) {
             throw new IOException("El identificador del juego no es válido.");
+        }
+        if (instanceId == null || !instanceId.matches("[A-Za-z0-9._-]{1,100}")) {
+            throw new IOException("El identificador del servidor no es válido.");
         }
 
         listener = new ServerSocket();
@@ -61,6 +68,7 @@ public final class NativeTcpSocketProxy implements Closeable {
         options.auth = new HashMap<>();
         options.auth.put("token", sessionToken);
         options.auth.put("gameId", gameId);
+        options.auth.put("instanceId", instanceId);
         options.auth.put("nativeTcp", "true");
 
         try {
