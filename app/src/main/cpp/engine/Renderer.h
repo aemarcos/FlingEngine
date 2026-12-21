@@ -36,6 +36,7 @@ private:
     std::string lastError_;
 
     Shader shader_;
+    Shader defaultAvatarShader_;
     BoxMesh boxMesh_;
     SphereMesh sphereMesh_;
     CylinderMesh cylinderMesh_;
@@ -53,6 +54,11 @@ private:
     GLint faceViewLoc_ = -1;
     GLint faceProjLoc_ = -1;
     GLint faceSamplerLoc_ = -1;
+    GLuint defaultAvatarVao_ = 0;
+    GLuint defaultAvatarVbo_ = 0;
+    GLuint defaultAvatarEbo_ = 0;
+    GLsizei defaultAvatarIndexCount_ = 0;
+    bool defaultAvatarUploadAttempted_ = false;
     GLuint avatarAccessoryVao_ = 0;
     GLuint avatarAccessoryVbo_ = 0;
     GLuint avatarAccessoryEbo_ = 0;
@@ -68,6 +74,9 @@ private:
     void drawSphere(const Mat4& root, const Vec3& center, const Vec3& size, const Vec3& color);
     void drawCylinder(const Mat4& root, const Vec3& center, const Vec3& size, const Vec3& color);
     void uploadNoobFaceTexture();
+    void uploadDefaultAvatarMesh();
+    void drawDefaultAvatar(const Mat4& root);
+    void drawDefaultAvatarTool(const Mat4& root, const Character& character);
     void uploadAvatarAccessoryMesh();
     void drawAvatarAccessory(const Mat4& root, const Vec3& headCenter);
     void drawFaceDecal(const Mat4& root, const Vec3& headCenter);
