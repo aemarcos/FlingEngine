@@ -1,0 +1,31 @@
+name: Robad
+options:
+  bundleIdPrefix: com.aemarcos
+  deploymentTarget:
+    iOS: "16.0"
+targets:
+  Robad:
+    type: application
+    platform: iOS
+    sources:
+      - path: Robad
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.aemarcos.robad
+        PRODUCT_NAME: Robad
+        SWIFT_VERSION: "5.9"
+        IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+        TARGETED_DEVICE_FAMILY: "1,2"
+        SUPPORTED_PLATFORMS: "iphoneos iphonesimulator"
+        SUPPORTS_MACCATALYST: NO
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_CFBundleDisplayName: Robad
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+    info:
+      properties:
+        CFBundleDisplayName: Robad
+        CFBundleURLTypes:
+          - CFBundleURLName: com.aemarcos.robad
+            CFBundleURLSchemes:
+              - robad
