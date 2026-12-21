@@ -5969,6 +5969,8 @@ io.on('connection', (socket) => {
       closeTunnel();
       if (socket.connected) socket.disconnect(true);
     });
+    let byteWindowStartedAt = Date.now();
+    let receivedBytesThisWindow = 0;
     socket.on('native-tcp:data', (payload) => {
       if (closed || !upstream.writable) return;
       let data = null;
@@ -5976,7 +5978,20 @@ io.on('connection', (socket) => {
       else if (payload instanceof ArrayBuffer) data = Buffer.from(payload);
       else if (ArrayBuffer.isView(payload)) data = Buffer.from(payload.buffer, payload.byteOffset, payload.byteLength);
       else if (payload && payload.type === 'Buffer' && Array.isArray(payload.data)) data = Buffer.from(payload.data);
-      if (!data || data.length < 1 || data.length > 64 * 1024 || upstream.writableLength > 512 * 1024) {
+      const now = Date.now();
+      if (now - byteWindowStartedAt >= 1000) {
+        byteWindowStartedAt = now;
+        receivedBytesThisWindow = 0;
+      }
+      if (!data || data.length < 1 || data.length > 64 * 1024 ||
+          upstream.writableLength > 512 * 1024) {
+        socket.disconnect(true);
+        closeTunnel();
+        return;
+      }
+      receivedBytesThisWindow += data.length;
+      if (receivedBytesThisWindow > 1024 * 1024) {
+        socket.emit('native-tcp:error', { message: 'Se superó el límite de tráfico de la partida.' });
         socket.disconnect(true);
         closeTunnel();
         return;
