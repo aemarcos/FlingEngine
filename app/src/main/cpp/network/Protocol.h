@@ -30,6 +30,7 @@ enum class MsgType : uint8_t {
     MurderTeleport = 18,    // server -> client: authoritative spawn x,y,z
     MurderMapWorld = 19,    // server -> client: replace lobby scene with the voted map
     MurderRagdoll = 20,    // server -> room clients: eliminated participant and position
+    SelectServerInstance = 21, // WSS relay -> server: gameId|instanceId
     Error = 99,
 };
 
