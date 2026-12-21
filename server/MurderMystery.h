@@ -34,8 +34,14 @@ public:
           rng_(static_cast<std::uint32_t>(
               Clock::now().time_since_epoch().count() ^ 0x5A17C3u)) {}
 
+    static std::string baseGameId(const std::string& id) {
+        const size_t separator = id.find('@');
+        return separator == std::string::npos ? id : id.substr(0, separator);
+    }
+
     static bool isMurderGame(const std::string& id) {
-        return id == "murder-mystery" || id == "murder-mystery-bots";
+        const std::string base = baseGameId(id);
+        return base == "murder-mystery" || base == "murder-mystery-bots";
     }
 
     void join(int fd, const std::string& name, const std::string& gameId) {
@@ -67,7 +73,7 @@ public:
             it->name = name;
         }
 
-        if (gameId == "murder-mystery-bots") ensureBots(room);
+        if (baseGameId(gameId) == "murder-mystery-bots") ensureBots(room);
         const Participant* joined = findHuman(room, fd);
         if (joined) sendTeleport(*joined, lobbySpawn());
         room.event = room.phase == Phase::Playing
@@ -272,7 +278,7 @@ public:
                 }
             }
 
-            if (room.id == "murder-mystery-bots") broadcastBotPositions(room);
+            if (baseGameId(room.id) == "murder-mystery-bots") broadcastBotPositions(room);
 
             if (now - room.lastStateSent >= std::chrono::seconds(1)) {
                 sendStates(room);
@@ -643,7 +649,7 @@ private:
     }
 
     void ensureBots(Room& room) {
-        if (room.id != "murder-mystery-bots") return;
+        if (baseGameId(room.id) != "murder-mystery-bots") return;
         const int desired = 5;
         int current = static_cast<int>(std::count_if(room.players.begin(), room.players.end(),
             [](const Participant& p) { return p.bot; }));
