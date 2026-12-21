@@ -51,6 +51,7 @@ final class RobadVoiceChat {
     private final String apiBase;
     private final String apiToken;
     private final String gameId;
+    private final String instanceId;
     private final Listener listener;
     private final ExecutorService rtcExecutor = Executors.newSingleThreadExecutor();
     private final Map<String, PeerState> peers = new ConcurrentHashMap<>();
@@ -69,10 +70,17 @@ final class RobadVoiceChat {
     private boolean audioRouteChanged;
 
     RobadVoiceChat(Context context, String baseUrl, String token, String gameId, Listener listener) {
+        this(context, baseUrl, token, gameId, "default", listener);
+    }
+
+    RobadVoiceChat(Context context, String baseUrl, String token, String gameId,
+                   String instanceId, Listener listener) {
         this.appContext = context.getApplicationContext();
         this.apiBase = baseUrl == null ? "" : baseUrl.trim().replaceAll("/+$", "");
         this.apiToken = token == null ? "" : token.trim();
         this.gameId = gameId == null ? "" : gameId.trim();
+        this.instanceId = instanceId == null || !instanceId.matches("[A-Za-z0-9._-]{1,100}")
+                ? "default" : instanceId.trim();
         this.listener = listener;
     }
 
@@ -92,6 +100,7 @@ final class RobadVoiceChat {
             options.auth = new HashMap<>();
             options.auth.put("token", apiToken);
             options.auth.put("gameId", gameId);
+            options.auth.put("instanceId", instanceId);
             options.auth.put("voiceOnly", "true");
 
             socket = IO.socket(apiBase, options);
