@@ -26,6 +26,7 @@ targets:
         INFOPLIST_KEY_NSMicrophoneUsageDescription: "Robad usa el micrófono solo cuando activas el chat de voz dentro de una partida."
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
     info:
+      path: Robad/Info.plist
       properties:
         CFBundleDisplayName: Robad
         CFBundleURLTypes:
