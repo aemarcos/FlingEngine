@@ -2,24 +2,18 @@ package com.flingengine.game;
 
 import android.content.Context;
 
-import java.io.ByteArrayInputStream;
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
-import java.util.zip.InflaterInputStream;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
- * Loads Robad's baked, non-animated default avatar.
+ * Builds Robad's static block avatar in a fixed pose.
  *
- * The source GLB is converted offline into a compact mesh with its Casual_Walk
- * animation removed and a fixed arm pose baked into the vertex data.
+ * This is deliberately a geometry-only avatar: it contains no skeleton,
+ * animation clips, Casual_Walk playback, idle bob or gait animation.
+ * Rounded parts and per-vertex colors keep the classic blue-and-orange look.
  */
 final class RobadStaticAvatarLoader {
-    private static final int MAX_UNCOMPRESSED_BYTES = 1_000_000;
-    private static final int MAX_VERTICES = 20_000;
-    private static final int MAX_INDICES = 90_000;
+    private static final int SUBDIVISIONS = 6;
     private static final int FLOATS_PER_VERTEX = 10;
 
     static final class MeshData {
@@ -34,120 +28,125 @@ final class RobadStaticAvatarLoader {
 
     private RobadStaticAvatarLoader() { }
 
-    static MeshData load(Context context) throws IOException {
-        final byte[] packed;
-        try (InputStream input = context.getAssets().open("robad-default-avatar.rba");
-             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-            byte[] buffer = new byte[8192];
-            int read;
-            while ((read = input.read(buffer)) != -1) {
-                output.write(buffer, 0, read);
-                if (output.size() > MAX_UNCOMPRESSED_BYTES) {
-                    throw new IOException("El avatar estático de Robad supera el límite permitido.");
-                }
-            }
-            packed = output.toByteArray();
-        }
+    static MeshData load(Context ignored) {
+        Builder builder = new Builder();
 
-        if (packed.length < 12 || packed[0] != 'R' || packed[1] != 'B' ||
-                packed[2] != 'A' || packed[3] != 'Z') {
-            throw new IOException("El archivo del avatar Robad no tiene una cabecera válida.");
-        }
+        // Head: smooth rounded cylinder-like block, without a face decal.
+        builder.roundedBox(0f, 0.91f, 0f,
+                0.66f, 0.62f, 0.66f, 0.27f,
+                0.66f, 0.77f, 0.96f, 1f);
 
-        ByteBuffer packedHeader = ByteBuffer.wrap(packed).order(ByteOrder.LITTLE_ENDIAN);
-        packedHeader.position(4);
-        int expectedSize = packedHeader.getInt();
-        if (expectedSize < 16 || expectedSize > MAX_UNCOMPRESSED_BYTES) {
-            throw new IOException("El tamaño declarado del avatar Robad no es válido.");
-        }
+        // Bright orange torso.
+        builder.roundedBox(0f, 0.12f, 0f,
+                0.84f, 0.88f, 0.43f, 0.075f,
+                1f, 0.68f, 0.015f, 1f);
 
-        final byte[] payload;
-        try (InflaterInputStream inflater = new InflaterInputStream(
-                new ByteArrayInputStream(packed, 8, packed.length - 8));
-             ByteArrayOutputStream output = new ByteArrayOutputStream(expectedSize)) {
-            byte[] buffer = new byte[8192];
-            int read;
-            while ((read = inflater.read(buffer)) != -1) {
-                output.write(buffer, 0, read);
-                if (output.size() > expectedSize) {
-                    throw new IOException("El avatar Robad está dañado: tamaño descomprimido excesivo.");
-                }
-            }
-            payload = output.toByteArray();
-        }
-        if (payload.length != expectedSize) {
-            throw new IOException("El avatar Robad está incompleto.");
-        }
+        // Arms stay slightly apart from the torso and never swing.
+        builder.roundedBox(-0.55f, 0.01f, 0f,
+                0.32f, 0.91f, 0.38f, 0.105f,
+                0.66f, 0.77f, 0.96f, 1f);
+        builder.roundedBox(0.55f, 0.01f, 0f,
+                0.32f, 0.91f, 0.38f, 0.105f,
+                0.66f, 0.77f, 0.96f, 1f);
 
-        ByteBuffer data = ByteBuffer.wrap(payload).order(ByteOrder.LITTLE_ENDIAN);
-        if (data.get() != 'R' || data.get() != 'B' || data.get() != 'A' || data.get() != 'V') {
-            throw new IOException("La malla estática de Robad tiene una cabecera desconocida.");
-        }
-        int vertexCount = data.getInt();
-        int indexCount = data.getInt();
-        if (vertexCount < 3 || vertexCount > MAX_VERTICES ||
-                indexCount < 3 || indexCount > MAX_INDICES || indexCount % 3 != 0) {
-            throw new IOException("La cantidad de vértices o triángulos del avatar no es válida.");
-        }
+        // Two separate block legs, fixed in a neutral standing pose.
+        builder.roundedBox(-0.215f, -0.49f, 0f,
+                0.39f, 0.84f, 0.41f, 0.075f,
+                0.66f, 0.77f, 0.96f, 1f);
+        builder.roundedBox(0.215f, -0.49f, 0f,
+                0.39f, 0.84f, 0.41f, 0.075f,
+                0.66f, 0.77f, 0.96f, 1f);
 
-        long expectedPayload = 12L + (long) vertexCount * 16L + (long) indexCount * 2L;
-        if (expectedPayload != payload.length) {
-            throw new IOException("Los datos de la malla Robad no coinciden con su cabecera.");
-        }
-
-        float[] vertices = new float[vertexCount * FLOATS_PER_VERTEX];
-        for (int i = 0; i < vertexCount; i++) {
-            int base = i * FLOATS_PER_VERTEX;
-            for (int c = 0; c < 6; c++) {
-                vertices[base + c] = halfToFloat(data.getShort());
-            }
-            for (int c = 0; c < 4; c++) {
-                vertices[base + 6 + c] = (data.get() & 0xFF) / 255f;
-            }
-            for (int c = 0; c < FLOATS_PER_VERTEX; c++) {
-                float value = vertices[base + c];
-                if (Float.isNaN(value) || Float.isInfinite(value)) {
-                    throw new IOException("El avatar Robad contiene un vértice no válido.");
-                }
-            }
-        }
-
-        int[] indices = new int[indexCount];
-        for (int i = 0; i < indexCount; i++) {
-            int index = data.getShort() & 0xFFFF;
-            if (index >= vertexCount) {
-                throw new IOException("El avatar Robad apunta a un vértice inexistente.");
-            }
-            indices[i] = index;
-        }
-        return new MeshData(vertices, indices);
+        return builder.build();
     }
 
-    private static float halfToFloat(short half) {
-        int bits = half & 0xFFFF;
-        int sign = (bits & 0x8000) << 16;
-        int exponent = (bits >>> 10) & 0x1F;
-        int mantissa = bits & 0x03FF;
-        int result;
+    private static final class Builder {
+        private final List<Float> vertices = new ArrayList<>();
+        private final List<Integer> indices = new ArrayList<>();
 
-        if (exponent == 0) {
-            if (mantissa == 0) {
-                result = sign;
-            } else {
-                int shift = 0;
-                while ((mantissa & 0x0400) == 0) {
-                    mantissa <<= 1;
-                    shift++;
+        void roundedBox(float cx, float cy, float cz,
+                        float sx, float sy, float sz, float radius,
+                        float red, float green, float blue, float alpha) {
+            float hx = sx * 0.5f;
+            float hy = sy * 0.5f;
+            float hz = sz * 0.5f;
+            float r = Math.max(0.001f, Math.min(radius,
+                    Math.min(hx, Math.min(hy, hz)) * 0.95f));
+
+            // Six independent grids produce clean, stable normals on every face.
+            for (int axis = 0; axis < 3; axis++) {
+                for (int sign : new int[]{-1, 1}) {
+                    int base = vertices.size() / FLOATS_PER_VERTEX;
+                    for (int i = 0; i <= SUBDIVISIONS; i++) {
+                        float u = -1f + 2f * i / SUBDIVISIONS;
+                        for (int j = 0; j <= SUBDIVISIONS; j++) {
+                            float v = -1f + 2f * j / SUBDIVISIONS;
+                            float x, y, z;
+                            if (axis == 0) {
+                                x = sign * hx; y = u * hy; z = v * hz;
+                            } else if (axis == 1) {
+                                x = u * hx; y = sign * hy; z = v * hz;
+                            } else {
+                                x = u * hx; y = v * hy; z = sign * hz;
+                            }
+                            addRoundedVertex(cx + x, cy + y, cz + z,
+                                    hx, hy, hz, r, red, green, blue, alpha);
+                        }
+                    }
+                    int side = SUBDIVISIONS + 1;
+                    for (int i = 0; i < SUBDIVISIONS; i++) {
+                        for (int j = 0; j < SUBDIVISIONS; j++) {
+                            int a = base + i * side + j;
+                            int b = base + (i + 1) * side + j;
+                            int c = base + (i + 1) * side + j + 1;
+                            int d = base + i * side + j + 1;
+                            // Renderer disables face culling for this mesh, so either
+                            // winding is safe while normals still point outwards.
+                            indices.add(a); indices.add(b); indices.add(c);
+                            indices.add(a); indices.add(c); indices.add(d);
+                        }
+                    }
                 }
-                mantissa &= 0x03FF;
-                int exp32 = 127 - 15 - shift + 1;
-                result = sign | (exp32 << 23) | (mantissa << 13);
             }
-        } else if (exponent == 0x1F) {
-            result = sign | 0x7F800000 | (mantissa << 13);
-        } else {
-            result = sign | ((exponent + 112) << 23) | (mantissa << 13);
         }
-        return Float.intBitsToFloat(result);
+
+        private void addRoundedVertex(float x, float y, float z,
+                                      float hx, float hy, float hz, float radius,
+                                      float red, float green, float blue, float alpha) {
+            float qx = clamp(x, -hx + radius, hx - radius);
+            float qy = clamp(y, -hy + radius, hy - radius);
+            float qz = clamp(z, -hz + radius, hz - radius);
+            float nx = x - qx;
+            float ny = y - qy;
+            float nz = z - qz;
+            float length = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
+            if (length < 0.00001f) {
+                // A point on the flat portion of a face.
+                nx = Math.abs(x) >= hx - 0.0001f ? Math.signum(x) : 0f;
+                ny = Math.abs(y) >= hy - 0.0001f ? Math.signum(y) : 0f;
+                nz = Math.abs(z) >= hz - 0.0001f ? Math.signum(z) : 0f;
+                length = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
+            }
+            if (length < 0.00001f) length = 1f;
+            nx /= length; ny /= length; nz /= length;
+
+            vertices.add(qx + nx * radius);
+            vertices.add(qy + ny * radius);
+            vertices.add(qz + nz * radius);
+            vertices.add(nx); vertices.add(ny); vertices.add(nz);
+            vertices.add(red); vertices.add(green); vertices.add(blue); vertices.add(alpha);
+        }
+
+        MeshData build() {
+            float[] vertexArray = new float[vertices.size()];
+            for (int i = 0; i < vertices.size(); i++) vertexArray[i] = vertices.get(i);
+            int[] indexArray = new int[indices.size()];
+            for (int i = 0; i < indices.size(); i++) indexArray[i] = indices.get(i);
+            return new MeshData(vertexArray, indexArray);
+        }
+
+        private static float clamp(float value, float min, float max) {
+            return Math.max(min, Math.min(max, value));
+        }
     }
 }
