@@ -119,6 +119,49 @@ void main() {
 }
 )";
 
+static const char* kDefaultAvatarVertexShader = R"( #version 300 es
+layout(location = 0) in vec3 aPos;
+layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec4 aColor;
+uniform mat4 uModel;
+uniform mat4 uView;
+uniform mat4 uProj;
+out mediump vec3 vNormal;
+out mediump vec3 vWorldPos;
+out mediump vec4 vColor;
+void main() {
+    vec4 world = uModel * vec4(aPos, 1.0);
+    vWorldPos = world.xyz;
+    mat3 rotation = mat3(uModel);
+    vec3 modelScale = vec3(length(rotation[0]), length(rotation[1]), length(rotation[2]));
+    vNormal = normalize(rotation * (aNormal / max(modelScale, vec3(0.0001))));
+    vColor = aColor;
+    gl_Position = uProj * uView * world;
+}
+)";
+
+static const char* kDefaultAvatarFragmentShader = R"( #version 300 es
+precision highp float;
+in mediump vec3 vNormal;
+in mediump vec3 vWorldPos;
+in mediump vec4 vColor;
+uniform vec3 uCameraPos;
+out vec4 fragColor;
+void main() {
+    vec3 n = normalize(vNormal);
+    vec3 sun = normalize(vec3(-0.42, 0.88, 0.28));
+    float ndotl = max(dot(n, sun), 0.0);
+    vec3 albedo = pow(clamp(vColor.rgb, 0.0, 1.0), vec3(2.2));
+    vec3 lit = albedo * (0.46 + ndotl * 0.82);
+    vec3 mapped = lit / (lit + vec3(0.62));
+    mapped = pow(clamp(mapped, 0.0, 1.0), vec3(1.0 / 2.2));
+    float distanceToCamera = distance(uCameraPos, vWorldPos);
+    float fog = 1.0 - exp(-pow(distanceToCamera * 0.012, 2.0));
+    vec3 sky = vec3(0.48, 0.70, 0.91);
+    fragColor = vec4(mix(mapped, sky, clamp(fog, 0.0, 0.88)), 1.0);
+}
+)";
+
 static GLuint compileUiProgram() {
     const char* vertexSource = R"( #version 300 es
         layout(location = 0) in vec2 aPos;
@@ -344,6 +387,12 @@ bool Renderer::init(ANativeWindow* window, int graphicsQuality) {
     if (!shader_.compile(kVertexShader, fragmentSource, err)) {
         return fail("No se pudo compilar el shader 3D: " + err);
     }
+    std::string avatarShaderError;
+    if (!defaultAvatarShader_.compile(kDefaultAvatarVertexShader,
+                                      kDefaultAvatarFragmentShader, avatarShaderError)) {
+        LOGW("Static Robad avatar shader unavailable; using legacy fallback: %s",
+             avatarShaderError.c_str());
+    }
     boxMesh_.create();
     sphereMesh_.create();
     cylinderMesh_.create();
@@ -460,6 +509,96 @@ void Renderer::uploadNoobFaceTexture() {
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, faceTextureWidth_, faceTextureHeight_, 0,
                  GL_RGBA, GL_UNSIGNED_BYTE, faceTexturePixels_.data());
     glBindTexture(GL_TEXTURE_2D, 0);
+}
+
+void Renderer::uploadDefaultAvatarMesh() {
+    if (defaultAvatarVao_ || defaultAvatarUploadAttempted_ ||
+        defaultAvatarShader_.program() == 0) return;
+    std::vector<float> vertices;
+    std::vector<uint32_t> indices;
+    if (!copyDefaultAvatarMesh(vertices, indices)) return;
+
+    defaultAvatarUploadAttempted_ = true;
+    constexpr size_t FLOATS_PER_VERTEX = 10;
+    if (vertices.size() < FLOATS_PER_VERTEX * 3 ||
+        vertices.size() % FLOATS_PER_VERTEX != 0 ||
+        indices.size() < 3 || indices.size() % 3 != 0 ||
+        vertices.size() / FLOATS_PER_VERTEX > 20000 ||
+        indices.size() > 90000) {
+        LOGW("Static Robad avatar mesh rejected: invalid or oversized data");
+        return;
+    }
+    const size_t vertexCount = vertices.size() / FLOATS_PER_VERTEX;
+    for (uint32_t index : indices) {
+        if (index >= vertexCount) {
+            LOGW("Static Robad avatar mesh rejected: out-of-range index");
+            return;
+        }
+    }
+
+    glGenVertexArrays(1, &defaultAvatarVao_);
+    glGenBuffers(1, &defaultAvatarVbo_);
+    glGenBuffers(1, &defaultAvatarEbo_);
+    glBindVertexArray(defaultAvatarVao_);
+    glBindBuffer(GL_ARRAY_BUFFER, defaultAvatarVbo_);
+    glBufferData(GL_ARRAY_BUFFER,
+                 static_cast<GLsizeiptr>(vertices.size() * sizeof(float)),
+                 vertices.data(), GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, defaultAvatarEbo_);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER,
+                 static_cast<GLsizeiptr>(indices.size() * sizeof(uint32_t)),
+                 indices.data(), GL_STATIC_DRAW);
+    constexpr GLsizei stride = static_cast<GLsizei>(FLOATS_PER_VERTEX * sizeof(float));
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, nullptr);
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride,
+                          reinterpret_cast<void*>(3 * sizeof(float)));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, stride,
+                          reinterpret_cast<void*>(6 * sizeof(float)));
+    glBindVertexArray(0);
+    defaultAvatarIndexCount_ = static_cast<GLsizei>(indices.size());
+    LOGI("Static Robad avatar ready: %zu vertices, %d triangles",
+         vertexCount, defaultAvatarIndexCount_ / 3);
+}
+
+void Renderer::drawDefaultAvatar(const Mat4& root) {
+    if (!defaultAvatarVao_ || defaultAvatarIndexCount_ <= 0) return;
+    defaultAvatarShader_.use();
+    glUniformMatrix4fv(defaultAvatarShader_.uniformLocation("uModel"), 1, GL_FALSE, root.m);
+    glUniformMatrix4fv(defaultAvatarShader_.uniformLocation("uView"), 1, GL_FALSE, currentView_.m);
+    glUniformMatrix4fv(defaultAvatarShader_.uniformLocation("uProj"), 1, GL_FALSE, currentProjection_.m);
+    const Vec3 cameraPosition{
+            currentView_.m[12], currentView_.m[13], currentView_.m[14]};
+    // The camera uniform only affects fog. The view translation is sufficient
+    // for the gentle distance fade on this static avatar shader.
+    glUniform3f(defaultAvatarShader_.uniformLocation("uCameraPos"),
+                -cameraPosition.x, -cameraPosition.y, -cameraPosition.z);
+    glBindVertexArray(defaultAvatarVao_);
+    glDrawElements(GL_TRIANGLES, defaultAvatarIndexCount_, GL_UNSIGNED_INT, nullptr);
+    glBindVertexArray(0);
+    shader_.use();
+}
+
+void Renderer::drawDefaultAvatarTool(const Mat4& root, const Character& character) {
+    if (character.equippedTool == CharacterTool::None) return;
+    Mat4 handRoot = Mat4::multiply(root, Mat4::translation({0.39f, 0.28f, 0.05f}));
+    if (character.equippedTool == CharacterTool::Knife) {
+        drawBox(handRoot, {0.f, -0.02f, -0.075f}, {0.075f, 0.10f, 0.19f},
+                {0.16f, 0.18f, 0.22f});
+        drawBox(handRoot, {0.f, -0.01f, 0.145f}, {0.095f, 0.045f, 0.27f},
+                {0.78f, 0.86f, 0.94f});
+        drawBox(handRoot, {0.f, 0.f, 0.29f}, {0.035f, 0.027f, 0.075f},
+                {0.96f, 0.98f, 1.0f});
+    } else if (character.equippedTool == CharacterTool::SheriffBlaster) {
+        drawBox(handRoot, {0.f, 0.f, 0.01f}, {0.18f, 0.13f, 0.28f},
+                {0.15f, 0.20f, 0.29f});
+        drawBox(handRoot, {0.f, -0.13f, -0.01f}, {0.095f, 0.20f, 0.105f},
+                {0.10f, 0.13f, 0.19f});
+        drawBox(handRoot, {0.f, 0.012f, 0.19f}, {0.075f, 0.075f, 0.22f},
+                {0.45f, 0.55f, 0.66f});
+    }
 }
 
 void Renderer::uploadAvatarAccessoryMesh() {
@@ -590,6 +729,12 @@ void Renderer::drawSheriffBeam(const Vec3& from, const Vec3& to, float intensity
 }
 
 void Renderer::drawAvatar(const Character& character, bool localPlayer) {
+    if (defaultAvatarVao_ && defaultAvatarIndexCount_ > 0) {
+        const Mat4 staticRoot = character.rigidWorldMatrix();
+        drawDefaultAvatar(staticRoot);
+        drawDefaultAvatarTool(staticRoot, character);
+        return;
+    }
     const Mat4 root = character.worldMatrix();
     const bool flinging = character.anim.isPhysicsDriven();
     float swing = flinging ? 0.f : character.walkSwing();
@@ -741,6 +886,7 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
     const Mat4 proj = cam.projMatrix();
     currentView_ = view;
     currentProjection_ = proj;
+    uploadDefaultAvatarMesh();
     uploadNoobFaceTexture();
     uploadAvatarAccessoryMesh();
     shader_.setMat4("uView", view.m);
@@ -876,6 +1022,10 @@ void Renderer::shutdown() {
         sphereMesh_.destroy();
         cylinderMesh_.destroy();
         shader_.destroy();
+        defaultAvatarShader_.destroy();
+        if (defaultAvatarEbo_) glDeleteBuffers(1, &defaultAvatarEbo_);
+        if (defaultAvatarVbo_) glDeleteBuffers(1, &defaultAvatarVbo_);
+        if (defaultAvatarVao_) glDeleteVertexArrays(1, &defaultAvatarVao_);
         if (uiVbo_) glDeleteBuffers(1, &uiVbo_);
         if (uiProgram_) glDeleteProgram(uiProgram_);
         if (faceTexture_) glDeleteTextures(1, &faceTexture_);
@@ -890,8 +1040,12 @@ void Renderer::shutdown() {
         // Destroying the EGL context releases its GL resources. Clear stale C++
         // handles without issuing GL calls against a lost/non-current context.
         shader_.abandon();
+        defaultAvatarShader_.abandon();
     }
 
+    defaultAvatarVao_ = defaultAvatarVbo_ = defaultAvatarEbo_ = 0;
+    defaultAvatarIndexCount_ = 0;
+    defaultAvatarUploadAttempted_ = false;
     uiVbo_ = faceVbo_ = faceVao_ = 0;
     avatarAccessoryVao_ = avatarAccessoryVbo_ = avatarAccessoryEbo_ = 0;
     avatarAccessoryIndexCount_ = 0;
