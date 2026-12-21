@@ -8,7 +8,7 @@ on:
     branches: [main, 'fix/**']
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-android:
@@ -127,3 +127,42 @@ jobs:
           path: app/build/outputs/bundle/release/*.aab
           if-no-files-found: error
           retention-days: 14
+
+      - name: Download only the signed release APK for publication
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feature/robad-public-cloudflare-wss'
+        uses: actions/download-artifact@v4
+        with:
+          name: Robad-v0.5.30-release-apk
+          path: release-assets/android
+
+      - name: Publish only the Android APK to the Robad GitHub Release
+        if: github.event_name == 'push' && github.ref == 'refs/heads/feature/robad-public-cloudflare-wss'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          TAG="v0.5.30-demo"
+          APK_SOURCE="$(find release-assets/android -maxdepth 2 -type f -name '*.apk' -print -quit)"
+          test -n "$APK_SOURCE"
+          APK_ASSET="$RUNNER_TEMP/Robad-v0.5.30-Android.apk"
+          cp "$APK_SOURCE" "$APK_ASSET"
+          NOTES="$RUNNER_TEMP/robad-release-notes.md"
+          cat > "$NOTES" <<'EOF'
+          ## ⚠️ Aviso: versión demo
+
+          Robad se encuentra actualmente en fase de demostración. Durante este período, los servidores pueden experimentar caídas frecuentes e interrupciones, y algunas funciones podrían no estar disponibles temporalmente.
+
+          **La versión completa está prevista para el 6 de julio de 2027.**
+
+          ## Descargas oficiales
+
+          - **Android:** APK de lanzamiento firmado.
+          - **iOS:** IPA para iPhone y iPad. Este paquete está sin firmar y requiere firma y aprovisionamiento de Apple antes de poder instalarse normalmente en un dispositivo.
+
+          Esta publicación adjunta únicamente los instalables oficiales; no adjunta el código fuente, paquetes de depuración, AAB ni compilaciones de simulador.
+          EOF
+          if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.30 Demo" --notes-file "$NOTES" --prerelease || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+          fi
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.30 Demo" --notes-file "$NOTES" --prerelease
+          gh release upload "$TAG" "$APK_ASSET" --repo "$GITHUB_REPOSITORY" --clobber
