@@ -15,9 +15,9 @@ const proxy = read('app/src/main/java/com/flingengine/game/NativeTcpSocketProxy.
 const manifest = read('app/src/main/AndroidManifest.xml');
 const apiClient = read('app/src/main/java/com/flingengine/game/RobadApiClient.java');
 
-assert.match(server, /app\.get\('\\/api\\/public-origin'/,
+assert.match(server, /app\.get\('\/api\/public-origin'/,
   'Robad must expose the currently generated temporary HTTPS origin.');
-assert.match(server, /app\.use\('\\/api\\/native-bridge',\s*createNativeHttpBridge/,
+assert.match(server, /app\.use\('\/api\/native-bridge',\s*createNativeHttpBridge/,
   'Robad must expose its authenticated native TCP setup through its HTTPS API.');
 assert.match(server, /nativeTcp\s*===\s*true/,
   'Socket.IO must distinguish native gameplay relay connections.');
@@ -82,7 +82,7 @@ assert.match(iosProject, /SUPPORTS_MACCATALYST:\s*NO/,
   'The iOS app must not be built for Mac Catalyst.');
 assert.match(iosApp, /WKWebView/,
   'The iOS client must load Robad through its HTTPS web client.');
-assert.match(iosApp, /scheme\?\.lowercased\(\) == "https"/,
+assert.match(iosApp, /scheme == "https"/,
   'The iOS client must accept public HTTPS endpoints.');
 
 console.log('Public Cloudflare HTTPS/WSS transport checks passed.');
