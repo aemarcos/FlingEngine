@@ -72,7 +72,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Robad-v0.5.30-iphone-ipad-unsigned-ipa
-          path: \${{ runner.temp }}/Robad-v0.5.30-iphone-ipad-unsigned.ipa
+          path: ${{ runner.temp }}/Robad-v0.5.30-iphone-ipad-unsigned.ipa
           if-no-files-found: error
           retention-days: 14
 
@@ -80,6 +80,6 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: Robad-v0.5.30-ios-simulator
-          path: \${{ runner.temp }}/Robad-v0.5.30-ios-simulator.zip
+          path: ${{ runner.temp }}/Robad-v0.5.30-ios-simulator.zip
           if-no-files-found: error
           retention-days: 14
