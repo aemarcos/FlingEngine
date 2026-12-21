@@ -66,6 +66,7 @@ private:
     std::array<float, 8> avatarAccessoryPlacement_{};
     Mat4 currentView_;
     Mat4 currentProjection_;
+    Vec3 currentCameraPosition_;
 
     void drawTouchControls(float stickX, float stickZ);
     void drawCircle(float cx, float cy, float rx, float ry, const float color[4]);
