@@ -90,6 +90,7 @@ public class MainActivity extends Activity {
     // A TCP connection is not authenticated until this socket receives LoginOk.
     private boolean socketAuthenticated = false;
     private int selectedGameIndex = -1;
+    private String selectedServerInstanceId = null;
     private long nextReconnectAtMs = 0L;
     private boolean hasRememberedSession = false;
     private String pendingDeepLinkGameId = null;
@@ -677,7 +678,7 @@ public class MainActivity extends Activity {
         gamesCard.addView(gamesContainer);
         playButton = actionButton("Jugar al juego seleccionado", Color.rgb(33, 157, 91));
         playButton.setEnabled(false);
-        playButton.setOnClickListener(v -> launchSelectedGame());
+        playButton.setOnClickListener(v -> openGameDetails(selectedGameIndex));
         LinearLayout.LayoutParams playParams = new LinearLayout.LayoutParams(-1, dp(52));
         playParams.topMargin = dp(10);
         gamesCard.addView(playButton, playParams);
@@ -1389,13 +1390,15 @@ public class MainActivity extends Activity {
                 row.addView(details, new LinearLayout.LayoutParams(0, -2, 1));
                 row.setOnClickListener(v -> {
                     selectedGameIndex = index;
+                    selectedServerInstanceId = null;
                     for (int j = 0; j < gamesContainer.getChildCount(); j++) {
                         gamesContainer.getChildAt(j).setBackground(rounded(
                                 j == index ? Color.rgb(35, 74, 110) : Color.rgb(17, 31, 48),
                                 Color.rgb(58, 80, 106), 10));
                     }
                     updateAuthControls();
-                    setStatus("Seleccionado: " + games.get(index)[1], false);
+                    setStatus("Abriendo Acerca de este juego: " + games.get(index)[1], false);
+                    openGameDetails(index);
                 });
                 LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2);
                 rowParams.bottomMargin = dp(7);
@@ -1405,7 +1408,293 @@ public class MainActivity extends Activity {
         updateAuthControls();
     }
 
-    /** Shows the transparent dot loader before opening the native join screen. */
+
+    private void openGameDetails(int gameIndex) {
+        if (gameIndex < 0 || gameIndex >= games.size()) {
+            Toast.makeText(this, "Selecciona un juego primero.", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        selectedGameIndex = gameIndex;
+        selectedServerInstanceId = null;
+        String[] game = games.get(gameIndex);
+
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout content = new LinearLayout(this);
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(16), dp(15), dp(16), dp(14));
+        content.setBackground(rounded(Color.rgb(19, 27, 39), Color.rgb(62, 83, 108), 16));
+
+        TextView heading = label("ACERCA DE ESTE JUEGO", 12, Color.rgb(255, 202, 105), true);
+        heading.setPadding(0, 0, 0, dp(9));
+        content.addView(heading);
+
+        ImageView thumbnail = image(gameThumbnail(game), -1, 170, "Miniatura de " + game[1]);
+        thumbnail.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        thumbnail.setBackground(rounded(Color.rgb(34, 48, 65), Color.rgb(83, 119, 153), 12));
+        thumbnail.setClipToOutline(true);
+        content.addView(thumbnail, new LinearLayout.LayoutParams(-1, dp(170)));
+
+        TextView title = label(game[1], 21, Color.WHITE, true);
+        title.setPadding(0, dp(12), 0, dp(4));
+        content.addView(title);
+        String description = game.length > 2 && !game[2].trim().isEmpty()
+                ? game[2] : "Explora esta experiencia de Robad.";
+        TextView details = label(description, 13, Color.rgb(190, 205, 222), false);
+        content.addView(details);
+        String online = game.length > 3 ? game[3] : "0";
+        TextView players = label("Jugadores conectados: " + online, 11,
+                Color.rgb(150, 184, 211), false);
+        players.setPadding(0, dp(8), 0, dp(12));
+        content.addView(players);
+
+        Button servers = actionButton(offlineMode ? "Jugar sin conexión" : "Lista de servidores activos",
+                Color.rgb(33, 143, 95));
+        servers.setOnClickListener(v -> {
+            dialog.dismiss();
+            if (offlineMode) {
+                selectedServerInstanceId = "offline";
+                launchSelectedGame();
+            } else {
+                openGameServers(gameIndex);
+            }
+        });
+        content.addView(servers, new LinearLayout.LayoutParams(-1, dp(49)));
+
+        Button close = actionButton("Volver", Color.rgb(68, 78, 94));
+        close.setOnClickListener(v -> dialog.dismiss());
+        LinearLayout.LayoutParams closeParams = new LinearLayout.LayoutParams(-1, dp(43));
+        closeParams.topMargin = dp(7);
+        content.addView(close, closeParams);
+
+        dialog.setContentView(content);
+        dialog.setCancelable(true);
+        dialog.show();
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels - dp(28), dp(440)),
+                    WindowManager.LayoutParams.WRAP_CONTENT);
+        }
+    }
+
+    private void openGameServers(int gameIndex) {
+        if (offlineMode) {
+            selectedServerInstanceId = "offline";
+            selectedGameIndex = gameIndex;
+            launchSelectedGame();
+            return;
+        }
+        if (!apiReady || apiBase == null || apiToken == null) {
+            requireApiSession();
+            return;
+        }
+        if (gameIndex < 0 || gameIndex >= games.size()) return;
+        selectedGameIndex = gameIndex;
+        selectedServerInstanceId = null;
+        String gameId = games.get(gameIndex)[0];
+
+        Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(14), dp(14), dp(14), dp(12));
+        root.setBackground(rounded(Color.rgb(16, 23, 34), Color.rgb(62, 83, 108), 16));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = label("SERVIDORES ACTIVOS", 18, Color.WHITE, true);
+        header.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+        Button refresh = actionButton("Actualizar", Color.rgb(46, 90, 130));
+        refresh.setTextSize(11);
+        header.addView(refresh);
+        root.addView(header);
+
+        TextView status = label("Buscando servidores de " + games.get(gameIndex)[1] + "…",
+                12, Color.rgb(177, 195, 215), false);
+        status.setPadding(0, dp(5), 0, dp(9));
+        root.addView(status);
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout serverList = new LinearLayout(this);
+        serverList.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(serverList);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        Button create = actionButton("＋  Crear un servidor nuevo", Color.rgb(29, 137, 91));
+        LinearLayout.LayoutParams createParams = new LinearLayout.LayoutParams(-1, dp(49));
+        createParams.topMargin = dp(9);
+        root.addView(create, createParams);
+
+        Button close = actionButton("Cerrar", Color.rgb(65, 73, 88));
+        LinearLayout.LayoutParams closeParams = new LinearLayout.LayoutParams(-1, dp(42));
+        closeParams.topMargin = dp(6);
+        root.addView(close, closeParams);
+
+        dialog.setContentView(root);
+        dialog.setCancelable(true);
+        dialog.show();
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels - dp(20), dp(480)),
+                    Math.min(getResources().getDisplayMetrics().heightPixels - dp(50), dp(680)));
+        }
+
+        refresh.setOnClickListener(v -> refreshGameServers(gameIndex, gameId, dialog, serverList, status));
+        close.setOnClickListener(v -> dialog.dismiss());
+        create.setOnClickListener(v -> createGameServer(gameIndex, gameId, dialog, create));
+        refreshGameServers(gameIndex, gameId, dialog, serverList, status);
+    }
+
+    private void refreshGameServers(int gameIndex, String gameId, Dialog dialog,
+                                    LinearLayout serverList, TextView status) {
+        if (!apiReady || apiBase == null || apiToken == null) {
+            status.setText("Inicia sesión para consultar los servidores.");
+            return;
+        }
+        final String base = apiBase;
+        final String token = apiToken;
+        status.setText("Actualizando la lista de servidores…");
+        io.execute(() -> {
+            try {
+                JSONObject result = RobadApiClient.request(base,
+                        "/api/games/" + Uri.encode(gameId) + "/servers", "GET", null, token);
+                JSONArray servers = result.optJSONArray("servers");
+                runOnUiThread(() -> {
+                    if (isFinishing() || !dialog.isShowing()) return;
+                    serverList.removeAllViews();
+                    int count = servers == null ? 0 : servers.length();
+                    status.setText(count == 1 ? "1 servidor activo · máximo 12 jugadores por servidor"
+                            : count + " servidores activos · máximo 12 jugadores por servidor");
+                    if (count == 0) {
+                        TextView empty = label("No hay servidores activos ahora mismo. Crea uno nuevo para empezar a jugar.", 13,
+                                Color.rgb(180, 197, 215), false);
+                        empty.setGravity(Gravity.CENTER);
+                        empty.setPadding(dp(12), dp(28), dp(12), dp(28));
+                        serverList.addView(empty, new LinearLayout.LayoutParams(-1, -2));
+                        return;
+                    }
+                    for (int i = 0; i < count; i++) {
+                        JSONObject server = servers.optJSONObject(i);
+                        if (server == null) continue;
+                        addGameServerCard(gameIndex, server, dialog, serverList);
+                    }
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || !dialog.isShowing()) return;
+                    serverList.removeAllViews();
+                    status.setText("No se pudo cargar la lista: " +
+                            (error.getMessage() == null ? "error de conexión" : error.getMessage()));
+                    TextView empty = label("Comprueba tu conexión y vuelve a actualizar.", 12,
+                            Color.rgb(180, 197, 215), false);
+                    empty.setPadding(0, dp(16), 0, dp(16));
+                    serverList.addView(empty);
+                });
+            }
+        });
+    }
+
+    private void addGameServerCard(int gameIndex, JSONObject server, Dialog dialog, LinearLayout list) {
+        String instanceId = server.optString("instanceId", "");
+        if (!instanceId.matches("[A-Za-z0-9._-]{1,100}")) return;
+        int players = Math.max(0, server.optInt("playerCount", 0));
+        int maxPlayers = Math.max(1, Math.min(12, server.optInt("maxPlayers", 12)));
+
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(11), dp(10), dp(11), dp(10));
+        card.setBackground(rounded(Color.rgb(27, 38, 53), Color.rgb(58, 80, 106), 12));
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(-1, -2);
+        cardParams.bottomMargin = dp(8);
+
+        TextView name = label(server.optString("name", "Servidor activo"), 15, Color.WHITE, true);
+        card.addView(name);
+        TextView occupancy = label(players + " de " + maxPlayers + " jugadores", 11,
+                Color.rgb(177, 197, 218), false);
+        occupancy.setPadding(0, dp(3), 0, dp(7));
+        card.addView(occupancy);
+
+        LinearLayout avatars = new LinearLayout(this);
+        avatars.setGravity(Gravity.CENTER_VERTICAL);
+        JSONArray roster = server.optJSONArray("players");
+        int shown = Math.min(roster == null ? 0 : roster.length(), 12);
+        for (int i = 0; i < shown; i++) {
+            JSONObject player = roster.optJSONObject(i);
+            if (player == null) continue;
+            String username = player.optString("displayName",
+                    player.optString("username", "Jugador"));
+            String shirt = player.optString("shirtColor", "#416e9c");
+            int color;
+            try { color = Color.parseColor(shirt); }
+            catch (Exception invalidColor) { color = Color.rgb(65, 110, 156); }
+            TextView avatar = label(username.isEmpty() ? "?" :
+                    username.substring(0, 1).toUpperCase(Locale.ROOT), 12, Color.WHITE, true);
+            avatar.setGravity(Gravity.CENTER);
+            avatar.setContentDescription("Avatar de " + username);
+            GradientDrawable circle = new GradientDrawable();
+            circle.setShape(GradientDrawable.OVAL);
+            circle.setColor(color);
+            circle.setStroke(dp(1), Color.rgb(205, 220, 236));
+            avatar.setBackground(circle);
+            LinearLayout.LayoutParams avatarParams = new LinearLayout.LayoutParams(dp(34), dp(34));
+            avatarParams.rightMargin = dp(5);
+            avatars.addView(avatar, avatarParams);
+        }
+        card.addView(avatars);
+
+        Button join = actionButton(players >= maxPlayers ? "Servidor lleno" : "Unirse",
+                players >= maxPlayers ? Color.rgb(75, 80, 91) : Color.rgb(34, 135, 91));
+        join.setEnabled(players < maxPlayers);
+        LinearLayout.LayoutParams joinParams = new LinearLayout.LayoutParams(-1, dp(42));
+        joinParams.topMargin = dp(9);
+        card.addView(join, joinParams);
+        join.setOnClickListener(v -> {
+            selectedGameIndex = gameIndex;
+            selectedServerInstanceId = instanceId;
+            dialog.dismiss();
+            launchSelectedGame();
+        });
+        list.addView(card, cardParams);
+    }
+
+    private void createGameServer(int gameIndex, String gameId, Dialog dialog, Button createButton) {
+        if (!apiReady || apiBase == null || apiToken == null) {
+            requireApiSession();
+            return;
+        }
+        final String base = apiBase;
+        final String token = apiToken;
+        createButton.setEnabled(false);
+        createButton.setText("Creando servidor…");
+        io.execute(() -> {
+            try {
+                JSONObject result = RobadApiClient.request(base,
+                        "/api/games/" + Uri.encode(gameId) + "/servers", "POST", new JSONObject(), token);
+                String instanceId = result.optString("instanceId", "");
+                if (!instanceId.matches("[A-Za-z0-9._-]{1,100}")) {
+                    throw new java.io.IOException("Robad no devolvió un identificador de servidor válido.");
+                }
+                runOnUiThread(() -> {
+                    if (isFinishing()) return;
+                    selectedGameIndex = gameIndex;
+                    selectedServerInstanceId = instanceId;
+                    if (dialog.isShowing()) dialog.dismiss();
+                    launchSelectedGame();
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (isFinishing()) return;
+                    createButton.setEnabled(true);
+                    createButton.setText("＋  Crear un servidor nuevo");
+                    Toast.makeText(this, error.getMessage() == null
+                            ? "No se pudo crear el servidor." : error.getMessage(), Toast.LENGTH_LONG).show();
+                });
+            }
+        });
+    }
+
     private void launchSelectedGame() {
         if ((!offlineMode && (!connected || loggedInUser == null || activePassword == null)) ||
                 selectedGameIndex < 0 || selectedGameIndex >= games.size()) {
@@ -1518,6 +1807,8 @@ public class MainActivity extends Activity {
         String gameId = selectedGame[0];
         Intent intent = new Intent(this, GameNativeActivity.class);
         intent.putExtra("game_id", gameId);
+        intent.putExtra("server_instance_id", offlineMode ? "offline"
+                : (selectedServerInstanceId == null ? "default" : selectedServerInstanceId));
         intent.putExtra("game_title", selectedGame.length > 1 ? selectedGame[1] : "Partida FlingEngine");
         intent.putExtra("game_thumbnail_res", gameThumbnail(selectedGame));
         intent.putExtra("server_host", "127.0.0.1");
