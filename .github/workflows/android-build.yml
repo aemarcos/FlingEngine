@@ -1,5 +1,5 @@
 name: Build Robad Android APK
-# Build 0.5.38 with offline stabilization and live 3D profile avatar.
+# Build 0.5.39 with offline stabilization and live 3D profile avatar.
 
 on:
   workflow_dispatch:
@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   build-android:
-    name: Compile Robad 0.5.38 Android APK (Java + C++ NDK)
+    name: Compile Robad 0.5.39 Android APK (Java + C++ NDK)
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -110,7 +110,7 @@ jobs:
             echo "FLINGENGINE_KEY_PASSWORD=$FLINGENGINE_KEYSTORE_PASSWORD"
           } >> "$GITHUB_ENV"
 
-      - name: Compile Robad 0.5.38 debug APK, signed release APK and Play-ready Android App Bundle
+      - name: Compile Robad 0.5.39 debug APK, signed release APK and Play-ready Android App Bundle
         run: bash ./gradlew --no-daemon --stacktrace clean assembleDebug assembleRelease bundleRelease
 
       - name: Publish only the Android APK to the Robad GitHub Release
@@ -126,14 +126,14 @@ jobs:
             echo "Skipping stale APK publication: workflow commit $GITHUB_SHA is not branch head $REMOTE_HEAD."
             exit 0
           fi
-          TAG="v0.5.38-fling-control-academy"
+          TAG="v0.5.39-fling-audio-respawn"
           APK_SOURCE="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
           test -n "$APK_SOURCE"
-          APK_ASSET="$RUNNER_TEMP/Robad-v0.5.38-Android.apk"
+          APK_ASSET="$RUNNER_TEMP/Robad-v0.5.39-Android.apk"
           cp "$APK_SOURCE" "$APK_ASSET"
           NOTES="$RUNNER_TEMP/robad-release-notes.md"
           cat > "$NOTES" <<'EOF'
-          ## Novedades Robad 0.5.38
+          ## Novedades Robad 0.5.39
           
           - Nuevo juego offline: Academia Fling Control, con pista de entrenamiento, impulsor móvil de impacto real, zona de aterrizaje y panel de instrucciones por etapas.
           - El tutorial avanza al entrar en Fling, enseña a dirigir el avatar con el joystick y explica la recuperación de 0,8 segundos.
@@ -151,6 +151,8 @@ jobs:
           - Recuperación de 0.8 segundos con movimiento disponible; el torso aporta el impulso físico para levantarse.
           - Rotación de cuerpo integrada con cuaterniones para evitar giros defectuosos al cambiar de eje.
           - Foto de perfil reemplazada por una vista OpenGL 3D en tiempo real usando la misma malla del avatar del juego.
+          - Se incorporan los sonidos suministrados: Action Jump al saltar con éxito, Splat al activar Fling y Oof al morir, caer fuera del mapa o regenerar.
+          - La Academia Fling Control incluye el botón REGENERAR y reinicia personaje e impulsor para repetir el recorrido.
           - Se conserva la vista 3D del perfil, el sonido de pasos, los mundos offline, la casa de avatar y la pantalla de carga.
           
           
@@ -158,7 +160,7 @@ jobs:
           Las colisiones locales y online usan el mismo sistema de rotación rígida y recuperación del equilibrio.
           EOF
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.38 · Fling Control Academy" --notes-file "$NOTES" --prerelease || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.39 · Fling Audio & Respawn" --notes-file "$NOTES" --prerelease || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
           fi
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.38 · Fling Control Academy" --notes-file "$NOTES" --prerelease
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.39 · Fling Audio & Respawn" --notes-file "$NOTES" --prerelease
           gh release upload "$TAG" "$APK_ASSET" --repo "$GITHUB_REPOSITORY" --clobber
