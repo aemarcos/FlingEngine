@@ -194,8 +194,18 @@ void callActivityVoid(android_app* app, const char* methodName) {
     jclass cls = activity ? env->GetObjectClass(activity) : nullptr;
     if (!cls) { clearJniException(env); return; }
     jmethodID method = env->GetMethodID(cls, methodName, "()V");
-    if (method) env->CallVoidMethod(activity, method);
-    clearJniException(env);
+    if (!method) {
+        LOGW("JNI activity callback not found: %s", methodName);
+        clearJniException(env);
+        env->DeleteLocalRef(cls);
+        return;
+    }
+    env->CallVoidMethod(activity, method);
+    if (env->ExceptionCheck()) {
+        LOGW("JNI activity callback threw an exception: %s", methodName);
+        env->ExceptionDescribe();
+        env->ExceptionClear();
+    }
     env->DeleteLocalRef(cls);
 }
 
@@ -2306,6 +2316,7 @@ void android_main(struct android_app* app) {
             gs.resetQueued = true;
         }
         if (gs.resetQueued) {
+            LOGI("Gameplay audio event: Oof / regenerate");
             callActivityVoid(app, "playDeathSound");
             gs.player.resetToSpawn(gs.spawnPosition);
             gs.flingSystem.reset();
@@ -2318,6 +2329,7 @@ void android_main(struct android_app* app) {
         }
         if (gs.jumpQueued) {
             if (gs.player.tryJump(gs.world)) {
+                LOGI("Gameplay audio event: Action Jump");
                 callActivityVoid(app, "playJumpSound");
             }
             gs.jumpQueued = false;
@@ -2345,6 +2357,7 @@ void android_main(struct android_app* app) {
                 gs.offlineMurder.phase == OfflineMurderPhase::Playing &&
                 !gs.offlineMurder.playerAlive;
         if (gs.player.body.position.y < -60.f && !eliminatedInMurderRound) {
+            LOGI("Gameplay audio event: Oof / void recovery");
             LOGI("player fell below the void recovery plane; returning to this game's spawn");
             callActivityVoid(app, "playDeathSound");
             gs.player.resetToSpawn(gs.spawnPosition);
@@ -2364,6 +2377,7 @@ void android_main(struct android_app* app) {
 
         if (gs.player.anim.state() == AnimState::Flinging &&
                 gs.previousAnimState != AnimState::Flinging) {
+            LOGI("Gameplay audio event: Fling Splat");
             callActivityVoid(app, "playFlingSound");
             if (gs.net.isConnected()) {
                 gs.net.send({proto::MsgType::FlingEvent, gs.player.playerName});
