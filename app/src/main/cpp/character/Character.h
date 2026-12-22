@@ -22,6 +22,8 @@ public:
     RigidBody body;
     AnimationController anim;
     CharacterTool equippedTool = CharacterTool::None;
+    // Accumulated pressure from sustained contact with other avatars.
+    float collisionPressure = 0.f;
 
     // Classic 2014 palette: yellow head/arms, blue shirt, green legs.
     Vec3 headColor{1.00f, 0.78f, 0.12f};
@@ -284,6 +286,7 @@ public:
         body.position = spawnPosition;
         anim.reset();
         equippedTool = CharacterTool::None;
+        collisionPressure = 0.f;
         toolAttackTimer_ = 0.f;
         jumpGraceTimer_ = 0.f;
         facingYaw = 0.f;
@@ -300,11 +303,16 @@ public:
         }
         remoteTargetPosition_ = position;
         remoteTargetYaw_ = yawRadians;
-        body.velocity = {};
+        // Preserve the collision/Fling impulse while the remote avatar is in
+        // a physics-driven state. Normal remote poses remain network-smoothed.
+        if (!anim.isPhysicsDriven()) body.velocity = {};
     }
 
     void triggerRemoteFling() {
+        if (anim.isPhysicsDriven()) return;
         anim.triggerFling();
+        const Vec3 forward{std::sin(facingYaw), 0.f, std::cos(facingYaw)};
+        body.velocity = forward * 4.2f + Vec3{0.f, 4.6f, 0.f};
         body.angularVelocity = {3.8f, 7.2f, 2.6f};
     }
 
@@ -319,7 +327,7 @@ public:
     }
 
     void updateRemoteVisual(float dt, const PhysicsWorld& world) {
-        if (anim.state() != AnimState::Ragdoll) {
+        if (!anim.isPhysicsDriven()) {
             updateRemoteVisual(dt);
             return;
         }
@@ -362,7 +370,9 @@ public:
         const Vec3 delta = remoteTargetPosition_ - body.position;
         const float distance = delta.length();
         const float blend = 1.f - std::exp(-14.f * std::max(0.f, dt));
+        const Vec3 previousPosition = body.position;
         body.position = Vec3::lerp(body.position, remoteTargetPosition_, blend);
+        if (dt > 1e-4f) body.velocity = (body.position - previousPosition) / dt;
         float yawDelta = remoteTargetYaw_ - facingYaw;
         while (yawDelta > 3.14159265f) yawDelta -= 6.28318531f;
         while (yawDelta < -3.14159265f) yawDelta += 6.28318531f;
