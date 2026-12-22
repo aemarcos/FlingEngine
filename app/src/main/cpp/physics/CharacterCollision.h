@@ -55,7 +55,7 @@ inline CharacterContactResult resolveCharacterContact(
         separation = {1.f, 0.f, 0.f};
         distance = 1.f;
     }
-    const Vec3 normal = separation / distance; // from second character toward first
+    const Vec3 normal = separation * (1.f / distance); // from second character toward first
 
     const float invMassFirst = 1.f / std::max(0.01f, first.body.mass);
     const float invMassSecond = 1.f / std::max(0.01f, second.body.mass);
@@ -91,7 +91,7 @@ inline CharacterContactResult resolveCharacterContact(
         const Vec3 tangentVelocity = relativeVelocity - normal * Vec3::dot(relativeVelocity, normal);
         const float tangentSpeed = tangentVelocity.length();
         if (tangentSpeed > 1e-4f) {
-            const Vec3 tangent = tangentVelocity / tangentSpeed;
+            const Vec3 tangent = tangentVelocity * (1.f / tangentSpeed);
             const float frictionMagnitude = std::min(
                     tangentSpeed / invMassSum, normalImpulseMagnitude * 0.34f);
             const Vec3 frictionImpulse = -tangent * frictionMagnitude;
