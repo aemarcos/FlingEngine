@@ -356,6 +356,26 @@ int main() {
     }
     assert(pressureTriggered);
 
+    // A gentle static touch is not a forceful squeeze and must not build
+    // pressure until an idle pair is flung after waiting.
+    Character restingLeft;
+    Character restingRight;
+    restingLeft.resetToSpawn({-0.337f, 0.90f, 0.f});
+    restingRight.resetToSpawn({0.337f, 0.90f, 0.f});
+    FlingSystem restingLeftFling, restingRightFling;
+    bool restingPairFlung = false;
+    for (int i = 0; i < 300; ++i) {
+        restingLeft.body.position = {-0.337f, 0.90f, 0.f};
+        restingRight.body.position = {0.337f, 0.90f, 0.f};
+        const auto restingContact = resolveCharacterContact(
+                restingLeft, restingRight, restingLeftFling, restingRightFling, 1.f / 60.f);
+        restingPairFlung = restingPairFlung ||
+                restingContact.launchedFirst || restingContact.launchedSecond;
+    }
+    assert(!restingPairFlung);
+    assert(restingLeft.collisionPressure < 0.01f);
+    assert(restingRight.collisionPressure < 0.01f);
+
     // Avatars on different floors must not collide vertically.
     Character upperFloor;
     Character lowerFloor;
