@@ -378,8 +378,8 @@ private:
             restoringAxis = restoringAxis.normalized();
         }
 
-        float springStrength = offlineMode ? 30.f : 24.f;
-        float tiltDamping = offlineMode ? 14.f : 11.f;
+        float springStrength = offlineMode ? 36.f : 24.f;
+        float tiltDamping = offlineMode ? 15.f : 11.f;
         float yawDamping = 2.2f;
         if (state == AnimState::Flinging) {
             springStrength = offlineMode ? 10.5f : 8.5f;
