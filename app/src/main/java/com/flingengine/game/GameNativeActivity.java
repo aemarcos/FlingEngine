@@ -22,6 +22,8 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
 import android.media.AudioAttributes;
+import android.media.AudioManager;
+import android.media.MediaPlayer;
 import android.media.SoundPool;
 import android.util.Log;
 import android.util.Base64;
@@ -65,16 +67,10 @@ public class GameNativeActivity extends NativeActivity {
     private RobadVoiceChat voiceChat;
     private NativeTcpSocketProxy nativeTcpProxy;
     private SoundPool walkingSoundPool;
-    private SoundPool gameEffectsPool;
-    private int jumpSoundId;
-    private int flingSoundId;
-    private int deathSoundId;
-    private boolean jumpSoundLoaded;
-    private boolean flingSoundLoaded;
-    private boolean deathSoundLoaded;
-    private boolean pendingJumpSound;
-    private boolean pendingFlingSound;
-    private boolean pendingDeathSound;
+    private File jumpSoundFile;
+    private File flingSoundFile;
+    private File deathSoundFile;
+    private final ArrayList<MediaPlayer> activeGameplayPlayers = new ArrayList<>();
     private int walkingSoundId;
     private int walkingSoundStreamId;
     private boolean walkingSoundLoaded;
@@ -203,6 +199,7 @@ public class GameNativeActivity extends NativeActivity {
             }
         }
         super.onCreate(savedInstanceState);
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
         prepareWalkingSound();
         prepareGameplaySounds();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -328,101 +325,124 @@ public class GameNativeActivity extends NativeActivity {
         walkingSoundId = 0;
     }
 
-    /** Loads the three user-supplied one-shot gameplay sounds into a separate pool. */
+    /** Decode the compact supplied effects once; MediaPlayer handles each one-shot independently. */
     private void prepareGameplaySounds() {
         try {
-            AudioAttributes attributes = new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_GAME)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build();
-            gameEffectsPool = new SoundPool.Builder()
-                    .setMaxStreams(4)
-                    .setAudioAttributes(attributes)
-                    .build();
-            gameEffectsPool.setOnLoadCompleteListener((pool, sampleId, status) -> {
-                if (status != 0) {
-                    Log.w("RobadAudio", "No se pudo cargar un efecto de juego: " + sampleId + " / " + status);
-                    return;
-                }
-                if (sampleId == jumpSoundId) jumpSoundLoaded = true;
-                if (sampleId == flingSoundId) flingSoundLoaded = true;
-                if (sampleId == deathSoundId) deathSoundLoaded = true;
-                if (jumpSoundLoaded && pendingJumpSound) {
-                    pendingJumpSound = false;
-                    playGameplaySound(jumpSoundId);
-                }
-                if (flingSoundLoaded && pendingFlingSound) {
-                    pendingFlingSound = false;
-                    playGameplaySound(flingSoundId);
-                }
-                if (deathSoundLoaded && pendingDeathSound) {
-                    pendingDeathSound = false;
-                    playGameplaySound(deathSoundId);
-                }
-            });
-            jumpSoundId = loadGameplaySound("action-jump.mp3.b64", "robad-action-jump.mp3");
-            flingSoundId = loadGameplaySound("fling-splat.mp3.b64", "robad-fling-splat.mp3");
-            deathSoundId = loadGameplaySound("oof-death.mp3.b64", "robad-oof-death.mp3");
-            Log.i("RobadAudio", "Efectos de salto, Fling y muerte preparados.");
+            jumpSoundFile = loadGameplaySound("action-jump.mp3.b64", "robad-action-jump.mp3");
+            flingSoundFile = loadGameplaySound("fling-splat.mp3.b64", "robad-fling-splat.mp3");
+            deathSoundFile = loadGameplaySound("oof-death.mp3.b64", "robad-oof-death.mp3");
+            Log.i("RobadAudio", "Efectos preparados: Action Jump=" + jumpSoundFile.length()
+                    + " B, Splat=" + flingSoundFile.length()
+                    + " B, Oof=" + deathSoundFile.length() + " B.");
         } catch (Exception error) {
-            Log.w("RobadAudio", "No se pudieron preparar los efectos de juego", error);
+            Log.e("RobadAudio", "No se pudieron preparar los efectos de juego", error);
         }
     }
 
-    private int loadGameplaySound(String assetName, String cacheName) throws Exception {
+    private File loadGameplaySound(String assetName, String cacheName) throws Exception {
+        byte[] encoded;
         try (InputStream input = getAssets().open(assetName);
              ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             byte[] buffer = new byte[2048];
             int count;
             while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
-            byte[] audioBytes = Base64.decode(output.toByteArray(), Base64.DEFAULT);
-            File audioFile = new File(getCacheDir(), cacheName);
-            try (FileOutputStream file = new FileOutputStream(audioFile)) {
-                file.write(audioBytes);
-                file.flush();
-            }
-            return gameEffectsPool.load(audioFile.getAbsolutePath(), 1);
+            encoded = output.toByteArray();
+        }
+        byte[] audioBytes = Base64.decode(encoded, Base64.DEFAULT);
+        if (audioBytes.length < 128 ||
+                !(audioBytes[0] == 'I' && audioBytes[1] == 'D' && audioBytes[2] == '3')) {
+            throw new IllegalStateException("El recurso " + assetName + " no contiene un MP3 válido.");
+        }
+        File audioFile = new File(getCacheDir(), cacheName);
+        try (FileOutputStream file = new FileOutputStream(audioFile)) {
+            file.write(audioBytes);
+            file.flush();
+        }
+        if (!audioFile.isFile() || audioFile.length() != audioBytes.length) {
+            throw new IllegalStateException("No se pudo escribir el efecto " + cacheName);
+        }
+        return audioFile;
+    }
+
+    /** Play one short effect with Android's native decoder and release its player after completion. */
+    private void playGameplaySound(File audioFile, String soundName) {
+        if (audioFile == null || !audioFile.isFile() || isFinishing() || isDestroyed()) {
+            Log.w("RobadAudio", "Efecto no disponible: " + soundName);
+            return;
+        }
+        MediaPlayer player = new MediaPlayer();
+        try {
+            AudioAttributes attributes = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_GAME)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build();
+            player.setAudioAttributes(attributes);
+            player.setVolume(1.0f, 1.0f);
+            player.setOnPreparedListener(prepared -> {
+                if (isFinishing() || isDestroyed()) {
+                    releaseGameplayPlayer(prepared);
+                    return;
+                }
+                try {
+                    prepared.start();
+                    Log.i("RobadAudio", "Reproduciendo efecto: " + soundName);
+                } catch (IllegalStateException error) {
+                    Log.e("RobadAudio", "No se pudo iniciar " + soundName, error);
+                    releaseGameplayPlayer(prepared);
+                }
+            });
+            player.setOnCompletionListener(this::releaseGameplayPlayer);
+            player.setOnErrorListener((failed, what, extra) -> {
+                Log.e("RobadAudio", "Error del decodificador en " + soundName
+                        + " (what=" + what + ", extra=" + extra + ").");
+                releaseGameplayPlayer(failed);
+                return true;
+            });
+            activeGameplayPlayers.add(player);
+            player.setDataSource(audioFile.getAbsolutePath());
+            player.prepareAsync();
+        } catch (Exception error) {
+            Log.e("RobadAudio", "No se pudo reproducir " + soundName, error);
+            releaseGameplayPlayer(player);
         }
     }
 
-    private void playGameplaySound(int soundId) {
-        if (gameEffectsPool != null && soundId != 0) {
-            gameEffectsPool.play(soundId, 1.0f, 1.0f, 2, 0, 1.0f);
+    private void releaseGameplayPlayer(MediaPlayer player) {
+        activeGameplayPlayers.remove(player);
+        try {
+            player.release();
+        } catch (RuntimeException ignored) {
+            // The player may already have been released during Activity shutdown.
         }
     }
 
     /** Called only after the native controller confirms a real jump. */
     public void playJumpSound() {
-        ui.post(() -> {
-            if (jumpSoundLoaded) playGameplaySound(jumpSoundId);
-            else if (jumpSoundId != 0) pendingJumpSound = true;
-        });
+        ui.post(() -> playGameplaySound(jumpSoundFile, "Action Jump"));
     }
 
     /** Called on the frame the local avatar enters the real Fling physics state. */
     public void playFlingSound() {
-        ui.post(() -> {
-            if (flingSoundLoaded) playGameplaySound(flingSoundId);
-            else if (flingSoundId != 0) pendingFlingSound = true;
-        });
+        ui.post(() -> playGameplaySound(flingSoundFile, "Splat"));
     }
 
     /** Called when the local player dies, falls out of the world or regenerates. */
     public void playDeathSound() {
-        ui.post(() -> {
-            if (deathSoundLoaded) playGameplaySound(deathSoundId);
-            else if (deathSoundId != 0) pendingDeathSound = true;
-        });
+        ui.post(() -> playGameplaySound(deathSoundFile, "Oof"));
     }
 
     private void releaseGameplaySounds() {
-        if (gameEffectsPool != null) {
-            gameEffectsPool.release();
-            gameEffectsPool = null;
+        for (MediaPlayer player : new ArrayList<>(activeGameplayPlayers)) {
+            try {
+                player.release();
+            } catch (RuntimeException ignored) {
+                // Activity is shutting down; no further playback is required.
+            }
         }
-        jumpSoundLoaded = flingSoundLoaded = deathSoundLoaded = false;
-        pendingJumpSound = pendingFlingSound = pendingDeathSound = false;
-        jumpSoundId = flingSoundId = deathSoundId = 0;
+        activeGameplayPlayers.clear();
+        jumpSoundFile = null;
+        flingSoundFile = null;
+        deathSoundFile = null;
     }
 
     private void loadRobadDefaultAvatar() {
