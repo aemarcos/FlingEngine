@@ -102,8 +102,8 @@ inline CharacterContactResult resolveCharacterContact(
 
     // Pressure keeps accumulating while the pair remains compressed. Once
     // contact ends it decays, so an old collision cannot trigger a later Fling.
-    const float compressionLoad = 0.62f + closingSpeed * 0.52f
-                                + std::min(penetration, 0.20f) * 14.f;
+    const float compressionLoad = closingSpeed * 0.75f
+                                + std::max(0.f, penetration - 0.006f) * 8.0f;
     first.collisionPressure = std::min(8.f,
             first.collisionPressure + compressionLoad * dt);
     second.collisionPressure = std::min(8.f,
