@@ -45,10 +45,12 @@ assert.match(main, /openAvatarEditor\(\)/,
   'The native avatar action must open the 3D editor');
 assert.match(main, /YearInReviewActivity\.class/,
   'The Year in Review action must open the recap screen');
-assert.match(studio, /aemarcos_session=/,
-  'The native Studio WebView must use the current account session');
-assert.match(studio, /initial_view/,
-  'Studio must support opening directly at the selected editor panel');
+assert.doesNotMatch(studio, /\\bWebView\\b|aemarcos_session=|127\\.0\\.0\\.1:8081/,
+  'Robad Studio must be a native Android editor without a WebView or local website session');
+assert.match(studio, /StudioProjectStore/,
+  'The native editor must save and load local game projects');
+assert.match(studio, /ScriptService/,
+  'The native editor must run local Lua scripts');
 assert.match(avatarClient, /async function refreshAvatarPreviewCustomBody\(\)/,
   'The avatar editor must replace the classic preview with the equipped 3D GLB body');
 assert.match(avatarClient, /fitCustomAvatarToRobad\(cloneSkeleton\(gltf\.scene\), item\.id\)/,

@@ -32,14 +32,14 @@ assert.match(server, /app\.use\('\/vendor\/three', express\.static\(path\.join\(
   'Robad must expose its installed Three.js package locally');
 assert.match(startup, /! -d node_modules\/three/,
   'Termux startup must install Three.js if it is missing');
-assert.match(studioActivity, /FlingEngine_v0\.5\.15/,
-  'The Studio recovery screen must show the current Termux folder');
+assert.doesNotMatch(studioActivity, /\\bWebView\\b|FlingEngine_v0\\.5\\.15|127\\.0\\.0\\.1:8081/,
+  'The in-app Studio editor must no longer depend on a Termux folder or web server');
 
 assert.equal(pkg.version, '1.9.113',
   'Robad package must use a new version so the supervisor can detect an old running instance');
 assert.match(startup, /"version":"1\.9\.113"/,
   'Termux supervisor must recognize the new Robad server and reject older processes');
-assert.match(studioActivity, /ROBAD STUDIO  •  ROBAD 1\.9\.113/,
-  'Studio header must identify the updated server version');
+assert.match(studioActivity, /ROBAD STUDIO/,
+  'The native Studio screen must show its own editor header');
 
 console.log('Robad Studio local Three.js and sidecar version checks passed.');
