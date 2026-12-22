@@ -30,7 +30,7 @@ for (const gameId of ['obby-tower', 'obby-lava', 'obby-precision', 'avatar-house
 }
 
 const fling = read('app/src/main/cpp/physics/FlingSystem.h');
-assert.match(fling, /std::max\(body\.speed\(\), measuredVelocity\.length\(\)\) >= freeFlightSpeedThreshold/);
+assert.match(fling, /const bool excessiveFreeSpeed = totalImpactSpeed >= freeFlightSpeedThreshold/);
 assert.match(fling, /float impactSpeedThreshold = 8\.0f/);
 assert.match(fling, /float freeFlightSpeedThreshold = 15\.5f/);
 assert.match(fling, /diagonalEdgeContact/);

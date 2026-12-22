@@ -74,7 +74,7 @@ int main() {
     PhysicsWorld openWorld;
     Character fastPlayer;
     fastPlayer.body.position = {0.f, 8.f, 0.f};
-    fastPlayer.body.velocity = {15.5f, 0.f, 0.f};
+    fastPlayer.body.velocity = {18.5f, 0.f, 0.f};
     FlingSystem speedFling;
     fastPlayer.update(speedFling, openWorld, dt);
     const bool freeSpeedTriggered = fastPlayer.anim.state() == AnimState::Flinging;
