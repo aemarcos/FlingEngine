@@ -479,29 +479,29 @@ void setupOfflineWorld(GameState& gs) {
     } else if (gs.gameId == "classic-obby") {
         setupWorld(gs.world);
     } else if (gs.gameId == "fling-control-training") {
-        addBlock(gs.world, "fling_training_ground", {60.f, -0.30f, -8.f},
-                 {100.f, 0.30f, 40.f}, {0.22f, 0.55f, 0.27f});
+        addBlock(gs.world, "fling_training_ground", {0.f, -0.30f, 60.f},
+                 {40.f, 0.30f, 100.f}, {0.22f, 0.55f, 0.27f});
         addBlock(gs.world, "fling_training_start", {0.f, 0.05f, 0.f},
-                 {7.f, 0.05f, 5.f}, {0.12f, 0.47f, 0.92f});
-        addBlock(gs.world, "fling_training_pusher", {-7.f, 1.20f, 0.f},
-                 {0.55f, 1.15f, 1.75f}, {0.98f, 0.47f, 0.12f});
-        gs.world.setBlockMotion("fling_training_pusher", {14.5f, 0.f, 0.f});
+                 {5.f, 0.05f, 7.f}, {0.12f, 0.47f, 0.92f});
+        addBlock(gs.world, "fling_training_pusher", {0.f, 1.20f, -7.f},
+                 {1.75f, 1.15f, 0.55f}, {0.98f, 0.47f, 0.12f});
+        gs.world.setBlockMotion("fling_training_pusher", {0.f, 0.f, 14.5f});
         for (int i = 0; i < 6; ++i) {
-            const float x = 13.f + static_cast<float>(i) * 10.f;
+            const float z = 13.f + static_cast<float>(i) * 10.f;
             const std::string marker = "fling_training_lane_" + std::to_string(i);
-            addBlock(gs.world, marker.c_str(), {x, 0.015f, 0.f},
-                     {2.2f, 0.015f, 0.22f}, {0.15f, 0.68f, 0.92f}, false);
+            addBlock(gs.world, marker.c_str(), {0.f, 0.015f, z},
+                     {0.22f, 0.015f, 2.2f}, {0.15f, 0.68f, 0.92f}, false);
         }
-        addBlock(gs.world, "fling_training_landing_pad", {108.f, 0.09f, -13.f},
-                 {42.f, 0.09f, 10.f}, {0.16f, 0.77f, 0.39f});
-        addBlock(gs.world, "fling_training_beacon_left", {69.f, 2.8f, -13.f},
+        addBlock(gs.world, "fling_training_landing_pad", {0.f, 0.09f, 108.f},
+                 {12.f, 0.09f, 42.f}, {0.16f, 0.77f, 0.39f});
+        addBlock(gs.world, "fling_training_beacon_left", {-12.f, 2.8f, 69.f},
                  {0.28f, 2.8f, 0.28f}, {0.12f, 0.78f, 0.55f}, false,
                  PrimitiveShape::Cylinder);
-        addBlock(gs.world, "fling_training_beacon_right", {147.f, 2.8f, -13.f},
+        addBlock(gs.world, "fling_training_beacon_right", {12.f, 2.8f, 147.f},
                  {0.28f, 2.8f, 0.28f}, {0.12f, 0.78f, 0.55f}, false,
                  PrimitiveShape::Cylinder);
-        addBlock(gs.world, "fling_training_beacon_top", {108.f, 5.7f, -13.f},
-                 {39.f, 0.18f, 0.28f}, {0.12f, 0.78f, 0.55f}, false);
+        addBlock(gs.world, "fling_training_beacon_top", {0.f, 5.7f, 108.f},
+                 {0.28f, 0.18f, 39.f}, {0.12f, 0.78f, 0.55f}, false);
     } else if (gs.gameId == "obby-tower") {
         addBlock(gs.world, "tower_start", {0.f, -0.02f, -5.f}, {2.0f, 0.08f, 2.0f}, {0.18f, 0.56f, 0.94f});
         for (int i = 0; i < 24; ++i) {
@@ -618,8 +618,8 @@ void publishFlingControlTutorialStep(GameState& gs, android_app* app, int step) 
     };
     static const char* instructions[] = {
         "Quédate en la plataforma azul. El impulsor naranja se acerca y su choque real iniciará el Fling. El joystick izquierdo controla tu movimiento.",
-        "¡Ya estás en el aire! Mantén el joystick izquierdo hacia delante, en dirección a la pista verde. Izquierda y derecha corrigen el lado; arriba y abajo ajustan la profundidad respecto a la cámara.",
-        "Haz correcciones pequeñas mientras vuelas. La pista verde queda delante y un poco más allá de tu trayectoria inicial. Guía el avatar hacia ella sin borrar el impulso del choque.",
+        "¡Ya estás en el aire! Mantén el joystick izquierdo hacia delante, en dirección a la pista verde. Izquierda y derecha corrigen el lado; adelante y atrás ajustan la profundidad respecto a la cámara.",
+        "Haz correcciones pequeñas mientras vuelas. La pista verde queda justo delante de la plataforma azul. Guía el avatar hacia ella sin borrar el impulso del choque.",
         "Al aterrizar empieza la recuperación de 0,8 segundos. Puedes volver a moverte durante ella; después podrás repetir la práctica.",
         "Has practicado el control del Fling. Pulsa RESET para reiniciar el impulsor y volver a intentarlo."
     };
@@ -631,8 +631,8 @@ void resetFlingControlTraining(GameState& gs, android_app* app) {
     if (gs.gameId != "fling-control-training") return;
     gs.player.resetToSpawn(gs.spawnPosition);
     gs.flingSystem.reset();
-    gs.world.setBlockPosition("fling_training_pusher", {-7.f, 1.20f, 0.f});
-    gs.world.setBlockMotion("fling_training_pusher", {14.5f, 0.f, 0.f});
+    gs.world.setBlockPosition("fling_training_pusher", {0.f, 1.20f, -7.f});
+    gs.world.setBlockMotion("fling_training_pusher", {0.f, 0.f, 14.5f});
     gs.jumpQueued = false;
     gs.previousAnimState = AnimState::Normal;
     gs.flingTutorialStep = -1;

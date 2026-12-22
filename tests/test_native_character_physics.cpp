@@ -173,19 +173,19 @@ int main() {
     // The offline Fling Control practice uses a genuine moving-block impact.
     PhysicsWorld trainingWorld;
     Block trainingFloor;
-    trainingFloor.center = {60.f, -0.30f, -8.f};
-    trainingFloor.halfExtents = {100.f, 0.30f, 40.f};
+    trainingFloor.center = {0.f, -0.30f, 60.f};
+    trainingFloor.halfExtents = {40.f, 0.30f, 100.f};
     trainingWorld.addBlock(trainingFloor);
     Block trainingStart;
     trainingStart.center = {0.f, 0.05f, 0.f};
-    trainingStart.halfExtents = {7.f, 0.05f, 5.f};
+    trainingStart.halfExtents = {5.f, 0.05f, 7.f};
     trainingWorld.addBlock(trainingStart);
     Block trainingPusher;
     trainingPusher.id = "fling_training_pusher";
-    trainingPusher.center = {-7.f, 1.20f, 0.f};
-    trainingPusher.halfExtents = {0.55f, 1.15f, 1.75f};
+    trainingPusher.center = {0.f, 1.20f, -7.f};
+    trainingPusher.halfExtents = {1.75f, 1.15f, 0.55f};
     trainingWorld.addBlock(trainingPusher);
-    assert(trainingWorld.setBlockMotion("fling_training_pusher", {14.5f, 0.f, 0.f}));
+    assert(trainingWorld.setBlockMotion("fling_training_pusher", {0.f, 0.f, 14.5f}));
     Character trainee;
     trainee.resetToSpawn({0.f, 0.90f, 0.f});
     FlingSystem traineeFling;
@@ -199,10 +199,10 @@ int main() {
         }
     }
     assert(trainingImpactTriggered);
-    assert(trainee.body.velocity.x > 15.f);
-    assert(trainingWorld.setBlockPosition("fling_training_pusher", {-7.f, 1.20f, 0.f}));
-    assert(trainingWorld.setBlockMotion("fling_training_pusher", {14.5f, 0.f, 0.f}));
-    assert(std::fabs(trainingWorld.blocks()[2].center.x + 7.f) < 0.001f);
+    assert(trainee.body.velocity.z > 15.f);
+    assert(trainingWorld.setBlockPosition("fling_training_pusher", {0.f, 1.20f, -7.f}));
+    assert(trainingWorld.setBlockMotion("fling_training_pusher", {0.f, 0.f, 14.5f}));
+    assert(std::fabs(trainingWorld.blocks()[2].center.z + 7.f) < 0.001f);
 
     // Head, torso and arm spheres have stable, distinct collider identifiers.
     PhysicsWorld bodyPartWorld;
