@@ -1,0 +1,59 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const root = path.resolve(__dirname, '..');
+const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
+
+const audioB64 = read('app/src/main/assets/walking-roblox.mp3.b64').trim();
+const audio = Buffer.from(audioB64, 'base64');
+assert.ok(audio.length > 4000, 'the supplied walk loop must be embedded as a playable asset');
+assert.equal(audio.subarray(0, 3).toString('ascii'), 'ID3', 'walk asset must remain an MP3');
+
+const activity = read('app/src/main/java/com/flingengine/game/GameNativeActivity.java');
+assert.match(activity, /new SoundPool\.Builder\(\)/);
+assert.match(activity, /pool\.play\(walkingSoundId, 0\.62f, 0\.62f, 1, -1, 1\.0f\)/,
+  'walking sample must loop until the native engine stops it');
+assert.match(activity, /public void startWalkingSound\(\)/);
+assert.match(activity, /public void stopWalkingSound\(\)/);
+assert.match(activity, /\/servers\/rotate/);
+assert.match(activity, /5L \* 60L \* 1000L/);
+assert.match(activity, /rotatingToReplacementServer/);
+
+const nativeMain = read('app/src/main/cpp/main.cpp');
+assert.match(nativeMain, /shouldPlayWalkingSound/);
+assert.match(nativeMain, /callActivityVoid\(app, shouldPlayWalkingSound \? "startWalkingSound" : "stopWalkingSound"\)/);
+assert.match(nativeMain, /frameIntervalMs = gs\.graphicsQuality == 0 \? 33 : \(gs\.graphicsQuality == 1 \? 25 : 16\)/);
+assert.match(nativeMain, /APP_CMD_GAINED_FOCUS/);
+for (const gameId of ['obby-tower', 'obby-lava', 'obby-precision', 'avatar-house']) {
+  assert.ok(nativeMain.includes('"'+gameId+'"'), 'native offline world missing: '+gameId);
+}
+
+const fling = read('app/src/main/cpp/physics/FlingSystem.h');
+assert.match(fling, /std::max\(body\.speed\(\), measuredVelocity\.length\(\)\) >= freeFlightSpeedThreshold/);
+assert.match(fling, /float baseImpulseStrength = 640\.f/);
+assert.doesNotMatch(fling, /Math\.random|rand\s*\(/, 'Fling trigger must be deterministic');
+
+const character = read('app/src/main/cpp/character/Character.h');
+assert.match(character, /Upright stabilizer/);
+assert.match(character, /body\.angularVelocity \*= std::exp\(-12\.0f \* dt\)/);
+
+const home = read('app/src/main/java/com/flingengine/game/MainActivity.java');
+assert.match(home, /new RobadAvatarPreviewView\(this\)/);
+assert.match(home, /obby-tower/);
+assert.match(home, /obby-lava/);
+assert.match(home, /obby-precision/);
+const editorStart = home.indexOf('private void openAvatarEditor()');
+const editorEnd = home.indexOf('private void openNativeCatalog()', editorStart);
+assert.ok(editorStart >= 0 && editorEnd > editorStart);
+const editor = home.slice(editorStart, editorEnd);
+assert.match(editor, /GameNativeActivity\.class/);
+assert.match(editor, /avatar-house/);
+assert.doesNotMatch(editor, /RobadStudioActivity\.class/);
+
+const server = read('robad-platform/server.js');
+assert.match(server, /rotateAt: now \+ 7 \* 60 \* 60 \* 1000/);
+assert.match(server, /app\.post\('\/api\/games\/:id\/servers\/rotate'/);
+assert.match(server, /oldServer\.rotateTo = instanceId/);
+assert.match(server, /serverCreatedAt/);
+console.log('Robad walking audio, deterministic Fling, upright stabilizer, offline obbys, avatar house and seven-hour server rotation checks passed.');
