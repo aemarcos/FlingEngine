@@ -63,7 +63,6 @@ assert.match(character, /findSupportHeightBelow/);
 
 // Fling Control must be a real offline experience with a moving impactor,
 // a visible landing target and instructions driven by the native physics state.
-assert.match(home, /"fling-control-training",\s*"Academia Fling Control"/);
 assert.match(nativeMain, /gs\.gameId == "fling-control-training"/);
 assert.match(nativeMain, /fling_training_pusher/);
 assert.match(nativeMain, /setBlockMotion\("fling_training_pusher",\s*\{14\.5f/);
@@ -90,6 +89,7 @@ assert.match(camera, /shiftLockEnabled/);
 assert.match(camera, /characterFacingYawRadians/);
 
 const home = read('app/src/main/java/com/flingengine/game/MainActivity.java');
+assert.match(home, /"fling-control-training",\s*"Academia Fling Control"/);
 assert.match(home, /new RobadAvatar3DPreviewView\(this\)/);
 assert.doesNotMatch(home, /new RobadAvatarPreviewView\(this\)/);
 const preview3d = read('app/src/main/java/com/flingengine/game/RobadAvatar3DPreviewView.java');
