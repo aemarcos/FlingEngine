@@ -144,6 +144,10 @@ assert.match(fling, /maxLinearSpeed = 48\.f/);
 assert.match(fling, /cornerImpactMultiplier = 1\.18f/);
 
 const character = read('app/src/main/cpp/character/Character.h');
+assert.match(character, /collisionPressure/);
+assert.match(character, /triggerRemoteFling/);
+assert.match(character, /body\.velocity = forward \* 4\.2f/);
+assert.match(character, /if \(!anim\.isPhysicsDriven\(\)\) body\.velocity = \{\}/);
 assert.match(character, /applyUprightStabilizer\(dt, offlineMode, world\)/);
 assert.match(character, /setCameraFacing/);
 assert.match(character, /flingControlEnabled_/);
