@@ -23,6 +23,9 @@ public:
     }
 
     float yawRadians() const { return yaw_; }
+    // Camera yaw points from the character toward the camera, so the avatar
+    // faces the opposite direction, back toward the camera's view target.
+    float characterFacingYawRadians() const { return yaw_ + 3.14159265f; }
     float pitchRadians() const { return pitch_; }
 
     void setShiftLockEnabled(bool enabled) { shiftLockEnabled_ = enabled; }

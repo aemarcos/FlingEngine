@@ -1,4 +1,5 @@
 #include "../app/src/main/cpp/character/Character.h"
+#include "../app/src/main/cpp/engine/Camera.h"
 #include <cassert>
 #include <cmath>
 #include <iostream>
@@ -28,6 +29,48 @@ int main() {
     FlingSystem groundedFling;
     for (int i = 0; i < 60; ++i) grounded.update(groundedFling, world, 1.f / 60.f);
     assert(std::fabs(grounded.body.position.y - 0.90f) < 0.03f);
+
+    // A roof above the head must not hide the platform beneath the player's feet.
+    PhysicsWorld coveredWorld;
+    Block coveredFloor;
+    coveredFloor.center = {0.f, -0.25f, 0.f};
+    coveredFloor.halfExtents = {2.f, 0.25f, 2.f};
+    coveredWorld.addBlock(coveredFloor);
+    Block overheadRoof;
+    overheadRoof.center = {0.f, 2.55f, 0.f};
+    overheadRoof.halfExtents = {2.f, 0.15f, 2.f};
+    coveredWorld.addBlock(overheadRoof);
+    Character underRoof;
+    underRoof.resetToSpawn({0.f, 0.90f, 0.f});
+    float underRoofSupport = -100.f;
+    assert(coveredWorld.findSupportHeightBelow(0.f, 0.f, underRoof.body.radius,
+            0.f, underRoofSupport));
+    assert(std::fabs(underRoofSupport) < 0.001f);
+    assert(underRoof.tryJump(coveredWorld));
+    assert(underRoof.body.velocity.y > 0.f);
+
+    // A slightly offset avatar can still jump from a compact platform.
+    PhysicsWorld narrowWorld;
+    Block narrowPlatform;
+    narrowPlatform.center = {0.f, -0.25f, 0.f};
+    narrowPlatform.halfExtents = {0.25f, 0.25f, 0.25f};
+    narrowWorld.addBlock(narrowPlatform);
+    Character narrowPlatformPlayer;
+    narrowPlatformPlayer.resetToSpawn({0.32f, 0.90f, 0.32f});
+    assert(narrowPlatformPlayer.tryJump(narrowWorld));
+
+    // A roof top is a normal support surface and allows jumping while standing on it.
+    PhysicsWorld roofTopWorld;
+    Block roofTop;
+    roofTop.center = {0.f, 4.75f, 0.f};
+    roofTop.halfExtents = {1.5f, 0.25f, 1.5f};
+    roofTopWorld.addBlock(roofTop);
+    Character roofTopPlayer;
+    roofTopPlayer.resetToSpawn({0.f, 5.90f, 0.f});
+    assert(roofTopPlayer.tryJump(roofTopWorld));
+
+    Camera shiftLockCamera;
+    assert(std::fabs(shiftLockCamera.characterFacingYawRadians() - 3.14159265f) < 0.001f);
 
     // Offline player simulation must actively restore an upright standing pose.
     Character offlineStabilized;

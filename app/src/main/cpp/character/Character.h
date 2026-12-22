@@ -50,14 +50,16 @@ public:
     }
 
     bool tryJump(const PhysicsWorld& world) {
+        if (anim.isControlLocked() || body.velocity.y > 0.1f) return false;
         float supportTop = 0.f;
         const float feetY = body.position.y - body.height * 0.5f;
-        if (anim.isControlLocked() || body.velocity.y > 0.1f ||
-            !world.findSupportHeight(body.position.x, body.position.z, body.radius, supportTop) ||
-            std::fabs(feetY - supportTop) > 0.10f) {
-            return false;
-        }
-        body.position.y = supportTop + body.height * 0.5f;
+        const bool hasSupport = world.findSupportHeightBelow(
+                body.position.x, body.position.z, body.radius + 0.12f,
+                feetY, supportTop, nullptr, 0.14f);
+        const bool grounded = hasSupport && std::fabs(feetY - supportTop) <= 0.18f;
+        if (!grounded && jumpGraceTimer_ <= 0.f) return false;
+        if (grounded) body.position.y = supportTop + body.height * 0.5f;
+        jumpGraceTimer_ = 0.f;
         body.velocity.y = jumpSpeed;
         return true;
     }
@@ -91,13 +93,15 @@ public:
         const Vec3 previousPosition = body.position;
         const float previousFeetY = previousPosition.y - body.height * 0.5f;
         bool snappedToSupport = false;
+        if (flingingAtStart) jumpGraceTimer_ = 0.f;
 
         Vec3 supportVelocity{};
         if (!flingingAtStart) {
             float supportBefore = 0.f;
             const Block* supportBlock = nullptr;
-            const bool hasSupportBefore = world.findSupportHeight(
-                body.position.x, body.position.z, body.radius, supportBefore, &supportBlock);
+            const bool hasSupportBefore = world.findSupportHeightBelow(
+                body.position.x, body.position.z, body.radius, previousFeetY,
+                supportBefore, &supportBlock, 0.12f);
             if (hasSupportBefore && supportBlock) {
                 supportVelocity = supportBlock->pointVelocity(
                     {body.position.x, supportBefore, body.position.z});
@@ -105,6 +109,8 @@ public:
             const bool grounded = hasSupportBefore &&
                 std::fabs(previousFeetY - supportBefore) <= 0.085f &&
                 (body.velocity.y - supportVelocity.y) <= 0.15f;
+            if (grounded) jumpGraceTimer_ = JUMP_GRACE_DURATION;
+            else jumpGraceTimer_ = std::max(0.f, jumpGraceTimer_ - dt);
 
             const AnimState currentState = anim.state();
             if (currentState == AnimState::Normal || currentState == AnimState::GettingUp) {
@@ -149,8 +155,9 @@ public:
             const Block* supportAfterBlock = nullptr;
             const float nextFeetY = body.position.y - body.height * 0.5f;
             if (body.velocity.y <= 0.f &&
-                world.findSupportHeight(body.position.x, body.position.z, body.radius,
-                                        supportAfter, &supportAfterBlock) &&
+                world.findSupportHeightBelow(body.position.x, body.position.z, body.radius,
+                                             previousFeetY, supportAfter,
+                                             &supportAfterBlock, 0.12f) &&
                 previousFeetY >= supportAfter - 0.10f &&
                 nextFeetY <= supportAfter + 0.025f) {
                 body.position.y = supportAfter + body.height * 0.5f;
@@ -278,6 +285,7 @@ public:
         anim.reset();
         equippedTool = CharacterTool::None;
         toolAttackTimer_ = 0.f;
+        jumpGraceTimer_ = 0.f;
         facingYaw = 0.f;
         moveInput_ = {};
         gaitPhase_ = gaitBlend_ = runBlend_ = idleTime_ = 0.f;
@@ -332,7 +340,8 @@ public:
         }
         float support = 0.f;
         const float feet = body.position.y - body.height * 0.5f;
-        if (world.findSupportHeight(body.position.x, body.position.z, body.radius, support) &&
+        if (world.findSupportHeightBelow(body.position.x, body.position.z, body.radius,
+                                         feet, support, nullptr, 0.10f) &&
                 feet <= support + 0.06f && feet >= support - 0.22f &&
                 body.velocity.y <= 0.65f) {
             body.position.y = support + body.height * 0.5f;
@@ -417,8 +426,9 @@ private:
         // character before its restoring spring is applied.
         float supportTop = 0.f;
         const Block* supportBlock = nullptr;
-        if (world.findSupportHeight(body.position.x, body.position.z, body.radius,
-                                    supportTop, &supportBlock) && supportBlock) {
+        const float feetY = body.position.y - body.height * 0.5f;
+        if (world.findSupportHeightBelow(body.position.x, body.position.z, body.radius,
+                                         feetY, supportTop, &supportBlock, 0.12f) && supportBlock) {
             body.angularVelocity += supportBlock->angularVelocity * (0.35f * dt);
         }
 
@@ -455,7 +465,9 @@ private:
     }
 
     static constexpr float TOOL_ATTACK_DURATION = 0.46f;
+    static constexpr float JUMP_GRACE_DURATION = 0.12f;
     float toolAttackTimer_ = 0.f;
+    float jumpGraceTimer_ = 0.f;
     Vec3 moveInput_{};
     float gaitPhase_ = 0.f;
     float gaitBlend_ = 0.f;

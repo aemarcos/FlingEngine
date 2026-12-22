@@ -57,12 +57,16 @@ assert.match(renderer, /character\.rigidWorldMatrix\(\)/);
 assert.match(nativeMain, /gs\.player\.update\(gs\.flingSystem, gs\.world, dt, gs\.offlineMode\)/);
 assert.match(nativeMain, /isShiftLockTap/);
 assert.match(nativeMain, /advanceMovingBlocks\(dt\)/);
-assert.match(nativeMain, /setCameraFacing\(gs\.camera\.shiftLockEnabled\(\)/);
+assert.match(nativeMain, /setCameraFacing\(gs\.camera\.shiftLockEnabled\(\),\s*gs\.camera\.characterFacingYawRadians\(\)\)/);
+assert.match(nativeMain, /isJumpTap/);
+assert.match(character, /findSupportHeightBelow/);
+assert.match(character, /JUMP_GRACE_DURATION/);
 assert.match(renderer, /drawTouchControls\(stickX, stickZ, shiftLockEnabled\)/);
 assert.match(renderer, /Shift Lock toggle/);
 const camera = read('app/src/main/cpp/engine/Camera.h');
 assert.match(camera, /toggleShiftLock/);
 assert.match(camera, /shiftLockEnabled/);
+assert.match(camera, /characterFacingYawRadians/);
 
 const home = read('app/src/main/java/com/flingengine/game/MainActivity.java');
 assert.match(home, /new RobadAvatar3DPreviewView\(this\)/);

@@ -1284,6 +1284,54 @@ void resolveOfflineMurderBotActions(GameState& gs, android_app* app, float dt) {
     }
     murder.playerActionCooldown = std::max(0.f, murder.playerActionCooldown - dt);
 
+    // Let the Sheriff bot react before the assassin's contact-elimination pass.
+    // The beam uses the same visible tracer rendered for player-fired shots.
+    constexpr float SHERIFF_COUNTERFIRE_RANGE = 2.15f;
+    if (murder.sheriffBotIndex >= 0 &&
+            static_cast<size_t>(murder.sheriffBotIndex) < gs.offlineBots.size()) {
+        const size_t sheriffIndex = static_cast<size_t>(murder.sheriffBotIndex);
+        OfflineBot& sheriffBot = gs.offlineBots[sheriffIndex];
+        if (sheriffBot.alive && sheriffBot.characterIndex < gs.remotePlayers.size()) {
+            Vec3 killerPosition{};
+            bool killerAvailable = false;
+            if (murder.killerIsPlayer && murder.playerAlive) {
+                killerPosition = gs.player.body.position;
+                killerAvailable = true;
+            } else if (murder.killerBotIndex >= 0 &&
+                    static_cast<size_t>(murder.killerBotIndex) < gs.offlineBots.size()) {
+                const OfflineBot& killer = gs.offlineBots[static_cast<size_t>(murder.killerBotIndex)];
+                if (killer.alive && killer.characterIndex < gs.remotePlayers.size()) {
+                    killerPosition = gs.remotePlayers[killer.characterIndex].body.position;
+                    killerAvailable = true;
+                }
+            }
+
+            Character& sheriff = gs.remotePlayers[sheriffBot.characterIndex];
+            const float distance = killerAvailable
+                    ? horizontalDistance(sheriff.body.position, killerPosition)
+                    : 100000.f;
+            if (killerAvailable && distance <= SHERIFF_COUNTERFIRE_RANGE &&
+                    offlineMurderHasLineOfSight(gs.world, sheriff.body.position, killerPosition)) {
+                const Vec3 muzzle{sheriff.body.position.x,
+                                  sheriff.body.position.y + 1.18f,
+                                  sheriff.body.position.z};
+                const Vec3 targetPoint{killerPosition.x, killerPosition.y + 0.78f,
+                                       killerPosition.z};
+                gs.sheriffShotFrom = muzzle;
+                gs.sheriffShotTo = targetPoint;
+                gs.sheriffShotTimer = 0.22f;
+                sheriffBot.actionCooldown = 3.0f;
+                if (murder.killerIsPlayer) {
+                    eliminateOfflinePlayer(gs, app,
+                            "¡El Sheriff bot disparó y detuvo al asesino!");
+                } else if (murder.killerBotIndex >= 0) {
+                    eliminateOfflineBot(gs, static_cast<size_t>(murder.killerBotIndex), app,
+                            "¡El Sheriff bot disparó y detuvo al asesino!");
+                }
+            }
+        }
+    }
+
     for (size_t i = 0; i < gs.offlineBots.size(); ++i) {
         OfflineBot& bot = gs.offlineBots[i];
         if (!bot.alive || bot.actionCooldown > 0.f ||
@@ -1800,12 +1848,16 @@ int32_t onInput(struct android_app* app, AInputEvent* event) {
             const bool isResetTap = x > screenW * 0.78f && y < screenH * 0.23f;
             const bool isShiftLockTap = x > screenW * 0.76f &&
                                         y >= screenH * 0.26f && y <= screenH * 0.38f;
+            const bool isJumpTap = x > screenW * 0.76f && x < screenW * 0.94f &&
+                                   y > screenH * 0.70f && y < screenH * 0.96f;
             if (isChatTap) {
                 gs->chatQueued = true;
             } else if (isResetTap) {
                 gs->resetQueued = true;
             } else if (isShiftLockTap) {
                 gs->camera.toggleShiftLock();
+            } else if (isJumpTap) {
+                gs->jumpQueued = true;
             } else {
                 if (canMurderTap && x > screenW * 0.46f &&
                         y > screenH * 0.18f && y < screenH * 0.94f) {
@@ -1818,9 +1870,6 @@ int32_t onInput(struct android_app* app, AInputEvent* event) {
                     gs->cameraPointerId = pointerId;
                     gs->cameraLastX = x;
                     gs->cameraLastY = y;
-                } else if (!canMurderTap && x > screenW * 0.62f &&
-                           y > screenH * 0.56f) {
-                    gs->jumpQueued = true;
                 }
             }
         }
@@ -2164,7 +2213,8 @@ void android_main(struct android_app* app) {
         const bool offlineMurderSpectator = gs.offlineMurder.active &&
                 gs.offlineMurder.phase == OfflineMurderPhase::Playing &&
                 !gs.offlineMurder.playerAlive;
-        gs.player.setCameraFacing(gs.camera.shiftLockEnabled(), gs.camera.yawRadians());
+        gs.player.setCameraFacing(gs.camera.shiftLockEnabled(),
+                                  gs.camera.characterFacingYawRadians());
         gs.player.applyMoveInput(offlineMurderSpectator ? Vec3{} : moveWorld, dt);
         if (gs.resetQueued) {
             gs.player.resetToSpawn(gs.spawnPosition);

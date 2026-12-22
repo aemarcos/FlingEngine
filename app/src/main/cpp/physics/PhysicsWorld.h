@@ -90,6 +90,30 @@ public:
         return true;
     }
 
+    // Select the highest collidable surface at or below the character's feet.
+    // Roofs and ceilings above the player can never be mistaken for the floor.
+    bool findSupportHeightBelow(float x, float z, float radius, float feetY,
+                                float& outTopY, const Block** outBlock = nullptr,
+                                float maxAboveFeet = 0.12f) const {
+        float bestTop = -std::numeric_limits<float>::infinity();
+        const Block* bestBlock = nullptr;
+        const float safeRadius = std::max(0.f, radius);
+        const float allowedAbove = std::max(0.f, maxAboveFeet);
+        for (const auto& block : blocks_) {
+            if (!block.collidable) continue;
+            const float dx = std::max(0.f, std::fabs(x - block.center.x) - block.halfExtents.x);
+            const float dz = std::max(0.f, std::fabs(z - block.center.z) - block.halfExtents.z);
+            if ((dx * dx + dz * dz) > safeRadius * safeRadius) continue;
+            const float top = block.center.y + block.halfExtents.y;
+            if (top > feetY + allowedAbove || top <= bestTop) continue;
+            bestTop = top;
+            bestBlock = &block;
+        }
+        if (!std::isfinite(bestTop)) return false;
+        outTopY = bestTop;
+        if (outBlock) *outBlock = bestBlock;
+        return true;
+    }
 
     // Segment/AABB raycast for game visibility checks.
     bool raycast(const Vec3& from, const Vec3& to, float radius = 0.f) const {

@@ -56,6 +56,15 @@ contains(main, /murderTouchAimPitch/, 'Finger aiming must include vertical direc
 contains(main, /playerLobbyTeleportTimer/, 'An eliminated offline player must return to the lobby after the ragdoll moment.');
 contains(main, /setupOfflineMurderLobbyWorld/, 'The offline voting lobby must be separate from arena maps.');
 contains(main, /playerRole == OfflineMurderRole::Sheriff/, 'The assassin bot must prioritize a visible sheriff.');
+const botActionsStart = main.indexOf('void resolveOfflineMurderBotActions');
+const sheriffCounterfire = main.indexOf('SHERIFF_COUNTERFIRE_RANGE', botActionsStart);
+const assassinContactElimination = main.indexOf('if (closest < 1.42f)', botActionsStart);
+assert.ok(botActionsStart >= 0 && sheriffCounterfire > botActionsStart &&
+          assassinContactElimination > sheriffCounterfire,
+  'Sheriff counterfire must run before the assassin contact-elimination pass.');
+assert.match(main, /gs\.sheriffShotFrom\s*=\s*muzzle/);
+assert.match(main, /gs\.sheriffShotTo\s*=\s*targetPoint/);
+assert.match(main, /gs\.sheriffShotTimer\s*=\s*0\.22f/);
 contains(activity, /createMurderMapThumbnail/, 'Map voting must show visual thumbnails.');
 contains(activity, /ELIGE UNA ZONA PARA VOTAR/, 'The voting area must be clearly labelled.');
 contains(server, /returnEliminatedPlayersToLobby/, 'The online server must return eliminated players to the lobby.');

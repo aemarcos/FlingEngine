@@ -1,5 +1,5 @@
 name: Build Robad Android APK
-# Build 0.5.36 with offline stabilization and live 3D profile avatar.
+# Build 0.5.37 with offline stabilization and live 3D profile avatar.
 
 on:
   workflow_dispatch:
@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   build-android:
-    name: Compile Robad 0.5.36 Android APK (Java + C++ NDK)
+    name: Compile Robad 0.5.37 Android APK (Java + C++ NDK)
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -110,7 +110,7 @@ jobs:
             echo "FLINGENGINE_KEY_PASSWORD=$FLINGENGINE_KEYSTORE_PASSWORD"
           } >> "$GITHUB_ENV"
 
-      - name: Compile Robad 0.5.36 debug APK, signed release APK and Play-ready Android App Bundle
+      - name: Compile Robad 0.5.37 debug APK, signed release APK and Play-ready Android App Bundle
         run: bash ./gradlew --no-daemon --stacktrace clean assembleDebug assembleRelease bundleRelease
 
       - name: Publish only the Android APK to the Robad GitHub Release
@@ -126,15 +126,20 @@ jobs:
             echo "Skipping stale APK publication: workflow commit $GITHUB_SHA is not branch head $REMOTE_HEAD."
             exit 0
           fi
-          TAG="v0.5.36-physical-fling-control"
+          TAG="v0.5.37-sheriff-counterfire-shiftlock-jump"
           APK_SOURCE="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
           test -n "$APK_SOURCE"
-          APK_ASSET="$RUNNER_TEMP/Robad-v0.5.36-Android.apk"
+          APK_ASSET="$RUNNER_TEMP/Robad-v0.5.37-Android.apk"
           cp "$APK_SOURCE" "$APK_ASSET"
           NOTES="$RUNNER_TEMP/robad-release-notes.md"
           cat > "$NOTES" <<'EOF'
-          ## Novedades Robad 0.5.36
+          ## Novedades Robad 0.5.37
           
+          - El Sheriff bot dispara antes de que el asesino pueda eliminarlo por contacto y se muestra el rayo de disparo.
+          - Shift Lock orienta el avatar en la dirección real de visión de la cámara; ya no queda mirando hacia atrás.
+          - El botón de salto tiene una zona táctil propia y funciona también como Sheriff o asesino.
+          - La detección del suelo ignora techos sobre los pies, permite saltar desde plataformas estrechas y reconoce tejados como superficies de apoyo.
+          - Se añade una breve tolerancia de salto al salir del borde de una plataforma.
           - La caída vertical ya no activa un giro artificial en el aire; el Fling se calcula con la velocidad relativa y el punto real de contacto.
           - Hitboxes soldadas de torso, cabeza y brazos durante el Fling y la recuperación, sin separar el avatar en piezas sueltas.
           - Fling Control permite dirigir el movimiento mientras el personaje está en el aire.
@@ -150,7 +155,7 @@ jobs:
           Las colisiones locales y online usan el mismo sistema de rotación rígida y recuperación del equilibrio.
           EOF
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.36 · Physical Fling Control & Shift Lock" --notes-file "$NOTES" --prerelease || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.37 · Sheriff Counterfire, Shift Lock & Jump" --notes-file "$NOTES" --prerelease || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
           fi
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.36 · Physical Fling Control & Shift Lock" --notes-file "$NOTES" --prerelease
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.37 · Sheriff Counterfire, Shift Lock & Jump" --notes-file "$NOTES" --prerelease
           gh release upload "$TAG" "$APK_ASSET" --repo "$GITHUB_REPOSITORY" --clobber
