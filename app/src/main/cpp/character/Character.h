@@ -372,7 +372,7 @@ public:
         const float blend = 1.f - std::exp(-14.f * std::max(0.f, dt));
         const Vec3 previousPosition = body.position;
         body.position = Vec3::lerp(body.position, remoteTargetPosition_, blend);
-        if (dt > 1e-4f) body.velocity = (body.position - previousPosition) / dt;
+        if (dt > 1e-4f) body.velocity = (body.position - previousPosition) * (1.f / dt);
         float yawDelta = remoteTargetYaw_ - facingYaw;
         while (yawDelta > 3.14159265f) yawDelta -= 6.28318531f;
         while (yawDelta < -3.14159265f) yawDelta += 6.28318531f;
