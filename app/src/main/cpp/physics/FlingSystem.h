@@ -17,9 +17,11 @@ public:
 
     // Moderate collisions now enter the stiff whole-body Fling state, while
     // ordinary 4.5-stud/s walking contacts stay below the trigger.
-    float impactSpeedThreshold = 4.7f;
+    float impactSpeedThreshold = 2.8f;
     float freeFlightSpeedThreshold = 11.5f;
-    float baseImpulseStrength = 640.f;
+    float impactImpulseScale = 1.65f;
+    float minimumImpactKick = 0.8f;
+    float cornerImpactMultiplier = 1.25f;
     float maxLinearSpeed = 58.f;
     float maxAngularSpeed = 28.f;
     float launchBlockGraceTime = 0.16f;
@@ -171,21 +173,30 @@ private:
             ? (outwardNormal + Vec3{0.f, 1.25f, 0.f}).normalized()
             : (outwardNormal * 1.15f + Vec3{0.f, 0.62f, 0.f}).normalized();
 
-        const float speedFactor = 0.90f + std::max(0.f, impactSpeed) * 0.28f;
-        const float cornerMultiplier = cornerImpact ? 1.65f : 1.0f;
-        const float strength = baseImpulseStrength * speedFactor * cornerMultiplier;
-        const Vec3 impulse = launchDirection * strength;
+        // Scale the impulse from measured impact speed and body mass. This
+        // creates a readable launch without injecting the same huge kick on
+        // every contact.
+        const float launchSpeed = std::min(maxLinearSpeed,
+            std::max(minimumImpactKick, impactSpeed * impactImpulseScale + minimumImpactKick)) *
+            (cornerImpact ? cornerImpactMultiplier : 1.f);
+        const Vec3 impulse = launchDirection * (body.mass * launchSpeed);
 
-        Vec3 offset = hit.contactPoint - body.position;
-        if (offset.length() < 0.05f) offset = {0.16f, 0.18f, 0.12f};
-        body.applyImpulse(impulse, offset);
+        Vec3 contactOffset = hit.contactPoint - body.position;
+        if (contactOffset.length() < 0.05f) {
+            contactOffset = -outwardNormal * body.radius + Vec3{0.f, 0.12f, 0.f};
+        }
+        body.applyImpulse(impulse, contactOffset);
 
-        // Contact offset supplies the main spin through the body's inertia.
-        // A small bias keeps near-centre hits visibly tumbling without turning
-        // every collision into a scripted full-speed spin.
-        const float spin = std::min(10.f, 2.f + impactSpeed * 0.35f) *
-                           (cornerImpact ? 1.12f : 0.90f);
-        body.angularVelocity += Vec3{spin * 0.28f, spin * 0.42f, -spin * 0.22f};
+        // Spin follows the actual contact side, rather than a fixed scripted
+        // XYZ rotation. The fallback covers nearly-centre face contacts.
+        Vec3 spinAxis = Vec3::cross(contactOffset, impulse).normalized();
+        if (spinAxis.length() < 0.001f) {
+            spinAxis = Vec3::cross(outwardNormal, Vec3{0.f, 1.f, 0.f}).normalized();
+        }
+        if (spinAxis.length() < 0.001f) spinAxis = {1.f, 0.f, 0.f};
+        const float spin = std::min(11.f, 1.2f + impactSpeed * 0.72f) *
+                           (cornerImpact ? 1.15f : 1.f);
+        body.angularVelocity += spinAxis * spin;
 
         clampSpeeds(body);
         launchedFromBlock_ = hit.block;
