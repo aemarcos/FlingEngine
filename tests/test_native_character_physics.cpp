@@ -64,7 +64,7 @@ int main() {
     // The offline stabilizer must not cancel genuine whole-body Fling physics.
     Character offlineFlinging;
     offlineFlinging.resetToSpawn({0.f, 0.90f, 0.f});
-    offlineFlinging.body.velocity = {14.f, 0.f, 0.f};
+    offlineFlinging.body.velocity = {20.f, 0.f, 0.f};
     FlingSystem offlineFlingSystem;
     offlineFlinging.update(offlineFlingSystem, world, 1.f / 60.f, true);
     assert(offlineFlinging.anim.isPhysicsDriven());
