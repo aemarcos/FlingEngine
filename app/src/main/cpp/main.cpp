@@ -2315,15 +2315,19 @@ void android_main(struct android_app* app) {
         }
         gs.player.update(gs.flingSystem, gs.world, dt, gs.offlineMode);
         updateFlingControlTraining(gs, app);
+        const float playerFeetY = gs.player.body.position.y - gs.player.body.height * 0.5f;
         float stepSupportTop = 0.f;
+        const bool hasStepSupport = gs.world.findSupportHeightBelow(
+            gs.player.body.position.x, gs.player.body.position.z,
+            gs.player.body.radius, playerFeetY, stepSupportTop, nullptr, 0.16f);
         const bool stepGrounded = gs.player.anim.state() == AnimState::Normal &&
-            gs.world.findSupportHeight(gs.player.body.position.x, gs.player.body.position.z,
-                                        gs.player.body.radius, stepSupportTop) &&
-            std::fabs((gs.player.body.position.y - gs.player.body.height * 0.5f) - stepSupportTop) < 0.13f &&
-            std::fabs(gs.player.body.velocity.y) < 0.30f;
-        const bool shouldPlayWalkingSound = stepGrounded &&
-            std::sqrt(gs.player.body.velocity.x * gs.player.body.velocity.x +
-                      gs.player.body.velocity.z * gs.player.body.velocity.z) > 0.45f;
+            hasStepSupport &&
+            std::fabs(playerFeetY - stepSupportTop) <= 0.16f &&
+            std::fabs(gs.player.body.velocity.y) < 0.45f;
+        const float horizontalWalkSpeed = std::sqrt(
+            gs.player.body.velocity.x * gs.player.body.velocity.x +
+            gs.player.body.velocity.z * gs.player.body.velocity.z);
+        const bool shouldPlayWalkingSound = stepGrounded && horizontalWalkSpeed > 0.25f;
         if (shouldPlayWalkingSound != gs.walkingSoundPlaying) {
             callActivityVoid(app, shouldPlayWalkingSound ? "startWalkingSound" : "stopWalkingSound");
             gs.walkingSoundPlaying = shouldPlayWalkingSound;

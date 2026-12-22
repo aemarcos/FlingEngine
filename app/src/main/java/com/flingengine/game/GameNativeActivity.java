@@ -260,7 +260,7 @@ public class GameNativeActivity extends NativeActivity {
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .build();
             walkingSoundPool = new SoundPool.Builder()
-                    .setMaxStreams(1)
+                    .setMaxStreams(2)
                     .setAudioAttributes(attributes)
                     .build();
             walkingSoundPool.setOnLoadCompleteListener((pool, sampleId, status) -> {
@@ -269,6 +269,7 @@ public class GameNativeActivity extends NativeActivity {
                     return;
                 }
                 walkingSoundLoaded = true;
+                Log.i("RobadAudio", "Bucle de pasos cargado correctamente (" + walkingSoundId + ").");
                 if (walkingSoundRequested) playWalkingSoundLoop();
             });
             walkingSoundId = walkingSoundPool.load(audioFile.getAbsolutePath(), 1);
@@ -280,7 +281,10 @@ public class GameNativeActivity extends NativeActivity {
     private void playWalkingSoundLoop() {
         if (walkingSoundPool == null || !walkingSoundLoaded || !walkingSoundRequested ||
                 walkingSoundStreamId != 0) return;
-        walkingSoundStreamId = walkingSoundPool.play(walkingSoundId, 0.62f, 0.62f, 1, -1, 1.0f);
+        walkingSoundStreamId = walkingSoundPool.play(walkingSoundId, 1.0f, 1.0f, 1, -1, 1.0f);
+        if (walkingSoundStreamId == 0) {
+            Log.w("RobadAudio", "SoundPool no pudo iniciar el bucle de pasos; se reintentará al siguiente cambio de movimiento.");
+        }
     }
 
     /** Native engine callback. The loop only runs while the player is walking on a surface. */

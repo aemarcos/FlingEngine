@@ -8,11 +8,14 @@ const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 const audioB64 = read('app/src/main/assets/walking-roblox.mp3.b64').trim();
 const audio = Buffer.from(audioB64, 'base64');
 assert.ok(audio.length > 4000, 'the supplied walk loop must be embedded as a playable asset');
+assert.ok(audio.length < 16000, 'walking loop must stay short enough for reliable SoundPool decoding');
 assert.equal(audio.subarray(0, 3).toString('ascii'), 'ID3', 'walk asset must remain an MP3');
 
 const activity = read('app/src/main/java/com/flingengine/game/GameNativeActivity.java');
 assert.match(activity, /new SoundPool\.Builder\(\)/);
-assert.match(activity, /walkingSoundPool\.play\(walkingSoundId, 0\.62f, 0\.62f, 1, -1, 1\.0f\)/,
+assert.match(activity, /\.setMaxStreams\(2\)/);
+assert.match(activity, /Bucle de pasos cargado correctamente/);
+assert.match(activity, /walkingSoundPool\.play\(walkingSoundId, 1\.0f, 1\.0f, 1, -1, 1\.0f\)/,
   'walking sample must loop until the native engine stops it');
 assert.match(activity, /public void startWalkingSound\(\)/);
 assert.match(activity, /public void stopWalkingSound\(\)/);
@@ -22,6 +25,8 @@ assert.match(activity, /rotatingToReplacementServer/);
 
 const nativeMain = read('app/src/main/cpp/main.cpp');
 assert.match(nativeMain, /shouldPlayWalkingSound/);
+assert.match(nativeMain, /findSupportHeightBelow\(/);
+assert.match(nativeMain, /horizontalWalkSpeed > 0\.25f/);
 assert.match(nativeMain, /callActivityVoid\(app, shouldPlayWalkingSound \? "startWalkingSound" : "stopWalkingSound"\)/);
 assert.match(nativeMain, /frameIntervalMs = gs\.graphicsQuality == 0 \? 33 : \(gs\.graphicsQuality == 1 \? 25 : 16\)/);
 assert.match(nativeMain, /APP_CMD_GAINED_FOCUS/);
