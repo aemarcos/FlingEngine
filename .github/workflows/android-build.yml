@@ -1,5 +1,5 @@
 name: Build Robad Android APK
-# Build 0.5.42 with preloaded SoundPool gameplay effects and decoder diagnostics.
+# Build 0.5.43 with the repaired Action Jump MP3 Base64 data and independent sound loading.
 
 on:
   workflow_dispatch:
@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   build-android:
-    name: Compile Robad 0.5.42 Android APK (Java + C++ NDK)
+    name: Compile Robad 0.5.43 Android APK (Java + C++ NDK)
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -116,7 +116,7 @@ jobs:
             echo "FLINGENGINE_KEY_PASSWORD=$FLINGENGINE_KEYSTORE_PASSWORD"
           } >> "$GITHUB_ENV"
 
-      - name: Compile Robad 0.5.42 debug APK, signed release APK and Play-ready Android App Bundle
+      - name: Compile Robad 0.5.43 debug APK, signed release APK and Play-ready Android App Bundle
         run: bash ./gradlew --no-daemon --stacktrace clean assembleDebug assembleRelease bundleRelease
 
       - name: Publish only the Android APK to the Robad GitHub Release
@@ -132,14 +132,14 @@ jobs:
             echo "Skipping stale APK publication: workflow commit $GITHUB_SHA is not branch head $REMOTE_HEAD."
             exit 0
           fi
-          TAG="v0.5.42-audio-soundpool"
+          TAG="v0.5.43-audio-base64-fix"
           APK_SOURCE="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
           test -n "$APK_SOURCE"
-          APK_ASSET="$RUNNER_TEMP/Robad-v0.5.42-Android.apk"
+          APK_ASSET="$RUNNER_TEMP/Robad-v0.5.43-Android.apk"
           cp "$APK_SOURCE" "$APK_ASSET"
           NOTES="$RUNNER_TEMP/robad-release-notes.md"
           cat > "$NOTES" <<'EOF'
-          ## Novedades Robad 0.5.42
+          ## Novedades Robad 0.5.43
           
           - Nuevo juego offline: Academia Fling Control, con pista de entrenamiento, impulsor móvil de impacto real, zona de aterrizaje y panel de instrucciones por etapas.
           - El tutorial avanza al entrar en Fling, enseña a dirigir el avatar con el joystick y explica la recuperación de 0,8 segundos.
@@ -157,7 +157,10 @@ jobs:
           - Recuperación de 0.8 segundos con movimiento disponible; el torso aporta el impulso físico para levantarse.
           - Rotación de cuerpo integrada con cuaterniones para evitar giros defectuosos al cambiar de eje.
           - Foto de perfil reemplazada por una vista OpenGL 3D en tiempo real usando la misma malla del avatar del juego.
-          - Action Jump, Splat y Oof se precargan en un único SoundPool compartido, con hasta ocho canales para evitar que los efectos compitan entre sí.
+          - Se corrige el archivo Base64 de Action Jump que estaba mal formado y bloqueaba la preparación de los tres efectos.
+          - Cada efecto se carga de forma independiente: un archivo defectuoso ya no puede dejar silenciosos los otros dos.
+          - El código exige Base64 canónico y valida la decodificación real de los MP3.
+          - Se conservan SoundPool compartido, STREAM_MUSIC y el botón PROBAR AUDIO de la Academia Fling Control.
           - Los efectos usan el canal multimedia STREAM_MUSIC de Android; el código espera la confirmación de decodificación antes de reproducir y pone en cola los sonidos que ocurren durante la carga.
           - Los registros distinguen archivo rechazado, error de decodificación, volumen multimedia en cero e inicio real del flujo de audio.
           - Los MP3 se validan buscando cuadros MPEG Layer III reales, no solo la etiqueta ID3.
@@ -170,7 +173,7 @@ jobs:
           Las colisiones locales y online usan el mismo sistema de rotación rígida y recuperación del equilibrio.
           EOF
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.42 · Audio SoundPool" --notes-file "$NOTES" --prerelease || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.43 · Audio Base64 Fix" --notes-file "$NOTES" --prerelease || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
           fi
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.42 · Fling Audio & Respawn" --notes-file "$NOTES" --prerelease
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.43 · Audio Fix" --notes-file "$NOTES" --prerelease
           gh release upload "$TAG" "$APK_ASSET" --repo "$GITHUB_REPOSITORY" --clobber

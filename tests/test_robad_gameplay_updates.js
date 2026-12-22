@@ -5,8 +5,19 @@ const path = require('node:path');
 const root = path.resolve(__dirname, '..');
 const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 
-const audioB64 = read('app/src/main/assets/walking-roblox.mp3.b64').trim();
-const audio = Buffer.from(audioB64, 'base64');
+function readCanonicalBase64Asset(asset) {
+  const encoded = read('app/src/main/assets/' + asset).trim();
+  assert.ok(encoded.length > 0 && encoded.length % 4 === 0,
+    asset + ' must have a complete Base64 length');
+  assert.match(encoded, /^[A-Za-z0-9+/]*={0,2}$/,
+    asset + ' must contain only Base64 characters and terminal padding');
+  const decoded = Buffer.from(encoded, 'base64');
+  assert.equal(decoded.toString('base64'), encoded,
+    asset + ' must round-trip through a canonical Base64 decoder');
+  return decoded;
+}
+
+const audio = readCanonicalBase64Asset('walking-roblox.mp3.b64');
 assert.ok(audio.length > 2500, 'the supplied walk loop must be embedded as a playable asset');
 assert.ok(audio.length < 16000, 'walking loop must stay short enough for reliable SoundPool decoding');
 assert.equal(audio.subarray(0, 3).toString('ascii'), 'ID3', 'walk asset must remain an MP3');
@@ -37,7 +48,7 @@ function countMpegLayerThreeFrames(bytes) {
 }
 
 for (const [asset, minBytes, maxBytes] of gameplaySounds) {
-  const sound = Buffer.from(read('app/src/main/assets/' + asset).trim(), 'base64');
+  const sound = readCanonicalBase64Asset(asset);
   assert.ok(sound.length >= minBytes && sound.length <= maxBytes,
     asset + ' must decode to a playable, compact MP3');
   assert.equal(sound.subarray(0, 3).toString('ascii'), 'ID3',
@@ -61,6 +72,10 @@ assert.match(activity, /SoundPool inició el sonido:/);
 assert.match(activity, /SoundPool no pudo iniciar el sonido:/);
 assert.match(activity, /volumen multimedia de Android está en cero/);
 assert.match(activity, /prepareGameplaySounds\(\)/);
+assert.match(activity, /No se pudo preparar Action Jump/);
+assert.match(activity, /No se pudo preparar Splat/);
+assert.match(activity, /No se pudo preparar Oof/);
+assert.match(activity, /no tiene Base64 válido/);
 assert.match(activity, /no contiene cuadros de audio MPEG Layer III válidos/);
 assert.match(activity, /PROBAR AUDIO/);
 assert.match(activity, /Prueba Action Jump/);

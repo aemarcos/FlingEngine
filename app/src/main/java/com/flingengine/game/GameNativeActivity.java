@@ -370,23 +370,40 @@ public class GameNativeActivity extends NativeActivity {
         }
     }
 
-    /** Load every effect in advance, instead of creating a new decoder during each action. */
+    /** Load every effect independently so one damaged asset cannot silence the other two. */
     private void prepareGameplaySounds() {
         try {
             ensureGameSoundPool();
-            jumpSoundFile = loadGameplaySound("action-jump.mp3.b64", "robad-action-jump.mp3");
-            flingSoundFile = loadGameplaySound("fling-splat.mp3.b64", "robad-fling-splat.mp3");
-            deathSoundFile = loadGameplaySound("oof-death.mp3.b64", "robad-oof-death.mp3");
-            jumpSoundId = gameSoundPool.load(jumpSoundFile.getAbsolutePath(), 1);
-            flingSoundId = gameSoundPool.load(flingSoundFile.getAbsolutePath(), 1);
-            deathSoundId = gameSoundPool.load(deathSoundFile.getAbsolutePath(), 1);
-            Log.i("RobadAudio", "Solicitada carga de efectos: Action Jump sampleId=" + jumpSoundId
-                    + ", Splat sampleId=" + flingSoundId + ", Oof sampleId=" + deathSoundId + ".");
-            if (jumpSoundId == 0 || flingSoundId == 0 || deathSoundId == 0) {
-                Log.e("RobadAudio", "SoundPool rechazó uno o más archivos de efectos.");
-            }
         } catch (Exception error) {
-            Log.e("RobadAudio", "No se pudieron preparar los efectos de juego", error);
+            Log.e("RobadAudio", "No se pudo iniciar SoundPool para los efectos de juego", error);
+            return;
+        }
+
+        try {
+            jumpSoundFile = loadGameplaySound("action-jump.mp3.b64", "robad-action-jump.mp3");
+            jumpSoundId = gameSoundPool.load(jumpSoundFile.getAbsolutePath(), 1);
+            if (jumpSoundId == 0) Log.e("RobadAudio", "SoundPool rechazó Action Jump.");
+            else Log.i("RobadAudio", "Action Jump cargándose (sampleId=" + jumpSoundId + ").");
+        } catch (Exception error) {
+            Log.e("RobadAudio", "No se pudo preparar Action Jump", error);
+        }
+
+        try {
+            flingSoundFile = loadGameplaySound("fling-splat.mp3.b64", "robad-fling-splat.mp3");
+            flingSoundId = gameSoundPool.load(flingSoundFile.getAbsolutePath(), 1);
+            if (flingSoundId == 0) Log.e("RobadAudio", "SoundPool rechazó Splat.");
+            else Log.i("RobadAudio", "Splat cargándose (sampleId=" + flingSoundId + ").");
+        } catch (Exception error) {
+            Log.e("RobadAudio", "No se pudo preparar Splat", error);
+        }
+
+        try {
+            deathSoundFile = loadGameplaySound("oof-death.mp3.b64", "robad-oof-death.mp3");
+            deathSoundId = gameSoundPool.load(deathSoundFile.getAbsolutePath(), 1);
+            if (deathSoundId == 0) Log.e("RobadAudio", "SoundPool rechazó Oof.");
+            else Log.i("RobadAudio", "Oof cargándose (sampleId=" + deathSoundId + ").");
+        } catch (Exception error) {
+            Log.e("RobadAudio", "No se pudo preparar Oof", error);
         }
     }
 
@@ -399,7 +416,12 @@ public class GameNativeActivity extends NativeActivity {
             while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
             encoded = output.toByteArray();
         }
-        byte[] audioBytes = Base64.decode(encoded, Base64.DEFAULT);
+        String encodedText = new String(encoded, "US-ASCII").trim();
+        if (encodedText.isEmpty() || encodedText.length() % 4 != 0
+                || !encodedText.matches("[A-Za-z0-9+/]*={0,2}")) {
+            throw new IllegalStateException("El recurso " + assetName + " no tiene Base64 válido.");
+        }
+        byte[] audioBytes = Base64.decode(encodedText, Base64.DEFAULT);
         if (audioBytes.length < 128 || audioBytes[0] != 'I'
                 || audioBytes[1] != 'D' || audioBytes[2] != '3') {
             throw new IllegalStateException("El recurso " + assetName + " no contiene una cabecera ID3 válida.");
