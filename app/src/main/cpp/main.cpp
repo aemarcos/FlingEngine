@@ -2169,7 +2169,7 @@ void android_main(struct android_app* app) {
             gs.player.tryJump(gs.world);
             gs.jumpQueued = false;
         }
-        gs.player.update(gs.flingSystem, gs.world, dt);
+        gs.player.update(gs.flingSystem, gs.world, dt, gs.offlineMode);
         float stepSupportTop = 0.f;
         const bool stepGrounded = gs.player.anim.state() == AnimState::Normal &&
             gs.world.findSupportHeight(gs.player.body.position.x, gs.player.body.position.z,
