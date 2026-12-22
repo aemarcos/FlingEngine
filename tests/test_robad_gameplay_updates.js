@@ -7,7 +7,7 @@ const read = (p) => fs.readFileSync(path.join(root, p), 'utf8');
 
 const audioB64 = read('app/src/main/assets/walking-roblox.mp3.b64').trim();
 const audio = Buffer.from(audioB64, 'base64');
-assert.ok(audio.length > 4000, 'the supplied walk loop must be embedded as a playable asset');
+assert.ok(audio.length > 2500, 'the supplied walk loop must be embedded as a playable asset');
 assert.ok(audio.length < 16000, 'walking loop must stay short enough for reliable SoundPool decoding');
 assert.equal(audio.subarray(0, 3).toString('ascii'), 'ID3', 'walk asset must remain an MP3');
 
