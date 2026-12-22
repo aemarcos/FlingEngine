@@ -11,6 +11,19 @@ assert.ok(audio.length > 2500, 'the supplied walk loop must be embedded as a pla
 assert.ok(audio.length < 16000, 'walking loop must stay short enough for reliable SoundPool decoding');
 assert.equal(audio.subarray(0, 3).toString('ascii'), 'ID3', 'walk asset must remain an MP3');
 
+const gameplaySounds = [
+  ['action-jump.mp3.b64', 1000, 3000],
+  ['fling-splat.mp3.b64', 700, 2500],
+  ['oof-death.mp3.b64', 2500, 7000]
+];
+for (const [asset, minBytes, maxBytes] of gameplaySounds) {
+  const sound = Buffer.from(read('app/src/main/assets/' + asset).trim(), 'base64');
+  assert.ok(sound.length >= minBytes && sound.length <= maxBytes,
+    asset + ' must decode to a playable, compact MP3');
+  assert.equal(sound.subarray(0, 3).toString('ascii'), 'ID3',
+    asset + ' must be a valid MP3 asset');
+}
+
 const activity = read('app/src/main/java/com/flingengine/game/GameNativeActivity.java');
 assert.match(activity, /new SoundPool\.Builder\(\)/);
 assert.match(activity, /\.setMaxStreams\(2\)/);
@@ -19,12 +32,26 @@ assert.match(activity, /walkingSoundPool\.play\(walkingSoundId, 1\.0f, 1\.0f, 1,
   'walking sample must loop until the native engine stops it');
 assert.match(activity, /public void startWalkingSound\(\)/);
 assert.match(activity, /public void stopWalkingSound\(\)/);
+assert.match(activity, /prepareGameplaySounds\(\)/);
+assert.match(activity, /\.setMaxStreams\(4\)/);
+assert.match(activity, /public void playJumpSound\(\)/);
+assert.match(activity, /public void playFlingSound\(\)/);
+assert.match(activity, /public void playDeathSound\(\)/);
+assert.match(activity, /public static native void nativeRegenerate\(\)/);
+assert.match(activity, /REGENERAR/);
+assert.match(activity, /regenerateButton\.setOnClickListener/);
+assert.match(activity, /releaseGameplaySounds\(\)/);
 assert.match(activity, /\/servers\/rotate/);
 assert.match(activity, /5L \* 60L \* 1000L/);
 assert.match(activity, /rotatingToReplacementServer/);
 
 const nativeMain = read('app/src/main/cpp/main.cpp');
 assert.match(nativeMain, /shouldPlayWalkingSound/);
+assert.match(nativeMain, /if \(gs\.player\.tryJump\(gs\.world\)\)[\s\S]*?playJumpSound/);
+assert.match(nativeMain, /gs\.previousAnimState != AnimState::Flinging[\s\S]*?playFlingSound/);
+assert.match(nativeMain, /callActivityVoid\(app, "playDeathSound"\)/);
+assert.match(nativeMain, /g_regenerateRequested\.exchange\(false/);
+assert.match(nativeMain, /Java_com_flingengine_game_GameNativeActivity_nativeRegenerate/);
 assert.match(nativeMain, /findSupportHeightBelow\(/);
 assert.match(nativeMain, /horizontalWalkSpeed > 0\.25f/);
 assert.match(nativeMain, /callActivityVoid\(app, shouldPlayWalkingSound \? "startWalkingSound" : "stopWalkingSound"\)/);
