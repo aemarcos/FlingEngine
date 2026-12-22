@@ -125,10 +125,23 @@ assert.match(fling, /float impactSpeedThreshold = 8\.0f/);
 assert.match(fling, /float freeFlightSpeedThreshold = 15\.5f/);
 assert.match(fling, /diagonalEdgeContact/);
 assert.match(fling, /cornerApproachSpeed/);
-assert.match(fling, /impactImpulseScale = 1\.65f/);
+assert.match(fling, /impactImpulseScale = 1\.38f/);
 assert.match(fling, /angularImpulseAxis = Vec3::cross\(contactOffset, impulse\)/);
 assert.doesNotMatch(fling, /baseImpulseStrength/);
 assert.doesNotMatch(fling, /Math\.random|rand\s*\(/, 'Fling trigger must be deterministic');
+
+const characterContacts = read('app/src/main/cpp/physics/CharacterCollision.h');
+assert.match(characterContacts, /resolveCharacterContact/);
+assert.match(characterContacts, /HARD_IMPACT_SPEED = 8\.4f/);
+assert.match(characterContacts, /CROWD_PRESSURE_LIMIT = 4\.4f/);
+assert.match(characterContacts, /first\.body\.applyImpulse/);
+assert.match(characterContacts, /second\.body\.applyImpulse/);
+assert.match(nativeMain, /resolveCharacterContacts\(gs, dt\)/);
+assert.match(nativeMain, /resolveCharacterContact\(gs\.player, first/);
+assert.match(nativeMain, /resolveCharacterContact\(first, second/);
+assert.match(fling, /triggerCharacterImpact/);
+assert.match(fling, /maxLinearSpeed = 48\.f/);
+assert.match(fling, /cornerImpactMultiplier = 1\.18f/);
 
 const character = read('app/src/main/cpp/character/Character.h');
 assert.match(character, /applyUprightStabilizer\(dt, offlineMode, world\)/);
