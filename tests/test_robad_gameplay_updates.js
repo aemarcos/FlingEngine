@@ -16,42 +16,67 @@ const gameplaySounds = [
   ['fling-splat.mp3.b64', 700, 2500],
   ['oof-death.mp3.b64', 2500, 7000]
 ];
+function countMpegLayerThreeFrames(bytes) {
+  let offset = 0;
+  if (bytes.subarray(0, 3).toString('ascii') === 'ID3' && bytes.length >= 10) {
+    const tagSize = ((bytes[6] & 0x7f) << 21) | ((bytes[7] & 0x7f) << 14)
+      | ((bytes[8] & 0x7f) << 7) | (bytes[9] & 0x7f);
+    offset = 10 + tagSize;
+  }
+  let frames = 0;
+  for (let i = offset; i + 3 < bytes.length; i++) {
+    if (bytes[i] !== 0xff || (bytes[i + 1] & 0xe0) !== 0xe0) continue;
+    const version = (bytes[i + 1] >> 3) & 0x03;
+    const layer = (bytes[i + 1] >> 1) & 0x03;
+    const bitrateIndex = (bytes[i + 2] >> 4) & 0x0f;
+    const sampleRateIndex = (bytes[i + 2] >> 2) & 0x03;
+    if (version !== 0x01 && layer === 0x01 && bitrateIndex > 0
+        && bitrateIndex < 0x0f && sampleRateIndex < 0x03) frames++;
+  }
+  return frames;
+}
+
 for (const [asset, minBytes, maxBytes] of gameplaySounds) {
   const sound = Buffer.from(read('app/src/main/assets/' + asset).trim(), 'base64');
   assert.ok(sound.length >= minBytes && sound.length <= maxBytes,
     asset + ' must decode to a playable, compact MP3');
   assert.equal(sound.subarray(0, 3).toString('ascii'), 'ID3',
     asset + ' must be a valid MP3 asset');
+  assert.ok(countMpegLayerThreeFrames(sound) >= 5,
+    asset + ' must contain MPEG Layer III audio frames, not only an ID3 header');
 }
 
 const activity = read('app/src/main/java/com/flingengine/game/GameNativeActivity.java');
-assert.match(activity, /new SoundPool\.Builder\(\)/);
-assert.match(activity, /\.setMaxStreams\(2\)/);
-assert.match(activity, /Bucle de pasos cargado correctamente/);
-assert.match(activity, /walkingSoundPool\.play\(walkingSoundId, 1\.0f, 1\.0f, 1, -1, 1\.0f\)/,
-  'walking sample must loop until the native engine stops it');
-assert.match(activity, /public void startWalkingSound\(\)/);
-assert.match(activity, /public void stopWalkingSound\(\)/);
-assert.match(activity, /prepareGameplaySounds\(\)/);
-assert.match(activity, /new MediaPlayer\(\)/);
-assert.match(activity, /player\.prepareAsync\(\)/);
-assert.match(activity, /prepared\.start\(\)/);
-assert.match(activity, /AudioManager\.STREAM_MUSIC/);
-assert.match(activity, /setAudioStreamType\(AudioManager\.STREAM_MUSIC\)/);
+assert.match(activity, /new SoundPool\\.Builder\\(\\)/);
+assert.match(activity, /\\.setMaxStreams\\(8\\)/);
+assert.match(activity, /setLegacyStreamType\\(AudioManager\\.STREAM_MUSIC\\)/);
+assert.match(activity, /private void ensureGameSoundPool\\(\\)/);
+assert.match(activity, /gameSoundPool\\.setOnLoadCompleteListener/);
+assert.match(activity, /gameSoundPool\\.load\\(jumpSoundFile\\.getAbsolutePath\\(\\), 1\\)/);
+assert.match(activity, /gameSoundPool\\.load\\(flingSoundFile\\.getAbsolutePath\\(\\), 1\\)/);
+assert.match(activity, /gameSoundPool\\.load\\(deathSoundFile\\.getAbsolutePath\\(\\), 1\\)/);
+assert.match(activity, /private void drainPendingGameplaySounds\\(\\)/);
+assert.match(activity, /gameSoundPool\\.play\\(sampleId, 1\\.0f, 1\\.0f, 5, 0, 1\\.0f\\)/);
+assert.match(activity, /SoundPool inició el sonido:/);
+assert.match(activity, /SoundPool no pudo iniciar el sonido:/);
+assert.match(activity, /volumen multimedia de Android está en cero/);
+assert.match(activity, /prepareGameplaySounds\\(\\)/);
+assert.match(activity, /no contiene cuadros de audio MPEG Layer III válidos/);
 assert.match(activity, /PROBAR AUDIO/);
 assert.match(activity, /Prueba Action Jump/);
 assert.match(activity, /Prueba Splat/);
 assert.match(activity, /Prueba Oof/);
-assert.match(activity, /public void playJumpSound\(\)/);
-assert.match(activity, /public void playFlingSound\(\)/);
-assert.match(activity, /public void playDeathSound\(\)/);
-assert.match(activity, /private static native void nativeRegenerate\(\)/);
+assert.match(activity, /public void playJumpSound\\(\\)/);
+assert.match(activity, /public void playFlingSound\\(\\)/);
+assert.match(activity, /public void playDeathSound\\(\\)/);
+assert.match(activity, /private static native void nativeRegenerate\\(\\)/);
 assert.match(activity, /REGENERAR/);
-assert.match(activity, /regenerateButton\.setOnClickListener/);
-assert.match(activity, /releaseGameplaySounds\(\)/);
-assert.match(activity, /Reproduciendo efecto:/);
-assert.match(activity, /Error del decodificador en/);
-assert.match(activity, /releaseGameplayPlayer\(MediaPlayer player\)/);
+assert.match(activity, /regenerateButton\\.setOnClickListener/);
+assert.match(activity, /releaseAudioResources\\(\\)/);
+assert.match(activity, /Sonido decodificado y listo:/);
+assert.match(activity, /private boolean isGameplaySoundLoaded\\(int sampleId\\)/);
+assert.doesNotMatch(activity, /MediaPlayer/,
+  'gameplay effects must use preloaded SoundPool samples, not per-event MediaPlayers');
 assert.match(activity, /\/servers\/rotate/);
 assert.match(activity, /5L \* 60L \* 1000L/);
 assert.match(activity, /rotatingToReplacementServer/);
