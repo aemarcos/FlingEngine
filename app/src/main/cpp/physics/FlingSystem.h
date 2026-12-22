@@ -33,7 +33,7 @@ public:
     float bounceEnergyRetention = 0.84f;
 
     void update(RigidBody& body, AnimationController& anim, const PhysicsWorld& world,
-                float dt, const Vec3& previousPosition, float facingYaw = 0.f) {
+                float dt, const Vec3& previousPosition, float facingYaw) {
         dt = std::max(0.f, std::min(dt, 0.05f));
         const AnimState stateAtStart = anim.state();
         if (stateAtStart != observedState_) {
