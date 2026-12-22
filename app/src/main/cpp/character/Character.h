@@ -156,6 +156,17 @@ public:
             body.velocity.y = 0.f;
         }
 
+        // Upright stabilizer: normal standing continuously damps residual tilt
+        // and spin, while Fling/get-up states retain their full rigid-body motion.
+        if (anim.state() == AnimState::Normal && !anim.isPhysicsDriven()) {
+            body.angularVelocity *= std::exp(-12.0f * dt);
+            body.orientation.angleRad *= std::exp(-16.0f * dt);
+            if (std::fabs(body.orientation.angleRad) < 0.008f) {
+                body.orientation.angleRad = 0.f;
+                if (body.angularVelocity.length() < 0.08f) body.angularVelocity = {};
+            }
+        }
+
         // Resolve ordinary solid blocks along the full movement path to prevent
         // tunnelling through thin platforms and walls.
         if (!anim.isPhysicsDriven() && anim.state() == AnimState::Normal) {
