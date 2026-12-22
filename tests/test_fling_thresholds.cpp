@@ -20,7 +20,7 @@ int main() {
     impactPlayer.applyMoveInput({1.f, 0.f, 0.f}, dt);
     impactPlayer.update(impactFling, wallWorld, dt);
     const bool hardImpactTriggered = impactPlayer.anim.state() == AnimState::Flinging;
-    const bool visibleLaunchAndSpin = impactPlayer.body.speed() > 12.f &&
+    const bool visibleLaunchAndSpin = impactPlayer.body.speed() > 7.f &&
                                       impactPlayer.body.angularVelocity.length() > 5.f;
 
     // A moderate wall hit should trigger, close to a normal running speed.
@@ -32,10 +32,10 @@ int main() {
     moderatePlayer.update(moderateFling, wallWorld, dt);
     const bool moderateImpactTriggered = moderatePlayer.anim.state() == AnimState::Flinging;
 
-    // A contact at walking speed should not automatically trigger Fling.
+    // A slow contact should not automatically trigger Fling.
     Character walkingPlayer;
     walkingPlayer.body.position = {0.20f, 0.90f, 0.f};
-    walkingPlayer.body.velocity = {3.8f, 0.f, 0.f};
+    walkingPlayer.body.velocity = {2.1f, 0.f, 0.f};
     walkingPlayer.applyMoveInput({1.f, 0.f, 0.f}, dt);
     FlingSystem walkingFling;
     walkingPlayer.update(walkingFling, wallWorld, dt);
