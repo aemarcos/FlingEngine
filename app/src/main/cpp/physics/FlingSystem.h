@@ -19,7 +19,7 @@ public:
     // ordinary 4.5-stud/s walking contacts stay below the trigger.
     float impactSpeedThreshold = 4.7f;
     float freeFlightSpeedThreshold = 11.5f;
-    float baseImpulseStrength = 560.f;
+    float baseImpulseStrength = 640.f;
     float maxLinearSpeed = 58.f;
     float maxAngularSpeed = 28.f;
     float launchBlockGraceTime = 0.16f;
@@ -65,7 +65,7 @@ public:
 
             const bool hardBlockImpact = hit.hit && hit.block &&
                                          normalImpactSpeed >= impactSpeedThreshold;
-            const bool excessiveFreeSpeed = body.speed() >= freeFlightSpeedThreshold;
+            const bool excessiveFreeSpeed = std::max(body.speed(), measuredVelocity.length()) >= freeFlightSpeedThreshold;
 
             if (hardCornerDrop) {
                 CollisionHit edgeHit = hit;
