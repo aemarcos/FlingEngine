@@ -76,6 +76,10 @@ public class GameNativeActivity extends NativeActivity {
     private TextView chatTranscript;
     private EditText gameChatInput;
     private LinearLayout murderHud;
+    private LinearLayout flingTutorialHud;
+    private TextView flingTutorialTitle;
+    private TextView flingTutorialBody;
+    private TextView flingTutorialProgress;
     private LinearLayout murderVoteRow;
     private TextView murderVoteHint;
     private TextView murderPhaseText;
@@ -485,6 +489,89 @@ public class GameNativeActivity extends NativeActivity {
                 (presenceGameId.equals("murder-mystery") || presenceGameId.equals("murder-mystery-bots"))) {
             buildMurderMysteryHud();
         }
+        if (offlineMode && "fling-control-training".equals(presenceGameId)) {
+            buildFlingControlTutorialHud();
+        }
+    }
+
+    private void buildFlingControlTutorialHud() {
+        flingTutorialHud = new LinearLayout(this);
+        flingTutorialHud.setOrientation(LinearLayout.VERTICAL);
+        flingTutorialHud.setPadding(dp(12), dp(10), dp(12), dp(10));
+        flingTutorialHud.setBackground(rounded(0xEA10283B, 0xFF54C9CB));
+        flingTutorialHud.setElevation(dp(10));
+        flingTutorialHud.setClickable(false);
+        flingTutorialHud.setFocusable(false);
+
+        TextView brand = new TextView(this);
+        brand.setText("ROBAD  /  ACADEMIA FLING CONTROL");
+        brand.setTextColor(0xFF8BE7E5);
+        brand.setTextSize(10);
+        brand.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        flingTutorialHud.addView(brand);
+
+        flingTutorialProgress = new TextView(this);
+        flingTutorialProgress.setText("ETAPA 1 DE 4");
+        flingTutorialProgress.setTextColor(0xFFFFD98A);
+        flingTutorialProgress.setTextSize(9);
+        flingTutorialProgress.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        flingTutorialProgress.setPadding(0, dp(3), 0, 0);
+        flingTutorialHud.addView(flingTutorialProgress);
+
+        flingTutorialTitle = new TextView(this);
+        flingTutorialTitle.setText("PASO 1/4 · PREPÁRATE");
+        flingTutorialTitle.setTextColor(Color.WHITE);
+        flingTutorialTitle.setTextSize(14);
+        flingTutorialTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        flingTutorialTitle.setPadding(0, dp(3), 0, dp(3));
+        flingTutorialHud.addView(flingTutorialTitle);
+
+        flingTutorialBody = new TextView(this);
+        flingTutorialBody.setText("Quédate en la plataforma azul. El impulsor naranja se acerca y su choque real iniciará el Fling.");
+        flingTutorialBody.setTextColor(0xFFE0EDF2);
+        flingTutorialBody.setTextSize(11);
+        flingTutorialBody.setLineSpacing(dp(2), 1.0f);
+        flingTutorialBody.setMaxLines(5);
+        flingTutorialHud.addView(flingTutorialBody);
+
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        params.leftMargin = dp(12);
+        params.rightMargin = dp(96);
+        params.topMargin = dp(12);
+        overlayRoot.addView(flingTutorialHud, params);
+    }
+
+    /** Native tutorial progress follows actual Fling and recovery physics states. */
+    public void onFlingTutorialStep(String encoded) {
+        if (encoded == null) return;
+        ui.post(() -> {
+            if (flingTutorialHud == null || isFinishing()) return;
+            String[] fields = encoded.split("\\|", 3);
+            if (fields.length < 3) return;
+            int step;
+            try {
+                step = Integer.parseInt(fields[0]);
+            } catch (NumberFormatException invalidStep) {
+                return;
+            }
+            step = Math.max(0, Math.min(4, step));
+            flingTutorialProgress.setText(step >= 4 ? "PRÁCTICA COMPLETADA" : "ETAPA " + (step + 1) + " DE 4");
+            flingTutorialTitle.setText(fields[1]);
+            flingTutorialBody.setText(fields[2]);
+            flingTutorialHud.setAlpha(0.96f);
+            if (step == 4) {
+                flingTutorialHud.animate().cancel();
+                flingTutorialHud.animate().scaleX(1.015f).scaleY(1.015f)
+                        .setDuration(180L).withEndAction(() -> {
+                            if (flingTutorialHud != null) {
+                                flingTutorialHud.animate().scaleX(1f).scaleY(1f)
+                                        .setDuration(180L).start();
+                            }
+                        }).start();
+            }
+        });
     }
 
     private Button createMurderButton(String title, String mapId, int color) {

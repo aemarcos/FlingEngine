@@ -65,6 +65,16 @@ public:
         return false;
     }
 
+    bool setBlockPosition(const std::string& blockId, const Vec3& position) {
+        for (Block& block : blocks_) {
+            if (block.id == blockId) {
+                block.center = position;
+                return true;
+            }
+        }
+        return false;
+    }
+
     // A character is supported only by an actual collidable block beneath its
     // feet. There is deliberately no infinite world floor: stepping off every
     // platform must produce a real fall into the void.

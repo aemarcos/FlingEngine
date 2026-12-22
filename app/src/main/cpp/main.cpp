@@ -126,6 +126,7 @@ struct GameState {
     Vec3 sheriffShotFrom{};
     Vec3 sheriffShotTo{};
     float sheriffShotTimer = 0.f;
+    int flingTutorialStep = -1;
     float networkSendTimer = 0.f;
     AnimState previousAnimState = AnimState::Normal;
     std::string gameId;
@@ -471,11 +472,36 @@ void setupOfflineWorld(GameState& gs) {
     gs.offlineBots.clear();
     gs.offlineMurder = OfflineMurderState{};
     gs.flingSystem.reset();
+    gs.flingTutorialStep = -1;
 
     if (gs.gameId == "murder-mystery") {
         setupOfflineMurderLobbyWorld(gs.world);
     } else if (gs.gameId == "classic-obby") {
         setupWorld(gs.world);
+    } else if (gs.gameId == "fling-control-training") {
+        addBlock(gs.world, "fling_training_ground", {60.f, -0.30f, -8.f},
+                 {100.f, 0.30f, 40.f}, {0.22f, 0.55f, 0.27f});
+        addBlock(gs.world, "fling_training_start", {0.f, 0.05f, 0.f},
+                 {7.f, 0.05f, 5.f}, {0.12f, 0.47f, 0.92f});
+        addBlock(gs.world, "fling_training_pusher", {-7.f, 1.20f, 0.f},
+                 {0.55f, 1.15f, 1.75f}, {0.98f, 0.47f, 0.12f});
+        gs.world.setBlockMotion("fling_training_pusher", {14.5f, 0.f, 0.f});
+        for (int i = 0; i < 6; ++i) {
+            const float x = 13.f + static_cast<float>(i) * 10.f;
+            const std::string marker = "fling_training_lane_" + std::to_string(i);
+            addBlock(gs.world, marker.c_str(), {x, 0.015f, 0.f},
+                     {2.2f, 0.015f, 0.22f}, {0.15f, 0.68f, 0.92f}, false);
+        }
+        addBlock(gs.world, "fling_training_landing_pad", {108.f, 0.09f, -13.f},
+                 {42.f, 0.09f, 10.f}, {0.16f, 0.77f, 0.39f});
+        addBlock(gs.world, "fling_training_beacon_left", {69.f, 2.8f, -13.f},
+                 {0.28f, 2.8f, 0.28f}, {0.12f, 0.78f, 0.55f}, false,
+                 PrimitiveShape::Cylinder);
+        addBlock(gs.world, "fling_training_beacon_right", {147.f, 2.8f, -13.f},
+                 {0.28f, 2.8f, 0.28f}, {0.12f, 0.78f, 0.55f}, false,
+                 PrimitiveShape::Cylinder);
+        addBlock(gs.world, "fling_training_beacon_top", {108.f, 5.7f, -13.f},
+                 {39.f, 0.18f, 0.28f}, {0.12f, 0.78f, 0.55f}, false);
     } else if (gs.gameId == "obby-tower") {
         addBlock(gs.world, "tower_start", {0.f, -0.02f, -5.f}, {2.0f, 0.08f, 2.0f}, {0.18f, 0.56f, 0.94f});
         for (int i = 0; i < 24; ++i) {
@@ -564,7 +590,9 @@ void setupOfflineWorld(GameState& gs) {
 
     gs.spawnPosition = gs.gameId == "murder-mystery"
             ? offlineMurderLobbySpawn()
-            : Vec3{0.f, 0.90f, gs.gameId == "classic-stairs" ? -4.f : -5.f};
+            : (gs.gameId == "fling-control-training"
+                    ? Vec3{0.f, 0.90f, 0.f}
+                    : Vec3{0.f, 0.90f, gs.gameId == "classic-stairs" ? -4.f : -5.f});
     gs.player.resetToSpawn(gs.spawnPosition);
     gs.worldLoaded = true;
     gs.worldLoadFailed = false;
@@ -573,6 +601,58 @@ void setupOfflineWorld(GameState& gs) {
     gs.nativeSocketConnected = false;
     if (gs.gameId == "murder-mystery") createOfflineBots(gs);
     else gs.offlineBots.clear();
+}
+
+void publishFlingControlTutorialStep(GameState& gs, android_app* app, int step) {
+    if (gs.gameId != "fling-control-training") return;
+    step = std::max(0, std::min(4, step));
+    if (gs.flingTutorialStep == step) return;
+    gs.flingTutorialStep = step;
+
+    static const char* titles[] = {
+        "PASO 1/4 · PREPÁRATE",
+        "PASO 2/4 · DIRIGE EL FLING",
+        "PASO 3/4 · CORRIGE EL RUMBO",
+        "PASO 4/4 · RECUPERACIÓN",
+        "¡ENTRENAMIENTO COMPLETADO!"
+    };
+    static const char* instructions[] = {
+        "Quédate en la plataforma azul. El impulsor naranja se acerca y su choque real iniciará el Fling. El joystick izquierdo controla tu movimiento.",
+        "¡Ya estás en el aire! Mantén el joystick izquierdo hacia delante, en dirección a la pista verde. Izquierda y derecha corrigen el lado; arriba y abajo ajustan la profundidad respecto a la cámara.",
+        "Haz correcciones pequeñas mientras vuelas. La pista verde queda delante y un poco más allá de tu trayectoria inicial. Guía el avatar hacia ella sin borrar el impulso del choque.",
+        "Al aterrizar empieza la recuperación de 0,8 segundos. Puedes volver a moverte durante ella; después podrás repetir la práctica.",
+        "Has practicado el control del Fling. Pulsa RESET para reiniciar el impulsor y volver a intentarlo."
+    };
+    const std::string payload = std::to_string(step) + "|" + titles[step] + "|" + instructions[step];
+    callActivityString(app, "onFlingTutorialStep", payload);
+}
+
+void resetFlingControlTraining(GameState& gs, android_app* app) {
+    if (gs.gameId != "fling-control-training") return;
+    gs.player.resetToSpawn(gs.spawnPosition);
+    gs.flingSystem.reset();
+    gs.world.setBlockPosition("fling_training_pusher", {-7.f, 1.20f, 0.f});
+    gs.world.setBlockMotion("fling_training_pusher", {14.5f, 0.f, 0.f});
+    gs.jumpQueued = false;
+    gs.previousAnimState = AnimState::Normal;
+    gs.flingTutorialStep = -1;
+    publishFlingControlTutorialStep(gs, app, 0);
+}
+
+void updateFlingControlTraining(GameState& gs, android_app* app) {
+    if (!gs.offlineMode || gs.gameId != "fling-control-training") return;
+    const AnimState state = gs.player.anim.state();
+    if (state == AnimState::Flinging) {
+        if (gs.flingTutorialStep < 1) {
+            publishFlingControlTutorialStep(gs, app, 1);
+        } else if (gs.flingTutorialStep < 2 && gs.player.anim.stateTime() >= 0.95f) {
+            publishFlingControlTutorialStep(gs, app, 2);
+        }
+    } else if (state == AnimState::GettingUp && gs.flingTutorialStep < 3) {
+        publishFlingControlTutorialStep(gs, app, 3);
+    } else if (state == AnimState::Normal && gs.flingTutorialStep == 3) {
+        publishFlingControlTutorialStep(gs, app, 4);
+    }
 }
 
 Character makeRemoteCharacter(const std::string& name) {
@@ -2037,6 +2117,9 @@ void android_main(struct android_app* app) {
     if (gs.offlineMode) {
         callActivityString(app, "onGameLoadingStatus", "Cargando el juego local de Robad...");
         setupOfflineWorld(gs);
+        if (gs.gameId == "fling-control-training") {
+            publishFlingControlTutorialStep(gs, app, 0);
+        }
         showJavaChatMessage(app, "Robad: 10 bots se unieron a tu partida offline.");
         initializeOfflineMurder(gs, app);
         callActivityString(app, "onGameLoadingStatus", "Preparando el mundo sin conexión...");
@@ -2222,12 +2305,16 @@ void android_main(struct android_app* app) {
             gs.jumpQueued = false;
             gs.resetQueued = false;
             gs.previousAnimState = AnimState::Normal;
+            if (gs.gameId == "fling-control-training") {
+                resetFlingControlTraining(gs, app);
+            }
         }
         if (gs.jumpQueued) {
             gs.player.tryJump(gs.world);
             gs.jumpQueued = false;
         }
         gs.player.update(gs.flingSystem, gs.world, dt, gs.offlineMode);
+        updateFlingControlTraining(gs, app);
         float stepSupportTop = 0.f;
         const bool stepGrounded = gs.player.anim.state() == AnimState::Normal &&
             gs.world.findSupportHeight(gs.player.body.position.x, gs.player.body.position.z,
@@ -2249,6 +2336,9 @@ void android_main(struct android_app* app) {
             gs.player.resetToSpawn(gs.spawnPosition);
             gs.flingSystem.reset();
             gs.previousAnimState = AnimState::Normal;
+            if (gs.gameId == "fling-control-training") {
+                resetFlingControlTraining(gs, app);
+            }
         }
 
         if (gs.offlineMode) {

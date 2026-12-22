@@ -60,6 +60,27 @@ assert.match(nativeMain, /advanceMovingBlocks\(dt\)/);
 assert.match(nativeMain, /setCameraFacing\(gs\.camera\.shiftLockEnabled\(\),\s*gs\.camera\.characterFacingYawRadians\(\)\)/);
 assert.match(nativeMain, /isJumpTap/);
 assert.match(character, /findSupportHeightBelow/);
+
+// Fling Control must be a real offline experience with a moving impactor,
+// a visible landing target and instructions driven by the native physics state.
+assert.match(home, /"fling-control-training",\s*"Academia Fling Control"/);
+assert.match(nativeMain, /gs\.gameId == "fling-control-training"/);
+assert.match(nativeMain, /fling_training_pusher/);
+assert.match(nativeMain, /setBlockMotion\("fling_training_pusher",\s*\{14\.5f/);
+assert.match(nativeMain, /fling_training_landing_pad/);
+assert.match(nativeMain, /publishFlingControlTutorialStep/);
+assert.match(nativeMain, /updateFlingControlTraining\(gs, app\)/);
+assert.match(nativeMain, /AnimState::Flinging/);
+assert.match(nativeMain, /AnimState::GettingUp/);
+assert.match(activity, /buildFlingControlTutorialHud/);
+assert.match(activity, /onFlingTutorialStep\(String encoded\)/);
+assert.match(nativeMain, /callActivityString\(app, "onFlingTutorialStep"/);
+assert.match(read('app/src/main/cpp/physics/PhysicsWorld.h'), /setBlockPosition/);
+assert.match(character, /state == AnimState::Flinging/);
+assert.match(character, /steer \* \(6\.0f \* dt\)/);
+assert.match(character, /GettingUp/);
+assert.match(nativeMain, /0,8 segundos/);
+assert.match(character, /findSupportHeightBelow/);
 assert.match(character, /JUMP_GRACE_DURATION/);
 assert.match(renderer, /drawTouchControls\(stickX, stickZ, shiftLockEnabled\)/);
 assert.match(renderer, /Shift Lock toggle/);

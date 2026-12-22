@@ -1010,6 +1010,8 @@ public class MainActivity extends Activity {
                 "Islas estrechas en zigzag y obstáculos rojos.", "0"});
         games.add(new String[]{"obby-precision", "Obby de precisión",
                 "30 plataformas pequeñas con recorrido serpenteante.", "0"});
+        games.add(new String[]{"fling-control-training", "Academia Fling Control",
+                "Entrenamiento offline guiado: aprende a dirigir el avatar durante un Fling y aterriza en la zona verde.", "0"});
         games.add(new String[]{"murder-mystery", "Murder Mystery",
                 "Rondas locales con 10 bots, roles aleatorios y votación de mapas.", "0"});
         authScreenVisible = false;
@@ -1925,6 +1927,9 @@ public class MainActivity extends Activity {
                 ? game[0].toLowerCase(java.util.Locale.ROOT) : "";
         String text = game != null && game.length > 2 && game[2] != null
                 ? game[2].toLowerCase(java.util.Locale.ROOT) : "";
+        if (id.contains("fling-control-training")) {
+            return R.drawable.obstacle_course_platform;
+        }
         if (id.contains("obby") || text.contains("obstaculo") || text.contains("obstacle")) {
             return R.drawable.obstacle_course_platform;
         }
