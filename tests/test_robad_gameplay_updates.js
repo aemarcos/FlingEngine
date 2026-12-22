@@ -40,7 +40,7 @@ assert.doesNotMatch(fling, /Math\.random|rand\s*\(/, 'Fling trigger must be dete
 const character = read('app/src/main/cpp/character/Character.h');
 assert.match(character, /applyUprightStabilizer\(dt, offlineMode\)/);
 assert.match(character, /state == AnimState::Flinging/);
-assert.match(character, /springStrength = offlineMode \? 30\.f : 24\.f/);
+assert.match(character, /springStrength = offlineMode \\? 36\\.f : 24\\.f/);
 assert.match(character, /body\.orientation\.rotateVector\(worldUp\)/);
 const renderer = read('app/src/main/cpp/engine/Renderer.cpp');
 assert.match(renderer, /character\.rigidWorldMatrix\(\)/);
