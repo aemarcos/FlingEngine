@@ -22,15 +22,32 @@ public:
     // invent a spin before the avatar actually contacts something.
     float impactSpeedThreshold = 8.0f;
     float freeFlightSpeedThreshold = 15.5f;
-    float impactImpulseScale = 1.65f;
+    float impactImpulseScale = 1.38f;
     float minimumImpactKick = 0.8f;
-    float cornerImpactMultiplier = 1.32f;
-    float maxLinearSpeed = 58.f;
-    float maxAngularSpeed = 28.f;
+    float cornerImpactMultiplier = 1.18f;
+    float maxLinearSpeed = 48.f;
+    float maxAngularSpeed = 21.f;
     float launchBlockGraceTime = 0.12f;
     float impactTangentRetention = 0.84f;
-    float impactSpinRetention = 0.88f;
-    float bounceEnergyRetention = 0.84f;
+    float impactSpinRetention = 0.82f;
+    float bounceEnergyRetention = 0.70f;
+
+    // Character-to-character contacts use the same physical launch path as
+    // block impacts, but supply a measured contact normal and contact point.
+    bool triggerCharacterImpact(RigidBody& body, AnimationController& anim,
+                                const Vec3& outwardNormal, const Vec3& contactPoint,
+                                float impactSpeed) {
+        if (anim.state() != AnimState::Normal) return false;
+        CollisionHit hit{};
+        hit.hit = true;
+        hit.contactNormal = outwardNormal.normalized();
+        if (hit.contactNormal.length() < 0.001f) return false;
+        hit.contactPoint = contactPoint;
+        hit.centerPosition = body.position;
+        launchFling(body, anim, hit,
+                    std::max(impactSpeed, impactSpeedThreshold), false);
+        return true;
+    }
 
     void update(RigidBody& body, AnimationController& anim, const PhysicsWorld& world,
                 float dt, const Vec3& previousPosition, float facingYaw) {
@@ -257,8 +274,8 @@ private:
                      float impactSpeed, bool cornerImpact) {
         const Vec3 outwardNormal = hit.contactNormal.normalized();
         const Vec3 launchDirection = cornerImpact
-            ? (outwardNormal + Vec3{0.f, 1.15f, 0.f}).normalized()
-            : (outwardNormal * 1.05f + Vec3{0.f, 0.48f, 0.f}).normalized();
+            ? (outwardNormal + Vec3{0.f, 0.92f, 0.f}).normalized()
+            : (outwardNormal * 1.05f + Vec3{0.f, 0.34f, 0.f}).normalized();
 
         const float launchSpeed = std::min(maxLinearSpeed,
             std::max(minimumImpactKick, impactSpeed * impactImpulseScale + minimumImpactKick)) *
@@ -312,7 +329,7 @@ private:
             const Vec3 normalPart = hit.contactNormal * normalVelocity;
             const Vec3 tangentPart = relativeVelocity - normalPart;
             const float restitution = std::max(0.10f,
-                std::min(gettingUp ? 0.20f : 0.58f,
+                std::min(gettingUp ? 0.20f : 0.38f,
                          body.restitution * bounceEnergyScale_));
             const Vec3 newRelativeVelocity =
                 tangentPart * impactTangentRetention -
