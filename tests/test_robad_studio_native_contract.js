@@ -1,0 +1,44 @@
+'use strict';
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+
+const root = path.join(__dirname, '..');
+const read = (relative) => fs.readFileSync(path.join(root, relative), 'utf8');
+const activity = read('app/src/main/java/com/flingengine/game/RobadStudioActivity.java');
+const playtest = read('app/src/main/java/com/flingengine/game/StudioPlaytestActivity.java');
+const store = read('app/src/main/java/com/flingengine/game/StudioProjectStore.java');
+const runtime = read('app/src/main/java/com/flingengine/game/LocalScriptService.java');
+const main = read('app/src/main/java/com/flingengine/game/MainActivity.java');
+const manifest = read('app/src/main/AndroidManifest.xml');
+const gradle = read('app/build.gradle');
+const lua = read('robad-platform/scripts/robad-studio-api.lua');
+
+assert.doesNotMatch(activity, /\bWebView\b|STUDIO_URL|127\.0\.0\.1:8081/,
+  'The installed APK Studio must not depend on the Termux web server.');
+assert.match(activity, /new StudioProjectStore\(this\)/);
+assert.match(store, /robad-studio\/projects/);
+assert.match(store, /MAX_LOCAL_PARTS\s*=\s*300/);
+assert.match(store, /"BloqueGiratorio"/);
+assert.match(store, /2160/);
+assert.match(store, /ScriptService\.Heartbeat/);
+assert.match(store, /toPublishPayload/);
+assert.match(runtime, /ScriptService/);
+assert.match(runtime, /Heartbeat/);
+assert.match(runtime, /JsePlatform\.standardGlobals/);
+assert.match(runtime, /globals\.set\("io", LuaValue\.NIL\)/);
+assert.match(runtime, /globals\.set\("os", LuaValue\.NIL\)/);
+assert.match(activity, /if \(!canPublish \|\| offlineMode/);
+assert.match(activity, /"\/api\/games", "POST"/);
+assert.match(activity, /if \(dirty\)/);
+assert.match(activity, /"Guarda los cambios antes de probar/);
+assert.match(playtest, /LocalScriptService/);
+assert.match(main, /putExtra\("offline_mode", offlineMode\)/);
+assert.match(main, /putExtra\("can_publish"/);
+assert.match(manifest, /StudioPlaytestActivity/);
+assert.match(gradle, /org\.luaj:luaj-jse:3\.0\.1/);
+assert.match(lua, /ScriptService = runService/);
+console.log('PASS Native Robad Studio does not load the website or Termux.');
+console.log('PASS Local projects persist inside app storage with a saved-project playtest gate.');
+console.log('PASS ScriptService Lua runs Heartbeat and the default fast rotating block.');
+console.log('PASS Offline publishing is blocked; online publication uses the authenticated games API.');

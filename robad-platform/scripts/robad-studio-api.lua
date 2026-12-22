@@ -493,7 +493,7 @@ local serviceTables = {
     Workspace = game.Workspace, Players = game.Players, ReplicatedStorage = game.ReplicatedStorage,
     StarterGui = game.StarterGui, SoundService = game.SoundService, Water = game.Water,
     Boats = game.Boats, Rigs = game.Rigs, HTTPSService = game.HTTPSService,
-    RunService = runService, TweenService = tweenService, CollectionService = collectionService,
+    RunService = runService, ScriptService = runService, TweenService = tweenService, CollectionService = collectionService,
     Lighting = lighting, ServerStorage = serverStorage, HttpService = httpService, Debris = debris
 }
 for serviceName, service in pairs(serviceTables) do
@@ -519,7 +519,7 @@ installContainerMethods(game.ServerStorage)
 function game:GetService(serviceName)
     local name = tostring(serviceName or '')
     local services = {
-        Workspace = workspaceService, Players = players, RunService = runService,
+        Workspace = workspaceService, Players = players, RunService = runService, ScriptService = runService,
         TweenService = tweenService, CollectionService = collectionService,
         Lighting = lighting, ServerStorage = serverStorage,
         ReplicatedStorage = game.ReplicatedStorage, StarterGui = game.StarterGui,
@@ -590,8 +590,8 @@ function RobadStudioDispatchRemoteEvent(eventName, playerName, payload)
     if remote and remote.OnServerEvent then remote.OnServerEvent:Fire(playerObject(playerName), payload) end
 end
 RobadStudio = {
-    Version = '1.9.105',
-    Supported = { 'Instance', 'Part', 'Model', 'Folder', 'RemoteEvent', 'ScreenGui', 'TextLabel', 'TextButton', 'Vector3', 'Color3', 'CFrame', 'Players', 'RunService', 'TweenService', 'CollectionService', 'Lighting', 'HttpService', 'SoundService', 'Workspace' },
+    Version = '1.9.106',
+    Supported = { 'Instance', 'Part', 'Model', 'Folder', 'RemoteEvent', 'ScreenGui', 'TextLabel', 'TextButton', 'Vector3', 'Color3', 'CFrame', 'Players', 'RunService', 'ScriptService', 'TweenService', 'CollectionService', 'Lighting', 'HttpService', 'SoundService', 'Workspace' },
     _firePlayerAdded = RobadStudioDispatchPlayerAdded,
     _fireRemoteEvent = RobadStudioDispatchRemoteEvent
 }

@@ -241,6 +241,7 @@ function runWorker(event = 'onPlayerJoin', args = ['StudioTester']) {
 
 (async () => {
   assert.ok(api.includes('function Instance.new(className)'));
+  assert.ok(api.includes('ScriptService = runService'), 'ScriptService debe compartir Heartbeat local del servidor.');
   assert.ok(api.includes('function Vector3.new') || api.includes('Vector3 = {'));
   assert.ok(workerSource.includes("scripts', 'robad-studio-api.lua"));
   assert.ok(server.includes("action.type === 'updatePart'"));

@@ -68,6 +68,12 @@
             android:configChanges="orientation|keyboardHidden|screenSize" />
 
         <activity
+            android:name=".StudioPlaytestActivity"
+            android:label="Prueba local de Robad Studio"
+            android:exported="false"
+            android:configChanges="orientation|keyboardHidden|screenSize" />
+
+        <activity
             android:name=".YearInReviewActivity"
             android:label="Tu año en Robad"
             android:exported="false" />

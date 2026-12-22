@@ -645,13 +645,21 @@ public class MainActivity extends Activity {
         LinearLayout studioCard = card();
         studioCard.addView(sectionTitle("CREACIÓN DE JUEGOS"));
         TextView studioDescription = label(
-                "Robad Studio: editor 3D, Explorer, propiedades, scripts Lua, herramientas, inventario y publicación.",
+                "Crea y guarda juegos dentro del APK, programa LocalScripts y publica cuando estés conectado.",
                 13, Color.rgb(187, 204, 222), false);
         studioDescription.setPadding(0, dp(2), 0, dp(10));
         studioCard.addView(studioDescription);
         Button studioButton = actionButton("Abrir Robad Studio", Color.rgb(153, 48, 62));
-        studioButton.setOnClickListener(v -> startActivity(
-                new Intent(MainActivity.this, RobadStudioActivity.class)));
+        studioButton.setOnClickListener(v -> {
+            Intent studioIntent = new Intent(MainActivity.this, RobadStudioActivity.class);
+            studioIntent.putExtra("offline_mode", offlineMode);
+            studioIntent.putExtra("api_base", apiBase);
+            studioIntent.putExtra("api_token", apiToken);
+            studioIntent.putExtra("username", loggedInUser);
+            studioIntent.putExtra("can_publish", !offlineMode && apiReady
+                    && apiBase != null && apiToken != null && !apiToken.isEmpty());
+            startActivity(studioIntent);
+        });
         studioCard.addView(studioButton, new LinearLayout.LayoutParams(-1, dp(52)));
         root.addView(studioCard);
 
