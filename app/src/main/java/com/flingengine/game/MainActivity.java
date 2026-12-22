@@ -213,7 +213,7 @@ public class MainActivity extends Activity {
         serverHost = "127.0.0.1";
         serverPort = DEFAULT_PORT;
         apiBase = prefs.getString("api_base", null);
-        graphicsQuality = Math.max(0, Math.min(2, prefs.getInt("graphics_quality", 0)));
+        graphicsQuality = Math.max(0, Math.min(2, prefs.getInt("graphics_quality", 1)));
         acceptGameDeepLink(getIntent());
         hasRememberedSession = SessionStore.hasStoredSession(this);
         SessionStore.Credentials remembered = SessionStore.load(this);
@@ -568,7 +568,9 @@ public class MainActivity extends Activity {
         LinearLayout profileRow = new LinearLayout(this);
         profileRow.setGravity(Gravity.CENTER_VERTICAL);
         profileRow.setPadding(0, 0, 0, dp(10));
-        profileRow.addView(image(R.drawable.classic_avatar, 48, 48, "Avatar de perfil"));
+        RobadAvatarPreviewView avatarPreview = new RobadAvatarPreviewView(this);
+        LinearLayout.LayoutParams avatarPreviewParams = new LinearLayout.LayoutParams(dp(48), dp(48));
+        profileRow.addView(avatarPreview, avatarPreviewParams);
         LinearLayout profileLabels = new LinearLayout(this);
         profileLabels.setOrientation(LinearLayout.VERTICAL);
         profileLabels.setPadding(dp(12), 0, 0, 0);
@@ -1001,6 +1003,12 @@ public class MainActivity extends Activity {
                 "Circuito de obstáculos incluido en Robad.", "0"});
         games.add(new String[]{"classic-stairs", "Escaleras 2008",
                 "Escalera de bloques incluida en Robad.", "0"});
+        games.add(new String[]{"obby-tower", "Torre imposible",
+                "24 plataformas elevadas, saltos alternados y caídas al vacío.", "0"});
+        games.add(new String[]{"obby-lava", "Cruce de lava",
+                "Islas estrechas en zigzag y obstáculos rojos.", "0"});
+        games.add(new String[]{"obby-precision", "Obby de precisión",
+                "30 plataformas pequeñas con recorrido serpenteante.", "0"});
         games.add(new String[]{"murder-mystery", "Murder Mystery",
                 "Rondas locales con 10 bots, roles aleatorios y votación de mapas.", "0"});
         authScreenVisible = false;
@@ -1926,14 +1934,16 @@ public class MainActivity extends Activity {
     }
 
     private void openAvatarEditor() {
-        if (!apiReady || apiBase == null || apiToken == null) {
-            requireApiSession();
-            return;
+        Intent intent = new Intent(this, GameNativeActivity.class);
+        intent.putExtra("offline_mode", true);
+        intent.putExtra("game_id", "avatar-house");
+        intent.putExtra("game_title", "Casa de tu avatar");
+        // Preserve the authenticated account only for downloading the player's
+        // equipped 3D accessory; the house itself runs completely in the app.
+        if (apiReady && apiBase != null && apiToken != null) {
+            intent.putExtra("api_base", apiBase);
+            intent.putExtra("api_token", apiToken);
         }
-        Intent intent = new Intent(this, RobadStudioActivity.class);
-        intent.putExtra("api_base", apiBase);
-        intent.putExtra("api_token", apiToken);
-        intent.putExtra("initial_view", "avatar");
         startActivity(intent);
     }
 
