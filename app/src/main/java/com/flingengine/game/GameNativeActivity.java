@@ -106,6 +106,12 @@ public class GameNativeActivity extends NativeActivity {
     private String presenceInstanceId = "default";
     private long gameStartedAtElapsed = 0L;
     private boolean gameStartReported = false;
+    private long serverRotationAtEpochMs = 0L;
+    private boolean serverRotationWarningShown = false;
+    private boolean serverRotationStarted = false;
+    private boolean rotatingToReplacementServer = false;
+    private final Runnable serverRotationWarningRunnable = this::showServerRotationWarning;
+    private final Runnable serverRotationSwitchRunnable = this::rotateGameServerNow;
     private final ExecutorService presenceIo = Executors.newSingleThreadExecutor();
     private int joiningStatusIndex;
     private final String[] joiningStages = new String[]{
@@ -1343,12 +1349,109 @@ public class GameNativeActivity extends NativeActivity {
                         body.put("gameTitle", gameTitle);
                         body.put("instanceId", presenceInstanceId);
                     }
-                    RobadApiClient.request(base, "/api/me/presence", "POST", body, token);
+                    JSONObject result = RobadApiClient.request(base, "/api/me/presence", "POST", body, token);
+                    if (playing) {
+                        long rotateAt = result.optLong("rotateAt", 0L);
+                        if (rotateAt > 0L) ui.post(() -> scheduleServerRotation(rotateAt));
+                    }
                 } catch (Exception error) {
                     Log.w("RobadPresence", "No se pudo actualizar la presencia del jugador", error);
                 }
             });
         } catch (java.util.concurrent.RejectedExecutionException ignored) { }
+    }
+
+    /** Schedule a warning five minutes before a shared seven-hour server instance rotates. */
+    private void scheduleServerRotation(long rotateAtEpochMs) {
+        if (offlineMode || isFinishing() || rotatingToReplacementServer || rotateAtEpochMs <= 0L) return;
+        if (serverRotationAtEpochMs == rotateAtEpochMs && serverRotationStarted) return;
+        serverRotationAtEpochMs = rotateAtEpochMs;
+        long now = System.currentTimeMillis();
+        long warningDelay = Math.max(0L, rotateAtEpochMs - 5L * 60L * 1000L - now);
+        long switchDelay = Math.max(0L, rotateAtEpochMs - now);
+        ui.removeCallbacks(serverRotationWarningRunnable);
+        ui.removeCallbacks(serverRotationSwitchRunnable);
+        if (!serverRotationWarningShown) ui.postDelayed(serverRotationWarningRunnable, warningDelay);
+        ui.postDelayed(serverRotationSwitchRunnable, switchDelay);
+    }
+
+    private void showServerRotationWarning() {
+        if (isFinishing() || offlineMode || serverRotationStarted ||
+                serverRotationWarningShown || serverRotationAtEpochMs <= 0L) return;
+        serverRotationWarningShown = true;
+        new AlertDialog.Builder(this)
+                .setTitle("Cambio de servidor programado")
+                .setMessage("Esta instancia se acerca a las 7 horas de actividad. Robad preparará otro servidor para reducir la carga y evitar que el juego se vuelva lento o se desconecte.")
+                .setCancelable(false)
+                .setPositiveButton("Cambiar ahora", (dialog, which) -> rotateGameServerNow())
+                .setNegativeButton("Seguir jugando", null)
+                .show();
+    }
+
+    /** Creates/reuses the same replacement instance for every player in the old server. */
+    private void rotateGameServerNow() {
+        if (serverRotationStarted || offlineMode || isFinishing() ||
+                presenceApiBase == null || presenceApiToken == null ||
+                presenceGameId == null || presenceGameId.trim().isEmpty()) return;
+        serverRotationStarted = true;
+        ui.removeCallbacks(serverRotationWarningRunnable);
+        ui.removeCallbacks(serverRotationSwitchRunnable);
+        final String base = presenceApiBase;
+        final String token = presenceApiToken;
+        final String gameId = presenceGameId;
+        final AlertDialog progress = new AlertDialog.Builder(this)
+                .setTitle("Preparando un servidor nuevo")
+                .setMessage("Robad está trasladando tu partida para mantener el rendimiento.")
+                .setCancelable(false)
+                .create();
+        progress.show();
+        try {
+            presenceIo.execute(() -> {
+                try {
+                    JSONObject body = new JSONObject();
+                    body.put("instanceId", presenceInstanceId);
+                    JSONObject result = RobadApiClient.request(base,
+                            "/api/games/" + Uri.encode(gameId) + "/servers/rotate",
+                            "POST", body, token);
+                    String nextInstanceId = result.optString("instanceId", "");
+                    if (!nextInstanceId.matches("[A-Za-z0-9._-]{1,100}")) {
+                        throw new java.io.IOException("El servidor nuevo no devolvió un identificador válido.");
+                    }
+                    ui.post(() -> {
+                        if (isFinishing()) return;
+                        Intent source = getIntent();
+                        Intent next = new Intent(GameNativeActivity.this, GameNativeActivity.class);
+                        next.putExtra("offline_mode", false);
+                        next.putExtra("game_id", gameId);
+                        next.putExtra("game_title", presenceGameTitle == null ? "Partida" : presenceGameTitle);
+                        next.putExtra("server_instance_id", nextInstanceId);
+                        next.putExtra("api_base", base);
+                        next.putExtra("api_token", token);
+                        next.putExtra("player_name", source.getStringExtra("player_name"));
+                        next.putExtra("player_password", source.getStringExtra("player_password"));
+                        next.putExtra("graphics_quality", source.getIntExtra("graphics_quality", 1));
+                        rotatingToReplacementServer = true;
+                        startActivity(next);
+                        finish();
+                    });
+                } catch (Exception error) {
+                    Log.e("RobadRotation", "No se pudo cambiar al servidor nuevo", error);
+                    ui.post(() -> {
+                        if (progress.isShowing()) progress.dismiss();
+                        serverRotationStarted = false;
+                        new AlertDialog.Builder(GameNativeActivity.this)
+                                .setTitle("No se pudo cambiar de servidor")
+                                .setMessage("La partida continúa en el servidor actual. " +
+                                        (error.getMessage() == null ? "Comprueba tu conexión e inténtalo desde la lista de servidores." : error.getMessage()))
+                                .setPositiveButton("Continuar", null)
+                                .show();
+                    });
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException error) {
+            if (progress.isShowing()) progress.dismiss();
+            serverRotationStarted = false;
+        }
     }
 
     /** Updates the join card with a real connection or world-loading stage. */
@@ -1537,8 +1640,10 @@ public class GameNativeActivity extends NativeActivity {
         ui.removeCallbacks(joiningStatusCycle);
         stopJoinThumbnailAnimation();
         ui.removeCallbacks(presenceHeartbeat);
-        reportGamePresence(false);
+        if (!rotatingToReplacementServer) reportGamePresence(false);
         reportGamePlaySession();
+        ui.removeCallbacks(serverRotationWarningRunnable);
+        ui.removeCallbacks(serverRotationSwitchRunnable);
         if (voiceChat != null) voiceChat.close();
         try { nativeClearAvatarAccessory(); } catch (UnsatisfiedLinkError ignored) { }
         presenceIo.shutdown();
