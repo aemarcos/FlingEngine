@@ -3912,7 +3912,15 @@ app.post('/api/me/presence', (req, res) => {
     expiresAt: Date.now() + NATIVE_PRESENCE_TTL_MS
   });
   res.set('Cache-Control', 'no-store');
-  return res.json({ online: true, playingGameId: gameId, playingGameTitle: title, instanceId, maxPlayers: MAX_NATIVE_GAME_PLAYERS });
+  return res.json({
+    online: true,
+    playingGameId: gameId,
+    playingGameTitle: title,
+    instanceId,
+    serverCreatedAt: Number(server.createdAt || now),
+    rotateAt: Number(server.rotateAt || (Number(server.createdAt || now) + 7 * 60 * 60 * 1000)),
+    maxPlayers: MAX_NATIVE_GAME_PLAYERS
+  });
 });
 
 app.get('/api/friends', async (req, res) => {
@@ -4852,6 +4860,7 @@ app.post('/api/games/:id/servers', (req, res) => {
     gameId,
     instanceId,
     createdAt: now,
+    rotateAt: now + 7 * 60 * 60 * 1000,
     lastSeenAt: now,
     createdBy: session.username
   });
@@ -4860,9 +4869,57 @@ app.post('/api/games/:id/servers', (req, res) => {
     created: true,
     gameId,
     instanceId,
+    createdAt: now,
+    rotateAt: now + 7 * 60 * 60 * 1000,
     name: 'Nuevo servidor',
     maxPlayers: MAX_NATIVE_GAME_PLAYERS,
     message: 'Servidor reservado. Conectando…'
+  });
+});
+
+app.post('/api/games/:id/servers/rotate', (req, res) => {
+  const session = accountFromRequest(req);
+  if (!session) return res.status(401).json({ error: 'Inicia sesión para cambiar de servidor.' });
+  if (!systemServices.games) return res.status(503).json({ error: 'El servicio de juegos está temporalmente desactivado.' });
+  const gameId = cleanText(req.params.id, 100);
+  if (!gameId || !getGame(gameId)) return res.status(404).json({ error: 'Experiencia no encontrada.' });
+  const oldInstanceId = cleanText(req.body?.instanceId, 100);
+  if (!/^[A-Za-z0-9._-]{1,100}$/.test(oldInstanceId)) {
+    return res.status(400).json({ error: 'El servidor actual no es válido.' });
+  }
+  const now = Date.now();
+  const oldKey = nativeGameServerKey(gameId, oldInstanceId);
+  const oldServer = nativeGameServers.get(oldKey);
+  if (!oldServer) return res.status(404).json({ error: 'El servidor actual ya no está disponible. Vuelve a la lista de servidores.' });
+
+  let nextServer = oldServer.rotateTo
+      ? nativeGameServers.get(nativeGameServerKey(gameId, oldServer.rotateTo))
+      : null;
+  if (!nextServer) {
+    const instanceId = 'srv-' + crypto.randomUUID();
+    nextServer = {
+      gameId,
+      instanceId,
+      createdAt: now,
+      rotateAt: now + 7 * 60 * 60 * 1000,
+      lastSeenAt: now,
+      createdBy: session.username
+    };
+    nativeGameServers.set(nativeGameServerKey(gameId, instanceId), nextServer);
+    oldServer.rotateTo = instanceId;
+    oldServer.rotationStartedAt = now;
+  }
+  res.set('Cache-Control', 'no-store');
+  return res.status(201).json({
+    created: true,
+    rotated: true,
+    gameId,
+    previousInstanceId: oldInstanceId,
+    instanceId: nextServer.instanceId,
+    createdAt: nextServer.createdAt,
+    rotateAt: nextServer.rotateAt,
+    maxPlayers: MAX_NATIVE_GAME_PLAYERS,
+    message: 'Nuevo servidor preparado. Reconectando…'
   });
 });
 
