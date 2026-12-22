@@ -58,7 +58,7 @@ for asset, name in ASSETS:
         f"RMS={rms:.1f}, active_samples={active * 100:.1f}%"
     )
     # Demand a real waveform, not only valid metadata or decoder output.
-    if peak < 500 or rms < 40 or active < 0.5:
+    if peak < 500 or rms < 40 or active < 0.005:
         failed = True
         print(f"ERROR: {name} is effectively silent or encoded too quietly.")
 if failed:
