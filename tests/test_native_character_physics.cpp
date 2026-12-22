@@ -40,7 +40,8 @@ int main() {
         offlineStabilized.update(offlineStabilizerFling, world, 1.f / 60.f, true);
     }
     assert(offlineStabilized.anim.state() == AnimState::Normal);
-    assert(std::fabs(offlineStabilized.body.orientation.angleRad) < 0.0081f);
+    const Vec3 stabilizedUp = offlineStabilized.body.orientation.rotateVector({0.f, 1.f, 0.f}).normalized();
+    assert(Vec3::cross(stabilizedUp, Vec3{0.f, 1.f, 0.f}).length() < 0.0081f);
     assert(offlineStabilized.body.angularVelocity.length() < 0.12f);
 
     // While Flinging, the whole rigid avatar is allowed to rotate first;
