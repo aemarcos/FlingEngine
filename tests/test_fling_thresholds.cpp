@@ -23,14 +23,35 @@ int main() {
     const bool visibleLaunchAndSpin = impactPlayer.body.speed() > 7.f &&
                                       impactPlayer.body.angularVelocity.length() > 5.f;
 
-    // A moderate wall hit should trigger, close to a normal running speed.
+    // A moderate wall hit near running speed must stay below the high-speed threshold.
     Character moderatePlayer;
     moderatePlayer.body.position = {0.12f, 0.90f, 0.f};
     moderatePlayer.body.velocity = {6.0f, 0.f, 0.f};
     moderatePlayer.applyMoveInput({1.f, 0.f, 0.f}, dt);
     FlingSystem moderateFling;
     moderatePlayer.update(moderateFling, wallWorld, dt);
-    const bool moderateImpactTriggered = moderatePlayer.anim.state() == AnimState::Flinging;
+    const bool moderateImpactStayedNormal = moderatePlayer.anim.state() == AnimState::Normal;
+
+    // A fast oblique hit on a block corner counts even though its normal
+    // component alone is below the direct-impact threshold.
+    PhysicsWorld edgeWorld;
+    Block edgeBlock;
+    edgeBlock.id = "oblique-corner";
+    edgeBlock.center = {0.85f, 0.45f, -0.5f};
+    edgeBlock.halfExtents = {0.25f, 0.45f, 0.25f};
+    edgeWorld.addBlock(edgeBlock);
+    RigidBody cornerBody;
+    cornerBody.height = 1.8f;
+    cornerBody.radius = 0.34f;
+    cornerBody.position = {0.50f, 1.05f, 0.05f};
+    cornerBody.velocity = {10.f, 0.f, 0.f};
+    AnimationController cornerAnim;
+    FlingSystem cornerTrigger;
+    cornerTrigger.freeFlightSpeedThreshold = 100.f;
+    cornerTrigger.update(cornerBody, cornerAnim, edgeWorld, 0.02f,
+                         Vec3{0.30f, 1.05f, 0.05f});
+    const bool obliqueCornerTriggered = cornerAnim.state() == AnimState::Flinging &&
+                                        cornerBody.angularVelocity.length() > 0.5f;
 
     // A slow contact should not automatically trigger Fling.
     Character walkingPlayer;
@@ -76,15 +97,16 @@ int main() {
     noPadFling.update(slowBody, slowAnim, noPadWorld, dt, slowBody.position);
     const bool specialPadDoesNotTrigger = slowAnim.state() == AnimState::Normal;
 
-    std::printf("ordinaryHighSpeedCollision=%s visibleLaunchAndSpin=%s moderateImpact=%s walkingContactNoFling=%s contactPointSpin=%s highSpeedMovement=%s legacyPadNoTrigger=%s\n",
+    std::printf("ordinaryHighSpeedCollision=%s visibleLaunchAndSpin=%s moderateImpactNoFling=%s obliqueCornerHighSpeed=%s walkingContactNoFling=%s contactPointSpin=%s highSpeedMovement=%s legacyPadNoTrigger=%s\n",
         hardImpactTriggered ? "OK" : "FAIL",
         visibleLaunchAndSpin ? "OK" : "FAIL",
-        moderateImpactTriggered ? "OK" : "FAIL",
+        moderateImpactStayedNormal ? "OK" : "FAIL",
+        obliqueCornerTriggered ? "OK" : "FAIL",
         walkingContactStayedNormal ? "OK" : "FAIL",
         contactPointCreatesSpin ? "OK" : "FAIL",
         freeSpeedTriggered ? "OK" : "FAIL",
         specialPadDoesNotTrigger ? "OK" : "FAIL");
-    return hardImpactTriggered && visibleLaunchAndSpin && moderateImpactTriggered &&
-           walkingContactStayedNormal && contactPointCreatesSpin &&
+    return hardImpactTriggered && visibleLaunchAndSpin && moderateImpactStayedNormal &&
+           obliqueCornerTriggered && walkingContactStayedNormal && contactPointCreatesSpin &&
            freeSpeedTriggered && specialPadDoesNotTrigger ? 0 : 1;
 }

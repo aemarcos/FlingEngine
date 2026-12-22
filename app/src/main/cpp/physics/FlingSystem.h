@@ -15,10 +15,10 @@ public:
         bounceEnergyScale_ = 1.f;
     }
 
-    // Moderate collisions now enter the stiff whole-body Fling state, while
-    // ordinary 4.5-stud/s walking contacts stay below the trigger.
-    float impactSpeedThreshold = 2.8f;
-    float freeFlightSpeedThreshold = 11.5f;
+    // Fling requires genuinely high speed. Normal walking/running contacts
+    // stay below the trigger, while high-speed diagonal corner impacts count.
+    float impactSpeedThreshold = 8.0f;
+    float freeFlightSpeedThreshold = 15.5f;
     float impactImpulseScale = 1.65f;
     float minimumImpactKick = 0.8f;
     float cornerImpactMultiplier = 1.32f;
@@ -65,9 +65,25 @@ public:
                                       supportEdgeTop, supportEdgeNormal) &&
                 std::fabs(feetY - supportEdgeTop) <= 0.12f;
 
+            const float totalImpactSpeed = std::max(body.speed(), measuredVelocity.length());
+            const Vec3 absNormal{std::fabs(hit.contactNormal.x),
+                                 std::fabs(hit.contactNormal.y),
+                                 std::fabs(hit.contactNormal.z)};
+            // Rounded capsule contacts at block corners produce a diagonal
+            // normal. Count these only at high total speed, even when the
+            // normal component alone is lower because the hit is oblique.
+            const bool diagonalEdgeContact =
+                (absNormal.x > 0.24f && absNormal.y > 0.24f) ||
+                (absNormal.x > 0.24f && absNormal.z > 0.24f) ||
+                (absNormal.y > 0.24f && absNormal.z > 0.24f);
+            const float cornerApproachSpeed = std::max(normalImpactSpeed,
+                                                        totalImpactSpeed * 0.65f);
+            const bool hardCornerImpact = hit.hit && hit.block && diagonalEdgeContact &&
+                totalImpactSpeed >= impactSpeedThreshold &&
+                cornerApproachSpeed >= impactSpeedThreshold * 0.55f;
             const bool hardBlockImpact = hit.hit && hit.block &&
-                                         normalImpactSpeed >= impactSpeedThreshold;
-            const bool excessiveFreeSpeed = std::max(body.speed(), measuredVelocity.length()) >= freeFlightSpeedThreshold;
+                (normalImpactSpeed >= impactSpeedThreshold || hardCornerImpact);
+            const bool excessiveFreeSpeed = totalImpactSpeed >= freeFlightSpeedThreshold;
 
             if (hardCornerDrop) {
                 CollisionHit edgeHit = hit;
@@ -77,13 +93,12 @@ public:
                 edgeHit.centerPosition = body.position;
                 launchFling(body, anim, edgeHit, fallingSpeed, true, supportEdgeNormal);
             } else if (hardBlockImpact) {
-                const float horizontalNormal = std::sqrt(
-                    hit.contactNormal.x * hit.contactNormal.x +
-                    hit.contactNormal.z * hit.contactNormal.z);
-                const bool cornerImpact = hit.contactNormal.y > 0.08f &&
-                                          horizontalNormal > 0.22f &&
-                                          measuredVelocity.y < -4.5f;
-                launchFling(body, anim, hit, normalImpactSpeed, cornerImpact,
+                const bool cornerImpact = diagonalEdgeContact &&
+                                          totalImpactSpeed >= impactSpeedThreshold;
+                const float launchImpactSpeed = cornerImpact
+                    ? std::max(normalImpactSpeed, cornerApproachSpeed)
+                    : normalImpactSpeed;
+                launchFling(body, anim, hit, launchImpactSpeed, cornerImpact,
                             hit.contactNormal);
             } else if (excessiveFreeSpeed) {
                 launchFromVelocity(body, anim);

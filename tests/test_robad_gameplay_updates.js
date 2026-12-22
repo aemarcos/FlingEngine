@@ -31,7 +31,10 @@ for (const gameId of ['obby-tower', 'obby-lava', 'obby-precision', 'avatar-house
 
 const fling = read('app/src/main/cpp/physics/FlingSystem.h');
 assert.match(fling, /std::max\(body\.speed\(\), measuredVelocity\.length\(\)\) >= freeFlightSpeedThreshold/);
-assert.match(fling, /float impactSpeedThreshold = 2\.8f/);
+assert.match(fling, /float impactSpeedThreshold = 8\.0f/);
+assert.match(fling, /float freeFlightSpeedThreshold = 15\.5f/);
+assert.match(fling, /diagonalEdgeContact/);
+assert.match(fling, /cornerApproachSpeed/);
 assert.match(fling, /impactImpulseScale = 1\.65f/);
 assert.match(fling, /spinAxis = Vec3::cross\(contactOffset, impulse\)/);
 assert.doesNotMatch(fling, /baseImpulseStrength/);

@@ -1,5 +1,5 @@
 name: Build Robad Android APK
-# Build 0.5.34 with offline stabilization and live 3D profile avatar.
+# Build 0.5.35 with offline stabilization and live 3D profile avatar.
 
 on:
   workflow_dispatch:
@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   build-android:
-    name: Compile Robad 0.5.34 Android APK (Java + C++ NDK)
+    name: Compile Robad 0.5.35 Android APK (Java + C++ NDK)
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -110,7 +110,7 @@ jobs:
             echo "FLINGENGINE_KEY_PASSWORD=$FLINGENGINE_KEYSTORE_PASSWORD"
           } >> "$GITHUB_ENV"
 
-      - name: Compile Robad 0.5.34 debug APK, signed release APK and Play-ready Android App Bundle
+      - name: Compile Robad 0.5.35 debug APK, signed release APK and Play-ready Android App Bundle
         run: bash ./gradlew --no-daemon --stacktrace clean assembleDebug assembleRelease bundleRelease
 
       - name: Publish only the Android APK to the Robad GitHub Release
@@ -126,16 +126,17 @@ jobs:
             echo "Skipping stale APK publication: workflow commit $GITHUB_SHA is not branch head $REMOTE_HEAD."
             exit 0
           fi
-          TAG="v0.5.34-rigid-impact-stabilizer"
+          TAG="v0.5.35-high-speed-corner-fling"
           APK_SOURCE="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
           test -n "$APK_SOURCE"
-          APK_ASSET="$RUNNER_TEMP/Robad-v0.5.34-Android.apk"
+          APK_ASSET="$RUNNER_TEMP/Robad-v0.5.35-Android.apk"
           cp "$APK_SOURCE" "$APK_ASSET"
           NOTES="$RUNNER_TEMP/robad-release-notes.md"
           cat > "$NOTES" <<'EOF'
-          ## Novedades Robad 0.5.34
+          ## Novedades Robad 0.5.35
           
-          - Choques calculados por velocidad real activan rotación rígida de todo el avatar, sin separar sus partes ni aplicar ragdoll.
+          - Fling exige alta velocidad real: impactos fuertes y golpes oblicuos en esquinas pueden activarlo, mientras que los roces al caminar o correr normalmente no lo hacen.
+          - El avatar gira como un solo cuerpo rígido, sin separar cabeza, torso, brazos o piernas ni aplicar ragdoll.
           - Estabilizador de torque progresivo durante el giro y la recuperación; activo en partidas offline y online.
           - Rotación de cuerpo integrada con cuaterniones para evitar giros defectuosos al cambiar de eje.
           - Foto de perfil reemplazada por una vista OpenGL 3D en tiempo real usando la misma malla del avatar del juego.
@@ -146,7 +147,7 @@ jobs:
           Las colisiones locales y online usan el mismo sistema de rotación rígida y recuperación del equilibrio.
           EOF
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.34 · Offline Physics & Live 3D Avatar" --notes-file "$NOTES" --prerelease || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.35 · High-Speed Corner Fling & Live 3D Avatar" --notes-file "$NOTES" --prerelease || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
           fi
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.34 · Offline Physics & Live 3D Avatar" --notes-file "$NOTES" --prerelease
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.35 · High-Speed Corner Fling & Live 3D Avatar" --notes-file "$NOTES" --prerelease
           gh release upload "$TAG" "$APK_ASSET" --repo "$GITHUB_REPOSITORY" --clobber
