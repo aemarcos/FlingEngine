@@ -126,6 +126,7 @@ public class MainActivity extends Activity {
     private int graphicsQuality = 0;
     private Bitmap officialAvatarBitmap;
     private Bitmap buttonTextureBitmap;
+    private RobadAvatar3DPreviewView profileAvatarPreview;
     private final Runnable supportNotificationPoll = new Runnable() {
         @Override public void run() {
             if (isFinishing() || !apiReady || loggedInUser == null || !"aemarcos".equalsIgnoreCase(loggedInUser)) return;
@@ -568,9 +569,9 @@ public class MainActivity extends Activity {
         LinearLayout profileRow = new LinearLayout(this);
         profileRow.setGravity(Gravity.CENTER_VERTICAL);
         profileRow.setPadding(0, 0, 0, dp(10));
-        RobadAvatarPreviewView avatarPreview = new RobadAvatarPreviewView(this);
-        LinearLayout.LayoutParams avatarPreviewParams = new LinearLayout.LayoutParams(dp(48), dp(48));
-        profileRow.addView(avatarPreview, avatarPreviewParams);
+        profileAvatarPreview = new RobadAvatar3DPreviewView(this);
+        LinearLayout.LayoutParams avatarPreviewParams = new LinearLayout.LayoutParams(dp(68), dp(68));
+        profileRow.addView(profileAvatarPreview, avatarPreviewParams);
         LinearLayout profileLabels = new LinearLayout(this);
         profileLabels.setOrientation(LinearLayout.VERTICAL);
         profileLabels.setPadding(dp(12), 0, 0, 0);
@@ -2017,6 +2018,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onPause() {
+        if (profileAvatarPreview != null) profileAvatarPreview.onPause();
         persistActiveSession("onPause");
         super.onPause();
     }
@@ -2260,6 +2262,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
+        if (profileAvatarPreview != null) profileAvatarPreview.onResume();
         if (apiReady && "aemarcos".equalsIgnoreCase(loggedInUser)) handler.removeCallbacks(supportNotificationPoll);
         if (apiReady && "aemarcos".equalsIgnoreCase(loggedInUser)) handler.post(supportNotificationPoll);
         if (apiReady) {
