@@ -35,11 +35,19 @@ assert.match(fling, /float baseImpulseStrength = 640\.f/);
 assert.doesNotMatch(fling, /Math\.random|rand\s*\(/, 'Fling trigger must be deterministic');
 
 const character = read('app/src/main/cpp/character/Character.h');
-assert.match(character, /Upright stabilizer/);
-assert.match(character, /body\.angularVelocity \*= std::exp\(-12\.0f \* dt\)/);
+assert.match(character, /applyUprightStabilizer\(dt, offlineMode\)/);
+assert.match(character, /const float spinDamping = offlineMode \? 22\.0f : 12\.0f/);
+assert.match(nativeMain, /gs\.player\.update\(gs\.flingSystem, gs\.world, dt, gs\.offlineMode\)/);
 
 const home = read('app/src/main/java/com/flingengine/game/MainActivity.java');
-assert.match(home, /new RobadAvatarPreviewView\(this\)/);
+assert.match(home, /new RobadAvatar3DPreviewView\(this\)/);
+assert.doesNotMatch(home, /new RobadAvatarPreviewView\(this\)/);
+const preview3d = read('app/src/main/java/com/flingengine/game/RobadAvatar3DPreviewView.java');
+assert.match(preview3d, /extends GLSurfaceView/);
+assert.match(preview3d, /RobadStaticAvatarLoader\.load\(context\)/);
+assert.match(preview3d, /RENDERMODE_WHEN_DIRTY/);
+assert.match(preview3d, /requestRender\(\)/);
+assert.match(preview3d, /Matrix\.setLookAtM/);
 assert.match(home, /obby-tower/);
 assert.match(home, /obby-lava/);
 assert.match(home, /obby-precision/);
@@ -56,4 +64,4 @@ assert.match(server, /rotateAt: now \+ 7 \* 60 \* 60 \* 1000/);
 assert.match(server, /app\.post\('\/api\/games\/:id\/servers\/rotate'/);
 assert.match(server, /oldServer\.rotateTo = instanceId/);
 assert.match(server, /serverCreatedAt/);
-console.log('Robad walking audio, deterministic Fling, upright stabilizer, offline obbys, avatar house and seven-hour server rotation checks passed.');
+console.log('Robad walking audio, deterministic Fling, offline upright stabilization, live 3D avatar portrait, offline obbys, avatar house and seven-hour server rotation checks passed.');
