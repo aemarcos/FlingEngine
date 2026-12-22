@@ -373,12 +373,16 @@ public class GameNativeActivity extends NativeActivity {
         }
         MediaPlayer player = new MediaPlayer();
         try {
-            AudioAttributes attributes = new AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_GAME)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build();
-            player.setAudioAttributes(attributes);
+            // Explicitly route game SFX through Android's standard media stream.
+            // This avoids device-specific routing of the USAGE_GAME category.
+            player.setAudioStreamType(AudioManager.STREAM_MUSIC);
             player.setVolume(1.0f, 1.0f);
+            AudioManager audioManager = (AudioManager) getSystemService(AUDIO_SERVICE);
+            if (audioManager != null) {
+                Log.i("RobadAudio", "Volumen multimedia Android: "
+                        + audioManager.getStreamVolume(AudioManager.STREAM_MUSIC)
+                        + "/" + audioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+            }
             player.setOnPreparedListener(prepared -> {
                 if (isFinishing() || isDestroyed()) {
                     releaseGameplayPlayer(prepared);
@@ -667,6 +671,30 @@ public class GameNativeActivity extends NativeActivity {
         flingTutorialBody.setLineSpacing(dp(2), 1.0f);
         flingTutorialBody.setMaxLines(5);
         flingTutorialHud.addView(flingTutorialBody);
+
+        Button testAudioButton = new Button(this);
+        testAudioButton.setText("♫ PROBAR AUDIO");
+        testAudioButton.setAllCaps(false);
+        testAudioButton.setTextColor(Color.WHITE);
+        testAudioButton.setTextSize(12);
+        testAudioButton.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        testAudioButton.setMinHeight(dp(40));
+        testAudioButton.setMinimumHeight(dp(40));
+        testAudioButton.setPadding(dp(8), 0, dp(8), 0);
+        testAudioButton.setBackground(rounded(0xFF276AAB, 0xFF8BE7E5));
+        testAudioButton.setOnClickListener(v -> {
+            testAudioButton.setEnabled(false);
+            playGameplaySound(jumpSoundFile, "Prueba Action Jump");
+            ui.postDelayed(() -> playGameplaySound(flingSoundFile, "Prueba Splat"), 1100L);
+            ui.postDelayed(() -> {
+                playGameplaySound(deathSoundFile, "Prueba Oof");
+                testAudioButton.setEnabled(true);
+            }, 2200L);
+        });
+        LinearLayout.LayoutParams testAudioParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+        testAudioParams.topMargin = dp(8);
+        flingTutorialHud.addView(testAudioButton, testAudioParams);
 
         Button regenerateButton = new Button(this);
         regenerateButton.setText("↻ REGENERAR");
