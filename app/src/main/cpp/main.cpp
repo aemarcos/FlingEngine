@@ -97,6 +97,7 @@ struct GameState {
     std::thread connectionThread;
     std::string connectionError;
     bool nativeSocketConnected = false;
+    bool walkingSoundPlaying = false;
     bool loginReceived = false;
     bool loginRequestPending = false;
     bool worldRequestPending = false;
@@ -475,6 +476,56 @@ void setupOfflineWorld(GameState& gs) {
         setupOfflineMurderLobbyWorld(gs.world);
     } else if (gs.gameId == "classic-obby") {
         setupWorld(gs.world);
+    } else if (gs.gameId == "obby-tower") {
+        addBlock(gs.world, "tower_start", {0.f, -0.02f, -5.f}, {2.0f, 0.08f, 2.0f}, {0.18f, 0.56f, 0.94f});
+        for (int i = 0; i < 24; ++i) {
+            const float side = (i % 2 == 0) ? -1.25f : 1.25f;
+            const float z = -1.5f + static_cast<float>(i) * 1.65f;
+            const float y = 0.30f + static_cast<float>(i) * 0.31f;
+            const std::string id = "tower_precision_" + std::to_string(i);
+            addBlock(gs.world, id.c_str(), {side, y, z}, {1.05f, 0.14f, 1.0f},
+                     i % 3 == 0 ? Vec3{0.95f, 0.68f, 0.12f} : Vec3{0.18f, 0.50f, 0.92f});
+            if (i % 4 == 3) {
+                const std::string hazard = "tower_gate_" + std::to_string(i);
+                addBlock(gs.world, hazard.c_str(), {0.f, y + 0.8f, z + 0.65f},
+                         {0.10f, 0.72f, 0.65f}, {0.90f, 0.20f, 0.17f}, false);
+            }
+        }
+        addBlock(gs.world, "tower_finish", {0.f, 8.2f, 38.2f}, {2.2f, 0.20f, 2.2f}, {0.15f, 0.78f, 0.36f});
+    } else if (gs.gameId == "obby-lava") {
+        addBlock(gs.world, "lava_start", {0.f, -0.02f, -5.f}, {2.0f, 0.08f, 2.0f}, {0.20f, 0.55f, 0.94f});
+        for (int i = 0; i < 18; ++i) {
+            const float x = std::sin(static_cast<float>(i) * 0.72f) * 2.1f;
+            const float z = -1.8f + static_cast<float>(i) * 2.05f;
+            const float y = 0.22f + static_cast<float>(i) * 0.16f;
+            const std::string island = "lava_island_" + std::to_string(i);
+            addBlock(gs.world, island.c_str(), {x, y, z}, {1.15f, 0.16f, 1.15f},
+                     i % 2 == 0 ? Vec3{0.96f, 0.66f, 0.12f} : Vec3{0.16f, 0.48f, 0.92f});
+            const std::string lava = "lava_rail_" + std::to_string(i);
+            addBlock(gs.world, lava.c_str(), {x + 0.95f, y - 0.02f, z},
+                     {0.16f, 0.22f, 1.3f}, {0.95f, 0.12f, 0.06f}, false);
+        }
+        addBlock(gs.world, "lava_finish", {0.f, 3.35f, 36.5f}, {2.3f, 0.2f, 2.3f}, {0.20f, 0.78f, 0.33f});
+    } else if (gs.gameId == "obby-precision") {
+        addBlock(gs.world, "precision_start", {0.f, -0.02f, -5.f}, {1.8f, 0.08f, 1.8f}, {0.18f, 0.56f, 0.94f});
+        for (int i = 0; i < 30; ++i) {
+            const float x = std::sin(static_cast<float>(i) * 0.48f) * 2.8f;
+            const float z = -2.f + static_cast<float>(i) * 1.45f;
+            const float y = 0.18f + static_cast<float>(i) * 0.13f;
+            const std::string id = "precision_tile_" + std::to_string(i);
+            addBlock(gs.world, id.c_str(), {x, y, z}, {0.72f, 0.12f, 0.72f},
+                     i % 2 == 0 ? Vec3{0.18f, 0.55f, 0.94f} : Vec3{0.96f, 0.68f, 0.12f});
+        }
+        addBlock(gs.world, "precision_finish", {0.f, 4.1f, 42.f}, {2.0f, 0.18f, 2.0f}, {0.18f, 0.76f, 0.34f});
+    } else if (gs.gameId == "avatar-house") {
+        addBlock(gs.world, "avatar_house_floor", {0.f, -0.25f, 0.f}, {9.f, 0.25f, 9.f}, {0.24f, 0.56f, 0.38f});
+        addBlock(gs.world, "avatar_house_back_wall", {0.f, 2.4f, 8.7f}, {9.f, 2.4f, 0.18f}, {0.34f, 0.72f, 0.88f}, false);
+        addBlock(gs.world, "avatar_house_left_wall", {-8.7f, 2.4f, 0.f}, {0.18f, 2.4f, 9.f}, {0.34f, 0.72f, 0.88f}, false);
+        addBlock(gs.world, "avatar_house_right_wall", {8.7f, 2.4f, 0.f}, {0.18f, 2.4f, 9.f}, {0.34f, 0.72f, 0.88f}, false);
+        addBlock(gs.world, "avatar_house_sofa", {-4.5f, 0.48f, 2.2f}, {2.2f, 0.48f, 1.0f}, {0.82f, 0.38f, 0.18f}, false);
+        addBlock(gs.world, "avatar_house_table", {3.8f, 0.38f, 1.8f}, {1.8f, 0.12f, 1.2f}, {0.46f, 0.27f, 0.14f}, false);
+        addBlock(gs.world, "avatar_house_mirror", {0.f, 1.9f, 8.45f}, {2.1f, 1.5f, 0.05f}, {0.35f, 0.86f, 0.98f}, false);
+        addBlock(gs.world, "avatar_house_plinth", {0.f, 0.15f, -3.5f}, {2.2f, 0.15f, 2.2f}, {0.12f, 0.38f, 0.82f});
     } else if (gs.gameId == "classic-stairs") {
         addBlock(gs.world, "offline_stairs_ground", {0.f, -0.25f, 0.f},
                  {42.f, 0.25f, 42.f}, {0.22f, 0.57f, 0.24f});
@@ -1958,7 +2009,7 @@ void android_main(struct android_app* app) {
 
     using Clock = std::chrono::steady_clock;
     // Lower graphics presets deliberately reduce both shader cost and frame rate.
-    const int frameIntervalMs = gs.graphicsQuality == 0 ? 50 : (gs.graphicsQuality == 1 ? 40 : 33);
+    const int frameIntervalMs = gs.graphicsQuality == 0 ? 33 : (gs.graphicsQuality == 1 ? 25 : 16);
     const auto frameInterval = std::chrono::microseconds(frameIntervalMs * 1000);
     auto lastTime = Clock::now();
     auto nextFrame = lastTime;
@@ -2112,6 +2163,19 @@ void android_main(struct android_app* app) {
             gs.jumpQueued = false;
         }
         gs.player.update(gs.flingSystem, gs.world, dt);
+        float stepSupportTop = 0.f;
+        const bool stepGrounded = gs.player.anim.state() == AnimState::Normal &&
+            gs.world.findSupportHeight(gs.player.body.position.x, gs.player.body.position.z,
+                                        gs.player.body.radius, stepSupportTop) &&
+            std::fabs((gs.player.body.position.y - gs.player.body.height * 0.5f) - stepSupportTop) < 0.13f &&
+            std::fabs(gs.player.body.velocity.y) < 0.30f;
+        const bool shouldPlayWalkingSound = stepGrounded &&
+            std::sqrt(gs.player.body.velocity.x * gs.player.body.velocity.x +
+                      gs.player.body.velocity.z * gs.player.body.velocity.z) > 0.45f;
+        if (shouldPlayWalkingSound != gs.walkingSoundPlaying) {
+            callActivityVoid(app, shouldPlayWalkingSound ? "startWalkingSound" : "stopWalkingSound");
+            gs.walkingSoundPlaying = shouldPlayWalkingSound;
+        }
         const bool eliminatedInMurderRound = gs.offlineMurder.active &&
                 gs.offlineMurder.phase == OfflineMurderPhase::Playing &&
                 !gs.offlineMurder.playerAlive;
