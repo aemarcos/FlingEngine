@@ -40,7 +40,7 @@ final class LocalScriptService implements AutoCloseable {
         globals.set("luajava", LuaValue.NIL); globals.set("package", LuaValue.NIL);
         globals.set("debug", LuaValue.NIL); globals.set("require", LuaValue.NIL);
         globals.set("dofile", LuaValue.NIL); globals.set("loadfile", LuaValue.NIL);
-        globals.set("load", LuaValue.NIL); globals.set("coroutine", LuaValue.NIL);
+        globals.set("load", LuaValue.NIL); globals.set("loadstring", LuaValue.NIL); globals.set("coroutine", LuaValue.NIL);
 
         LuaTable workspace = createWorkspace();
         LuaTable scriptService = createScriptService();
@@ -65,7 +65,7 @@ final class LocalScriptService implements AutoCloseable {
                     output.append(args.arg(i).tojstring());
                 }
                 emit(output.toString());
-                return LuaValue.NONE;
+                return LuaValue.NIL;
             }
         });
         try {

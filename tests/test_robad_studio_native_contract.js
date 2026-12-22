@@ -31,7 +31,7 @@ assert.match(runtime, /globals\.set\("os", LuaValue\.NIL\)/);
 assert.match(activity, /if \(!canPublish \|\| offlineMode/);
 assert.match(activity, /"\/api\/games", "POST"/);
 assert.match(activity, /if \(dirty\)/);
-assert.match(activity, /"Guarda los cambios antes de probar/);
+assert.match(activity, /Guarda los cambios antes de probar/);
 assert.match(playtest, /LocalScriptService/);
 assert.match(main, /putExtra\("offline_mode", offlineMode\)/);
 assert.match(main, /putExtra\("can_publish"/);
