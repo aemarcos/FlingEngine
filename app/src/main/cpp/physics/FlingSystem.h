@@ -21,7 +21,7 @@ public:
     float freeFlightSpeedThreshold = 11.5f;
     float impactImpulseScale = 1.65f;
     float minimumImpactKick = 0.8f;
-    float cornerImpactMultiplier = 1.25f;
+    float cornerImpactMultiplier = 1.32f;
     float maxLinearSpeed = 58.f;
     float maxAngularSpeed = 28.f;
     float launchBlockGraceTime = 0.16f;
