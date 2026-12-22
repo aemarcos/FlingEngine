@@ -31,12 +31,19 @@ for (const gameId of ['obby-tower', 'obby-lava', 'obby-precision', 'avatar-house
 
 const fling = read('app/src/main/cpp/physics/FlingSystem.h');
 assert.match(fling, /std::max\(body\.speed\(\), measuredVelocity\.length\(\)\) >= freeFlightSpeedThreshold/);
-assert.match(fling, /float baseImpulseStrength = 640\.f/);
+assert.match(fling, /float impactSpeedThreshold = 2\.8f/);
+assert.match(fling, /impactImpulseScale = 1\.65f/);
+assert.match(fling, /spinAxis = Vec3::cross\(contactOffset, impulse\)/);
+assert.doesNotMatch(fling, /baseImpulseStrength/);
 assert.doesNotMatch(fling, /Math\.random|rand\s*\(/, 'Fling trigger must be deterministic');
 
 const character = read('app/src/main/cpp/character/Character.h');
 assert.match(character, /applyUprightStabilizer\(dt, offlineMode\)/);
-assert.match(character, /const float spinDamping = offlineMode \? 22\.0f : 12\.0f/);
+assert.match(character, /state == AnimState::Flinging/);
+assert.match(character, /springStrength = offlineMode \? 30\.f : 24\.f/);
+assert.match(character, /body\.orientation\.rotateVector\(worldUp\)/);
+const renderer = read('app/src/main/cpp/engine/Renderer.cpp');
+assert.match(renderer, /character\.rigidWorldMatrix\(\)/);
 assert.match(nativeMain, /gs\.player\.update\(gs\.flingSystem, gs\.world, dt, gs\.offlineMode\)/);
 
 const home = read('app/src/main/java/com/flingengine/game/MainActivity.java');
