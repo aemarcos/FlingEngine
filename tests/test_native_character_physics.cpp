@@ -43,6 +43,23 @@ int main() {
     assert(std::fabs(offlineStabilized.body.orientation.angleRad) < 0.0081f);
     assert(offlineStabilized.body.angularVelocity.length() < 0.12f);
 
+    // While Flinging, the whole rigid avatar is allowed to rotate first;
+    // the balance spring then gradually brings its up-axis back toward world up.
+    PhysicsWorld openAir;
+    Character rotatingAvatar;
+    rotatingAvatar.resetToSpawn({0.f, 8.f, 0.f});
+    rotatingAvatar.anim.triggerFling();
+    rotatingAvatar.body.orientation.axis = {1.f, 0.f, 0.f};
+    rotatingAvatar.body.orientation.angleRad = 1.0f;
+    const float initialUpY = rotatingAvatar.body.orientation.rotateVector({0.f, 1.f, 0.f}).y;
+    FlingSystem rotatingFling;
+    for (int i = 0; i < 100; ++i) {
+        rotatingAvatar.update(rotatingFling, openAir, 1.f / 60.f, true);
+    }
+    const float recoveredUpY = rotatingAvatar.body.orientation.rotateVector({0.f, 1.f, 0.f}).y;
+    assert(rotatingAvatar.anim.state() == AnimState::Flinging);
+    assert(recoveredUpY > initialUpY + 0.10f);
+
     // The offline stabilizer must not cancel genuine whole-body Fling physics.
     Character offlineFlinging;
     offlineFlinging.resetToSpawn({0.f, 0.90f, 0.f});
