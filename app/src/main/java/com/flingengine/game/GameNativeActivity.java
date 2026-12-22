@@ -65,6 +65,16 @@ public class GameNativeActivity extends NativeActivity {
     private RobadVoiceChat voiceChat;
     private NativeTcpSocketProxy nativeTcpProxy;
     private SoundPool walkingSoundPool;
+    private SoundPool gameEffectsPool;
+    private int jumpSoundId;
+    private int flingSoundId;
+    private int deathSoundId;
+    private boolean jumpSoundLoaded;
+    private boolean flingSoundLoaded;
+    private boolean deathSoundLoaded;
+    private boolean pendingJumpSound;
+    private boolean pendingFlingSound;
+    private boolean pendingDeathSound;
     private int walkingSoundId;
     private int walkingSoundStreamId;
     private boolean walkingSoundLoaded;
@@ -151,6 +161,7 @@ public class GameNativeActivity extends NativeActivity {
     private static native void nativeClearDefaultAvatar();
     private static native void nativeMurderVote(String mapId);
     private static native void nativeMurderAction();
+    private static native void nativeRegenerate();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -193,6 +204,7 @@ public class GameNativeActivity extends NativeActivity {
         }
         super.onCreate(savedInstanceState);
         prepareWalkingSound();
+        prepareGameplaySounds();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         hideSystemBars();
         joiningStartedAt = SystemClock.uptimeMillis();
@@ -314,6 +326,103 @@ public class GameNativeActivity extends NativeActivity {
         }
         walkingSoundLoaded = false;
         walkingSoundId = 0;
+    }
+
+    /** Loads the three user-supplied one-shot gameplay sounds into a separate pool. */
+    private void prepareGameplaySounds() {
+        try {
+            AudioAttributes attributes = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_GAME)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build();
+            gameEffectsPool = new SoundPool.Builder()
+                    .setMaxStreams(4)
+                    .setAudioAttributes(attributes)
+                    .build();
+            gameEffectsPool.setOnLoadCompleteListener((pool, sampleId, status) -> {
+                if (status != 0) {
+                    Log.w("RobadAudio", "No se pudo cargar un efecto de juego: " + sampleId + " / " + status);
+                    return;
+                }
+                if (sampleId == jumpSoundId) jumpSoundLoaded = true;
+                if (sampleId == flingSoundId) flingSoundLoaded = true;
+                if (sampleId == deathSoundId) deathSoundLoaded = true;
+                if (jumpSoundLoaded && pendingJumpSound) {
+                    pendingJumpSound = false;
+                    playGameplaySound(jumpSoundId);
+                }
+                if (flingSoundLoaded && pendingFlingSound) {
+                    pendingFlingSound = false;
+                    playGameplaySound(flingSoundId);
+                }
+                if (deathSoundLoaded && pendingDeathSound) {
+                    pendingDeathSound = false;
+                    playGameplaySound(deathSoundId);
+                }
+            });
+            jumpSoundId = loadGameplaySound("action-jump.mp3.b64", "robad-action-jump.mp3");
+            flingSoundId = loadGameplaySound("fling-splat.mp3.b64", "robad-fling-splat.mp3");
+            deathSoundId = loadGameplaySound("oof-death.mp3.b64", "robad-oof-death.mp3");
+            Log.i("RobadAudio", "Efectos de salto, Fling y muerte preparados.");
+        } catch (Exception error) {
+            Log.w("RobadAudio", "No se pudieron preparar los efectos de juego", error);
+        }
+    }
+
+    private int loadGameplaySound(String assetName, String cacheName) throws Exception {
+        try (InputStream input = getAssets().open(assetName);
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[2048];
+            int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            byte[] audioBytes = Base64.decode(output.toByteArray(), Base64.DEFAULT);
+            File audioFile = new File(getCacheDir(), cacheName);
+            try (FileOutputStream file = new FileOutputStream(audioFile)) {
+                file.write(audioBytes);
+                file.flush();
+            }
+            return gameEffectsPool.load(audioFile.getAbsolutePath(), 1);
+        }
+    }
+
+    private void playGameplaySound(int soundId) {
+        if (gameEffectsPool != null && soundId != 0) {
+            gameEffectsPool.play(soundId, 1.0f, 1.0f, 2, 0, 1.0f);
+        }
+    }
+
+    /** Called only after the native controller confirms a real jump. */
+    public void playJumpSound() {
+        ui.post(() -> {
+            if (jumpSoundLoaded) playGameplaySound(jumpSoundId);
+            else if (jumpSoundId != 0) pendingJumpSound = true;
+        });
+    }
+
+    /** Called on the frame the local avatar enters the real Fling physics state. */
+    public void playFlingSound() {
+        ui.post(() -> {
+            if (flingSoundLoaded) playGameplaySound(flingSoundId);
+            else if (flingSoundId != 0) pendingFlingSound = true;
+        });
+    }
+
+    /** Called when the local player dies, falls out of the world or regenerates. */
+    public void playDeathSound() {
+        ui.post(() -> {
+            if (deathSoundLoaded) playGameplaySound(deathSoundId);
+            else if (deathSoundId != 0) pendingDeathSound = true;
+        });
+    }
+
+    private void releaseGameplaySounds() {
+        if (gameEffectsPool != null) {
+            gameEffectsPool.release();
+            gameEffectsPool = null;
+        }
+        jumpSoundLoaded = flingSoundLoaded = deathSoundLoaded = false;
+        pendingJumpSound = pendingFlingSound = pendingDeathSound = false;
+        jumpSoundId = flingSoundId = deathSoundId = 0;
     }
 
     private void loadRobadDefaultAvatar() {
@@ -537,6 +646,30 @@ public class GameNativeActivity extends NativeActivity {
         flingTutorialBody.setLineSpacing(dp(2), 1.0f);
         flingTutorialBody.setMaxLines(5);
         flingTutorialHud.addView(flingTutorialBody);
+
+        Button regenerateButton = new Button(this);
+        regenerateButton.setText("↻ REGENERAR");
+        regenerateButton.setAllCaps(false);
+        regenerateButton.setTextColor(Color.WHITE);
+        regenerateButton.setTextSize(12);
+        regenerateButton.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        regenerateButton.setMinHeight(dp(40));
+        regenerateButton.setMinimumHeight(dp(40));
+        regenerateButton.setPadding(dp(8), 0, dp(8), 0);
+        regenerateButton.setBackground(rounded(0xFF168A78, 0xFF8BE7E5));
+        regenerateButton.setOnClickListener(v -> {
+            regenerateButton.setEnabled(false);
+            try {
+                nativeRegenerate();
+            } catch (UnsatisfiedLinkError | RuntimeException error) {
+                Log.e("FlingControl", "No se pudo regenerar la práctica", error);
+            }
+            ui.postDelayed(() -> regenerateButton.setEnabled(true), 650L);
+        });
+        LinearLayout.LayoutParams regenerateParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+        regenerateParams.topMargin = dp(8);
+        flingTutorialHud.addView(regenerateButton, regenerateParams);
 
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -1723,6 +1856,7 @@ public class GameNativeActivity extends NativeActivity {
 
     @Override
     protected void onDestroy() {
+        releaseGameplaySounds();
         releaseWalkingSound();
         if (nativeTcpProxy != null) {
             nativeTcpProxy.close();
