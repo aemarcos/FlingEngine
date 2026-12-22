@@ -65,7 +65,7 @@ assert.match(character, /findSupportHeightBelow/);
 // a visible landing target and instructions driven by the native physics state.
 assert.match(nativeMain, /gs\.gameId == "fling-control-training"/);
 assert.match(nativeMain, /fling_training_pusher/);
-assert.match(nativeMain, /setBlockMotion\("fling_training_pusher",\s*\{14\.5f/);
+assert.match(nativeMain, /setBlockMotion\("fling_training_pusher",\s*\{0\.f,\s*0\.f,\s*14\.5f\}/);
 assert.match(nativeMain, /fling_training_landing_pad/);
 assert.match(nativeMain, /publishFlingControlTutorialStep/);
 assert.match(nativeMain, /updateFlingControlTraining\(gs, app\)/);
