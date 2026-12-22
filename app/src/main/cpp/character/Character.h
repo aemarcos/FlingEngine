@@ -340,7 +340,7 @@ public:
                     hit.contactNormal * (hit.penetration + 0.004f);
             const float into = Vec3::dot(body.velocity, hit.contactNormal);
             if (into < 0.f) {
-                body.velocity -= hit.contactNormal * (into * 1.18f);
+                body.velocity -= hit.contactNormal * (into * 0.38f);
                 body.velocity.x *= 0.82f;
                 body.velocity.z *= 0.82f;
             }
