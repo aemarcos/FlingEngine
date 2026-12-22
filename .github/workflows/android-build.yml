@@ -38,6 +38,7 @@ jobs:
           node robad-platform/scripts/test-system-services.js
           node tests/test_native_voice_catalog_services.js
           node tests/test_robad_default_avatar_asset.js
+          node tests/test_robad_gameplay_updates.js
           node --check robad-platform/public/client.js
           node --check robad-platform/scripts/test-default-avatar-balance-jump.js
           node robad-platform/scripts/test-avatar-motion.js
@@ -108,7 +109,7 @@ jobs:
             echo "FLINGENGINE_KEY_PASSWORD=$FLINGENGINE_KEYSTORE_PASSWORD"
           } >> "$GITHUB_ENV"
 
-      - name: Compile Robad 0.5.31 debug APK, signed release APK and Play-ready Android App Bundle
+      - name: Compile Robad 0.5.32 debug APK, signed release APK and Play-ready Android App Bundle
         run: bash ./gradlew --no-daemon --stacktrace clean assembleDebug assembleRelease bundleRelease
 
       - name: Publish only the Android APK to the Robad GitHub Release
@@ -124,35 +125,27 @@ jobs:
             echo "Skipping stale APK publication: workflow commit $GITHUB_SHA is not branch head $REMOTE_HEAD."
             exit 0
           fi
-          TAG="v0.5.31-static-avatar-demo"
+          TAG="v0.5.32-physics-audio-demo"
           APK_SOURCE="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
           test -n "$APK_SOURCE"
-          APK_ASSET="$RUNNER_TEMP/Robad-v0.5.31-Android.apk"
+          APK_ASSET="$RUNNER_TEMP/Robad-v0.5.32-Android.apk"
           cp "$APK_SOURCE" "$APK_ASSET"
           NOTES="$RUNNER_TEMP/robad-release-notes.md"
           cat > "$NOTES" <<'EOF'
-          ## Novedades
-
-          - Ficha «Acerca de este juego» y lista de servidores activos.
-          - Instancias separadas por juego, con límite de 12 jugadores.
-          - La invitación a una partida conserva el servidor seleccionado.
-          - Avatar Robad azul y naranja con piezas redondeadas, en pose fija y sin animación automática.
-
-          ## ⚠️ Aviso: versión demo
-
-          Robad se encuentra actualmente en fase de demostración. Durante este período, los servidores pueden experimentar caídas frecuentes e interrupciones, y algunas funciones podrían no estar disponibles temporalmente.
-
-          **La versión completa está prevista para el 6 de julio de 2027.**
-
-          ## Descargas oficiales
-
-          - **Android:** APK de lanzamiento firmado.
-          - **iOS:** IPA para iPhone y iPad. Este paquete está sin firmar y requiere firma y aprovisionamiento de Apple antes de poder instalarse normalmente en un dispositivo.
-
-          Esta publicación adjunta únicamente los instalables oficiales; no adjunta el código fuente, paquetes de depuración, AAB ni compilaciones de simulador.
+          ## Novedades Robad 0.5.32
+          
+          - Sonido de pasos en bucle mientras el personaje camina, detenido al quedarse quieto o perder el suelo.
+          - Fling determinista calculado por velocidad medida y choques, sin probabilidad.
+          - Estabilizador de postura en estado normal y respuesta de cuerpo rígido durante Fling.
+          - Tres obbys offline adicionales y una casa de avatar 3D dentro de la app.
+          - Retrato de perfil sombreado con los colores del avatar Robad.
+          - Renderizado más fluido y rotación compartida de instancia a las siete horas, con aviso previo.
+          
+          ## Versión demo
+          Los servidores pueden presentar interrupciones temporales. La rotación programada mueve a los clientes compatibles a una instancia nueva.
           EOF
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.31 Demo · Servidores activos" --notes-file "$NOTES" --prerelease || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.32 · Physics, Audio & Offline Worlds" --notes-file "$NOTES" --prerelease || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
           fi
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.31 Demo · Servidores activos" --notes-file "$NOTES" --prerelease
           gh release upload "$TAG" "$APK_ASSET" --repo "$GITHUB_REPOSITORY" --clobber
