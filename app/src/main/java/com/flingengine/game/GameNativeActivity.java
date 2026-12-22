@@ -1411,7 +1411,7 @@ public class GameNativeActivity extends NativeActivity {
                     JSONObject body = new JSONObject();
                     body.put("instanceId", presenceInstanceId);
                     JSONObject result = RobadApiClient.request(base,
-                            "/api/games/" + Uri.encode(gameId) + "/servers/rotate",
+                            "/api/games/" + android.net.Uri.encode(gameId) + "/servers/rotate",
                             "POST", body, token);
                     String nextInstanceId = result.optString("instanceId", "");
                     if (!nextInstanceId.matches("[A-Za-z0-9._-]{1,100}")) {
