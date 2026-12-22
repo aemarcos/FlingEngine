@@ -27,6 +27,12 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
 
+      - name: Verify embedded game sounds decode to audible PCM
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg
+          python3 tests/verify_robad_audio_assets.py
+
       - name: Validate Robad services and web bundles
         run: |
           bash -n start-all-termux.sh server/start-server-termux.sh
