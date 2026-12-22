@@ -126,7 +126,6 @@ public:
                 const float damping = std::exp(-5.5f * dt);
                 body.velocity.x *= damping;
                 body.velocity.z *= damping;
-                body.orientation.angleRad *= std::exp(-7.f * dt);
                 gaitBlend_ = approach(gaitBlend_, 0.f, 7.f * dt);
                 runBlend_ = approach(runBlend_, 0.f, 7.f * dt);
                 moveInput_ = {};
@@ -152,6 +151,11 @@ public:
 
         // FlingSystem owns the rigid-body path and the three-second stiff state.
         flingSystem.update(body, anim, world, dt, previousPosition);
+        // Normal/get-up motion also integrates angular momentum. Flinging and
+        // Ragdoll are already integrated by FlingSystem, so never double-step them.
+        if (!flingingAtStart && !anim.isPhysicsDriven()) {
+            body.orientation.integrate(body.angularVelocity, dt);
+        }
         if (snappedToSupport && anim.state() == AnimState::Normal) {
             body.velocity.y = 0.f;
         }
@@ -189,7 +193,8 @@ public:
         }
         Mat4 base = Mat4::multiply(Mat4::translation(visualPosition),
                                    Mat4::rotation({0.f, 1.f, 0.f}, facingYaw));
-        if (anim.isPhysicsDriven() || anim.state() == AnimState::GettingUp) {
+        if (anim.isPhysicsDriven() || anim.state() == AnimState::GettingUp ||
+                std::fabs(body.orientation.angleRad) > 0.015f) {
             base = Mat4::multiply(base, Mat4::rotation(body.orientation.axis, body.orientation.angleRad));
         } else {
             // Slightly awkward old-school R6 torso sway. Every part shares this
@@ -235,7 +240,8 @@ public:
     Mat4 rigidWorldMatrix() const {
         Mat4 base = Mat4::multiply(Mat4::translation(body.position),
                                    Mat4::rotation({0.f, 1.f, 0.f}, facingYaw));
-        if (anim.isPhysicsDriven() || anim.state() == AnimState::GettingUp) {
+        if (anim.isPhysicsDriven() || anim.state() == AnimState::GettingUp ||
+                std::fabs(body.orientation.angleRad) > 0.015f) {
             base = Mat4::multiply(base,
                     Mat4::rotation(body.orientation.axis, body.orientation.angleRad));
         }
@@ -348,20 +354,61 @@ public:
 
 private:
     void applyUprightStabilizer(float dt, bool offlineMode) {
-        if (dt <= 0.f || anim.state() != AnimState::Normal || anim.isPhysicsDriven()) return;
+        const AnimState state = anim.state();
+        if (dt <= 0.f || state == AnimState::Ragdoll) return;
 
-        // Local play uses a firmer upright correction because its avatar is fully
-        // simulated on this device; the online path keeps its existing response.
-        const float spinDamping = offlineMode ? 22.0f : 12.0f;
-        const float tiltDamping = offlineMode ? 26.0f : 16.0f;
-        const float settleAngle = offlineMode ? 0.012f : 0.008f;
-        const float settleSpin = offlineMode ? 0.12f : 0.08f;
-        body.angularVelocity *= std::exp(-spinDamping * dt);
-        body.orientation.angleRad *= std::exp(-tiltDamping * dt);
-        if (std::fabs(body.orientation.angleRad) < settleAngle) {
+        // Let the collision produce a visible whole-avatar rotation first.
+        // The balance system then adds a physical restoring torque instead of
+        // snapping the model upright or separating its limbs.
+        float recovery = 1.f;
+        if (state == AnimState::Flinging) {
+            const float blend = std::clamp((anim.stateTime() - 0.32f) / 1.18f, 0.f, 1.f);
+            recovery = blend * blend * (3.f - 2.f * blend);
+            if (recovery <= 0.f) return;
+        }
+
+        const Vec3 worldUp{0.f, 1.f, 0.f};
+        Vec3 currentUp = body.orientation.rotateVector(worldUp).normalized();
+        Vec3 restoringAxis = Vec3::cross(currentUp, worldUp);
+        if (restoringAxis.length() < 1e-4f && Vec3::dot(currentUp, worldUp) < 0.f) {
+            // Exactly upside down has no unique shortest correction axis.
+            restoringAxis = body.orientation.axis;
+            restoringAxis.y = 0.f;
+            if (restoringAxis.length() < 1e-4f) restoringAxis = {1.f, 0.f, 0.f};
+            restoringAxis = restoringAxis.normalized();
+        }
+
+        float springStrength = offlineMode ? 30.f : 24.f;
+        float tiltDamping = offlineMode ? 14.f : 11.f;
+        float yawDamping = 2.2f;
+        if (state == AnimState::Flinging) {
+            springStrength = offlineMode ? 10.5f : 8.5f;
+            tiltDamping = offlineMode ? 3.8f : 3.2f;
+            yawDamping = 0.18f; // preserve natural spin around the vertical axis
+        } else if (state == AnimState::GettingUp) {
+            springStrength = offlineMode ? 36.f : 31.f;
+            tiltDamping = offlineMode ? 15.f : 13.f;
+            yawDamping = 1.8f;
+        }
+
+        // A spring torque gradually rights the rigid avatar while angular
+        // velocity keeps it moving naturally. No ragdoll joints are simulated.
+        body.angularVelocity += restoringAxis * (springStrength * recovery * dt);
+
+        // Dampen only the tilt component strongly; keep a little yaw momentum.
+        const Vec3 yawSpin{0.f, body.angularVelocity.y, 0.f};
+        Vec3 tiltSpin = body.angularVelocity - yawSpin;
+        tiltSpin *= std::exp(-tiltDamping * recovery * dt);
+        const Vec3 retainedYaw = yawSpin * std::exp(-yawDamping * dt);
+        body.angularVelocity = tiltSpin + retainedYaw;
+
+        currentUp = body.orientation.rotateVector(worldUp).normalized();
+        const float uprightError = Vec3::cross(currentUp, worldUp).length();
+        if (state != AnimState::Flinging && uprightError < 0.012f &&
+                body.angularVelocity.length() < 0.12f) {
             body.orientation.angleRad = 0.f;
-            body.orientation.axis = {0.f, 1.f, 0.f};
-            if (body.angularVelocity.length() < settleSpin) body.angularVelocity = {};
+            body.orientation.axis = worldUp;
+            body.angularVelocity = {};
         }
     }
 
