@@ -21,6 +21,8 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.media.AudioAttributes;
+import android.media.SoundPool;
 import android.util.Log;
 import android.util.Base64;
 import android.view.Gravity;
@@ -39,6 +41,8 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -60,6 +64,11 @@ public class GameNativeActivity extends NativeActivity {
     private TextView voiceStatusText;
     private RobadVoiceChat voiceChat;
     private NativeTcpSocketProxy nativeTcpProxy;
+    private SoundPool walkingSoundPool;
+    private int walkingSoundId;
+    private int walkingSoundStreamId;
+    private boolean walkingSoundLoaded;
+    private boolean walkingSoundRequested;
     private String nativeProxyStartupError;
     private boolean remoteAudioMuted = false;
     private boolean offlineMode = false;
@@ -173,6 +182,7 @@ public class GameNativeActivity extends NativeActivity {
             }
         }
         super.onCreate(savedInstanceState);
+        prepareWalkingSound();
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         hideSystemBars();
         joiningStartedAt = SystemClock.uptimeMillis();
@@ -220,6 +230,76 @@ public class GameNativeActivity extends NativeActivity {
                 if (!face.isRecycled()) face.recycle();
             }
         }
+    }
+
+    /** Load the supplied step sample once; C++ starts/stops its seamless loop from grounded movement. */
+    private void prepareWalkingSound() {
+        try (InputStream input = getAssets().open("walking-roblox.mp3.b64");
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[2048];
+            int count;
+            while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
+            byte[] audioBytes = Base64.decode(output.toByteArray(), Base64.DEFAULT);
+            File audioFile = new File(getCacheDir(), "robad-walking-loop.mp3");
+            try (FileOutputStream file = new FileOutputStream(audioFile)) {
+                file.write(audioBytes);
+                file.flush();
+            }
+            AudioAttributes attributes = new AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_GAME)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                    .build();
+            walkingSoundPool = new SoundPool.Builder()
+                    .setMaxStreams(1)
+                    .setAudioAttributes(attributes)
+                    .build();
+            walkingSoundPool.setOnLoadCompleteListener((pool, sampleId, status) -> {
+                if (status != 0 || sampleId != walkingSoundId) {
+                    Log.w("RobadAudio", "No se pudo cargar el sonido de caminar: " + status);
+                    return;
+                }
+                walkingSoundLoaded = true;
+                if (walkingSoundRequested) playWalkingSoundLoop();
+            });
+            walkingSoundId = walkingSoundPool.load(audioFile.getAbsolutePath(), 1);
+        } catch (Exception error) {
+            Log.w("RobadAudio", "No se pudo preparar el sonido de caminar", error);
+        }
+    }
+
+    private void playWalkingSoundLoop() {
+        if (walkingSoundPool == null || !walkingSoundLoaded || !walkingSoundRequested ||
+                walkingSoundStreamId != 0) return;
+        walkingSoundStreamId = walkingSoundPool.play(walkingSoundId, 0.62f, 0.62f, 1, -1, 1.0f);
+    }
+
+    /** Native engine callback. The loop only runs while the player is walking on a surface. */
+    public void startWalkingSound() {
+        ui.post(() -> {
+            walkingSoundRequested = true;
+            playWalkingSoundLoop();
+        });
+    }
+
+    /** Native engine callback. Stops the sample when movement or ground contact ends. */
+    public void stopWalkingSound() {
+        ui.post(() -> {
+            walkingSoundRequested = false;
+            if (walkingSoundPool != null && walkingSoundStreamId != 0) {
+                walkingSoundPool.stop(walkingSoundStreamId);
+            }
+            walkingSoundStreamId = 0;
+        });
+    }
+
+    private void releaseWalkingSound() {
+        stopWalkingSound();
+        if (walkingSoundPool != null) {
+            walkingSoundPool.release();
+            walkingSoundPool = null;
+        }
+        walkingSoundLoaded = false;
+        walkingSoundId = 0;
     }
 
     private void loadRobadDefaultAvatar() {
@@ -793,6 +873,7 @@ public class GameNativeActivity extends NativeActivity {
             updateVoiceUi("El chat de voz requiere conexión a Robad.", false);
             return;
         }
+        stopWalkingSound();
         if (voiceChat != null && voiceChat.isMicrophoneEnabled()) {
             voiceChat.setMicrophoneEnabled(false);
             updateVoiceUi("Micrófono silenciado", false);
@@ -1302,7 +1383,7 @@ public class GameNativeActivity extends NativeActivity {
                 gameStartedAtElapsed = SystemClock.elapsedRealtime();
                 reportGameStarted();
             }
-            if (!offlineMode && !accessoryLoadStarted && presenceApiBase != null && presenceApiToken != null) {
+            if (!accessoryLoadStarted && presenceApiBase != null && presenceApiToken != null) {
                 accessoryLoadStarted = true;
                 // Optional catalog accessories are separate from the static Robad body mesh.
                 ui.postDelayed(this::loadEquippedAvatarAccessory, 600L);
@@ -1448,6 +1529,7 @@ public class GameNativeActivity extends NativeActivity {
 
     @Override
     protected void onDestroy() {
+        releaseWalkingSound();
         if (nativeTcpProxy != null) {
             nativeTcpProxy.close();
             nativeTcpProxy = null;
