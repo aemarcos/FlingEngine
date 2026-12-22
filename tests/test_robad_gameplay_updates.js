@@ -37,7 +37,7 @@ assert.match(activity, /\.setMaxStreams\(4\)/);
 assert.match(activity, /public void playJumpSound\(\)/);
 assert.match(activity, /public void playFlingSound\(\)/);
 assert.match(activity, /public void playDeathSound\(\)/);
-assert.match(activity, /public static native void nativeRegenerate\(\)/);
+assert.match(activity, /private static native void nativeRegenerate\(\)/);
 assert.match(activity, /REGENERAR/);
 assert.match(activity, /regenerateButton\.setOnClickListener/);
 assert.match(activity, /releaseGameplaySounds\(\)/);
