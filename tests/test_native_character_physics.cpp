@@ -29,6 +29,28 @@ int main() {
     for (int i = 0; i < 60; ++i) grounded.update(groundedFling, world, 1.f / 60.f);
     assert(std::fabs(grounded.body.position.y - 0.90f) < 0.03f);
 
+    // Offline player simulation must actively restore an upright standing pose.
+    Character offlineStabilized;
+    offlineStabilized.resetToSpawn({0.f, 0.90f, 0.f});
+    offlineStabilized.body.orientation.axis = {1.f, 0.f, 0.f};
+    offlineStabilized.body.orientation.angleRad = 0.85f;
+    offlineStabilized.body.angularVelocity = {2.5f, 0.7f, -1.8f};
+    FlingSystem offlineStabilizerFling;
+    for (int i = 0; i < 120; ++i) {
+        offlineStabilized.update(offlineStabilizerFling, world, 1.f / 60.f, true);
+    }
+    assert(offlineStabilized.anim.state() == AnimState::Normal);
+    assert(std::fabs(offlineStabilized.body.orientation.angleRad) < 0.0081f);
+    assert(offlineStabilized.body.angularVelocity.length() < 0.12f);
+
+    // The offline stabilizer must not cancel genuine whole-body Fling physics.
+    Character offlineFlinging;
+    offlineFlinging.resetToSpawn({0.f, 0.90f, 0.f});
+    offlineFlinging.body.velocity = {14.f, 0.f, 0.f};
+    FlingSystem offlineFlingSystem;
+    offlineFlinging.update(offlineFlingSystem, world, 1.f / 60.f, true);
+    assert(offlineFlinging.anim.isPhysicsDriven());
+
     Character walking;
     walking.resetToSpawn({0.f, 0.90f, 0.f});
     FlingSystem walkingFling;
