@@ -65,7 +65,7 @@ public:
     // Input is buffered and converted into acceleration in update(), avoiding
     // abrupt stops and making keyboard/gamepad/touch input share one path.
     void applyMoveInput(const Vec3& inputDir, float /*dt*/) {
-        if (anim.isControlLocked()) {
+        if (anim.state() == AnimState::Ragdoll) {
             moveInput_ = {};
             return;
         }
@@ -77,6 +77,13 @@ public:
         }
     }
 
+    void setCameraFacing(bool enabled, float yawRadians) {
+        shiftLockEnabled_ = enabled;
+        cameraFacingYaw_ = yawRadians;
+    }
+
+    void setFlingControlEnabled(bool enabled) { flingControlEnabled_ = enabled; }
+
     void update(FlingSystem& flingSystem, const PhysicsWorld& world, float dt, bool offlineMode = false) {
         dt = std::max(0.f, std::min(dt, 0.05f));
         toolAttackTimer_ = std::max(0.f, toolAttackTimer_ - dt);
@@ -85,79 +92,94 @@ public:
         const float previousFeetY = previousPosition.y - body.height * 0.5f;
         bool snappedToSupport = false;
 
+        Vec3 supportVelocity{};
         if (!flingingAtStart) {
             float supportBefore = 0.f;
+            const Block* supportBlock = nullptr;
             const bool hasSupportBefore = world.findSupportHeight(
-                body.position.x, body.position.z, body.radius, supportBefore);
+                body.position.x, body.position.z, body.radius, supportBefore, &supportBlock);
+            if (hasSupportBefore && supportBlock) {
+                supportVelocity = supportBlock->pointVelocity(
+                    {body.position.x, supportBefore, body.position.z});
+            }
             const bool grounded = hasSupportBefore &&
                 std::fabs(previousFeetY - supportBefore) <= 0.085f &&
-                body.velocity.y <= 0.15f;
+                (body.velocity.y - supportVelocity.y) <= 0.15f;
 
-            if (anim.state() == AnimState::Normal) {
-                const float targetX = moveInput_.x * walkSpeed;
-                const float targetZ = moveInput_.z * walkSpeed;
-                const float accel = grounded ? 24.f : 8.f;
+            const AnimState currentState = anim.state();
+            if (currentState == AnimState::Normal || currentState == AnimState::GettingUp) {
+                const bool gettingUp = currentState == AnimState::GettingUp;
+                const float controlSpeed = gettingUp ? walkSpeed * 0.82f : walkSpeed;
+                const float targetX = moveInput_.x * controlSpeed + (grounded ? supportVelocity.x : 0.f);
+                const float targetZ = moveInput_.z * controlSpeed + (grounded ? supportVelocity.z : 0.f);
+                const float accel = grounded ? (gettingUp ? 18.f : 24.f) : (gettingUp ? 7.f : 8.f);
                 body.velocity.x = approach(body.velocity.x, targetX, accel * dt);
                 body.velocity.z = approach(body.velocity.z, targetZ, accel * dt);
 
-                const float inputMagnitude = std::sqrt(moveInput_.x * moveInput_.x + moveInput_.z * moveInput_.z);
-                if (inputMagnitude > 0.08f) {
+                const float inputMagnitude = std::sqrt(
+                    moveInput_.x * moveInput_.x + moveInput_.z * moveInput_.z);
+                if (shiftLockEnabled_) {
+                    facingYaw = approachAngle(facingYaw, cameraFacingYaw_,
+                                              1.f - std::exp(-22.f * dt));
+                } else if (inputMagnitude > 0.08f) {
                     const float targetYaw = std::atan2(moveInput_.x, moveInput_.z);
-                    float yawDelta = targetYaw - facingYaw;
-                    while (yawDelta > 3.14159265f) yawDelta -= 6.28318531f;
-                    while (yawDelta < -3.14159265f) yawDelta += 6.28318531f;
-                    facingYaw += yawDelta * (1.f - std::exp(-13.f * dt));
+                    facingYaw = approachAngle(facingYaw, targetYaw,
+                                              1.f - std::exp(-13.f * dt));
                 }
 
-                const float horizontalSpeed = std::sqrt(body.velocity.x * body.velocity.x + body.velocity.z * body.velocity.z);
-                gaitBlend_ = approach(gaitBlend_, std::min(1.f, horizontalSpeed / walkSpeed), 11.f * dt);
-                const float runTarget = std::clamp(
+                const float horizontalSpeed = std::sqrt(
+                    body.velocity.x * body.velocity.x + body.velocity.z * body.velocity.z);
+                const float gaitTarget = std::min(gettingUp ? 0.58f : 1.f,
+                                                  horizontalSpeed / std::max(0.1f, walkSpeed));
+                gaitBlend_ = approach(gaitBlend_, gaitTarget, (gettingUp ? 7.f : 11.f) * dt);
+                const float runTarget = gettingUp ? 0.f : std::clamp(
                     (horizontalSpeed - walkSpeed * 0.55f) / (walkSpeed * 0.45f), 0.f, 1.f);
-                runBlend_ = approach(runBlend_, runTarget, 4.5f * dt);
+                runBlend_ = approach(runBlend_, runTarget, (gettingUp ? 7.f : 4.5f) * dt);
                 if (horizontalSpeed > 0.12f) {
-                    // Phase follows travelled distance, so the stride cadence stays
-                    // connected to movement speed instead of running in place.
                     gaitPhase_ += dt * horizontalSpeed * 2.85f;
                 } else {
                     idleTime_ += dt;
                 }
-            } else {
-                // During get-up, damp horizontal sliding and gradually restore upright pose.
-                const float damping = std::exp(-5.5f * dt);
-                body.velocity.x *= damping;
-                body.velocity.z *= damping;
-                gaitBlend_ = approach(gaitBlend_, 0.f, 7.f * dt);
-                runBlend_ = approach(runBlend_, 0.f, 7.f * dt);
-                moveInput_ = {};
             }
 
             body.velocity.y -= world.gravity * dt;
             body.position += body.velocity * dt;
 
-            // Land only when a real collidable block lies beneath the capsule.
-            // If the avatar walks beyond the platform edge, there is no support
-            // candidate and gravity continues to pull it down into the void.
             float supportAfter = 0.f;
+            const Block* supportAfterBlock = nullptr;
             const float nextFeetY = body.position.y - body.height * 0.5f;
             if (body.velocity.y <= 0.f &&
-                world.findSupportHeight(body.position.x, body.position.z, body.radius, supportAfter) &&
+                world.findSupportHeight(body.position.x, body.position.z, body.radius,
+                                        supportAfter, &supportAfterBlock) &&
                 previousFeetY >= supportAfter - 0.10f &&
                 nextFeetY <= supportAfter + 0.025f) {
                 body.position.y = supportAfter + body.height * 0.5f;
-                // Keep impact velocity until FlingSystem measures the landing.
                 snappedToSupport = true;
+                if (supportAfterBlock) {
+                    supportVelocity = supportAfterBlock->pointVelocity(
+                        {body.position.x, supportAfter, body.position.z});
+                }
+            }
+        } else if (anim.state() == AnimState::Flinging && flingControlEnabled_) {
+            // Camera-relative Fling Control: steer the airborne rigid body
+            // without erasing the momentum and spin produced by the collision.
+            const Vec3 steer{moveInput_.x, 0.f, moveInput_.z};
+            if (steer.length() > 0.001f) {
+                body.velocity += steer * (6.0f * dt);
+                body.angularVelocity += Vec3{steer.z * 2.1f, 0.f, -steer.x * 2.1f} * dt;
             }
         }
 
         // FlingSystem owns the rigid-body path and the three-second stiff state.
-        flingSystem.update(body, anim, world, dt, previousPosition);
+        flingSystem.update(body, anim, world, dt, previousPosition, facingYaw);
         // Normal/get-up motion also integrates angular momentum. Flinging and
         // Ragdoll are already integrated by FlingSystem, so never double-step them.
         if (!flingingAtStart && !anim.isPhysicsDriven()) {
             body.orientation.integrate(body.angularVelocity, dt);
         }
-        if (snappedToSupport && anim.state() == AnimState::Normal) {
-            body.velocity.y = 0.f;
+        if (snappedToSupport &&
+            (anim.state() == AnimState::Normal || anim.state() == AnimState::GettingUp)) {
+            body.velocity.y = supportVelocity.y;
         }
 
         // Resolve ordinary solid blocks along the full movement path to prevent
@@ -176,7 +198,7 @@ public:
 
         // Apply after local collision resolution too, so offline contacts cannot
         // leave a normally standing avatar tilted. Fling/get-up states are untouched.
-        applyUprightStabilizer(dt, offlineMode);
+        applyUprightStabilizer(dt, offlineMode, world);
 
         if (anim.state() == AnimState::Normal && std::fabs(body.orientation.angleRad) < 0.015f) {
             body.orientation.angleRad = 0.f;
@@ -353,7 +375,7 @@ public:
     float facingYaw = 0.f;
 
 private:
-    void applyUprightStabilizer(float dt, bool offlineMode) {
+    void applyUprightStabilizer(float dt, bool offlineMode, const PhysicsWorld& world) {
         const AnimState state = anim.state();
         if (dt <= 0.f || state == AnimState::Ragdoll) return;
 
@@ -391,8 +413,16 @@ private:
             yawDamping = 1.8f;
         }
 
-        // A spring torque gradually rights the rigid avatar while angular
-        // velocity keeps it moving naturally. No ragdoll joints are simulated.
+        // Moving supports transfer a little of their angular motion to the
+        // character before its restoring spring is applied.
+        float supportTop = 0.f;
+        const Block* supportBlock = nullptr;
+        if (world.findSupportHeight(body.position.x, body.position.z, body.radius,
+                                    supportTop, &supportBlock) && supportBlock) {
+            body.angularVelocity += supportBlock->angularVelocity * (0.35f * dt);
+        }
+
+        // The avatar remains welded: balance changes only the shared rigid root.
         body.angularVelocity += restoringAxis * (springStrength * recovery * dt);
 
         // Dampen only the tilt component strongly; keep a little yaw momentum.
@@ -417,6 +447,13 @@ private:
         return std::max(current - maxDelta, target);
     }
 
+    static float approachAngle(float current, float target, float blend) {
+        float delta = target - current;
+        while (delta > 3.14159265f) delta -= 6.28318531f;
+        while (delta < -3.14159265f) delta += 6.28318531f;
+        return current + delta * std::max(0.f, std::min(1.f, blend));
+    }
+
     static constexpr float TOOL_ATTACK_DURATION = 0.46f;
     float toolAttackTimer_ = 0.f;
     Vec3 moveInput_{};
@@ -424,6 +461,9 @@ private:
     float gaitBlend_ = 0.f;
     float runBlend_ = 0.f;
     float idleTime_ = 0.f;
+    bool shiftLockEnabled_ = false;
+    float cameraFacingYaw_ = 0.f;
+    bool flingControlEnabled_ = true;
     bool remoteInitialized_ = false;
     Vec3 remoteTargetPosition_{};
     float remoteTargetYaw_ = 0.f;

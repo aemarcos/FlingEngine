@@ -61,6 +61,82 @@ int main() {
     assert(rotatingAvatar.anim.state() == AnimState::Flinging);
     assert(recoveredUpY > initialUpY + 0.10f);
 
+    // A pure vertical fall does not start a random Fling in the air.
+    Character verticalFall;
+    verticalFall.resetToSpawn({0.f, 20.f, 0.f});
+    verticalFall.body.velocity = {0.f, -22.f, 0.f};
+    FlingSystem verticalFallFling;
+    verticalFall.update(verticalFallFling, openAir, 1.f / 60.f, true);
+    assert(verticalFall.anim.state() == AnimState::Normal);
+
+    // Fling Control steers the avatar in the air while preserving momentum.
+    Character flingControlled;
+    flingControlled.resetToSpawn({0.f, 8.f, 0.f});
+    flingControlled.anim.triggerFling();
+    flingControlled.applyMoveInput({1.f, 0.f, 0.f}, 1.f / 60.f);
+    FlingSystem controlledFling;
+    flingControlled.update(controlledFling, openAir, 1.f / 60.f, true);
+    assert(flingControlled.body.velocity.x > 0.05f);
+    assert(flingControlled.body.angularVelocity.z < 0.f);
+
+    // The get-up animation lasts 0.8 seconds and movement is enabled during it.
+    Character getUpControl;
+    getUpControl.resetToSpawn({0.f, 8.f, 0.f});
+    getUpControl.anim.triggerFling();
+    getUpControl.anim.update(3.01f);
+    assert(getUpControl.anim.state() == AnimState::GettingUp);
+    assert(!getUpControl.anim.isControlLocked());
+    assert(std::fabs(getUpControl.anim.getUpDurationSeconds() - 0.8f) < 0.0001f);
+    getUpControl.applyMoveInput({1.f, 0.f, 0.f}, 1.f / 60.f);
+    FlingSystem getUpControlFling;
+    getUpControl.update(getUpControlFling, openAir, 1.f / 60.f, true);
+    assert(getUpControl.body.velocity.x > 0.05f);
+
+    // A torso contact with the floor supplies the physical lift impulse.
+    PhysicsWorld getUpWorld;
+    Block getUpFloor;
+    getUpFloor.center = {0.f, -0.25f, 0.f};
+    getUpFloor.halfExtents = {3.f, 0.25f, 3.f};
+    getUpWorld.addBlock(getUpFloor);
+    RigidBody getUpBody;
+    getUpBody.height = 1.8f;
+    getUpBody.radius = 0.34f;
+    getUpBody.position = {0.f, 0.20f, 0.f};
+    getUpBody.orientation.axis = {1.f, 0.f, 0.f};
+    getUpBody.orientation.angleRad = 0.7f;
+    AnimationController getUpAnim;
+    getUpAnim.triggerFling();
+    getUpAnim.update(3.01f);
+    FlingSystem torsoLiftFling;
+    torsoLiftFling.update(getUpBody, getUpAnim, getUpWorld, 1.f / 60.f,
+                          getUpBody.position, 0.f);
+    assert(getUpBody.velocity.y > 1.0f);
+
+    // Moving objects advance and provide surface velocity to contact solvers.
+    PhysicsWorld movingWorld;
+    Block movingPlatform;
+    movingPlatform.id = "moving-platform";
+    movingPlatform.center = {0.f, -0.25f, 0.f};
+    movingPlatform.halfExtents = {4.f, 0.25f, 4.f};
+    movingPlatform.linearVelocity = {2.f, 0.f, 0.f};
+    movingWorld.addBlock(movingPlatform);
+    movingWorld.advanceMovingBlocks(0.5f);
+    const Block* supportingBlock = nullptr;
+    float movingTop = 0.f;
+    assert(movingWorld.findSupportHeight(1.f, 0.f, 0.34f, movingTop, &supportingBlock));
+    assert(supportingBlock != nullptr);
+    assert(std::fabs(supportingBlock->pointVelocity({1.f, movingTop, 0.f}).x - 2.f) < 0.001f);
+
+    // Head, torso and arm spheres have stable, distinct collider identifiers.
+    PhysicsWorld bodyPartWorld;
+    Block bodyPartWall;
+    bodyPartWall.center = {0.5f, 0.5f, 0.f};
+    bodyPartWall.halfExtents = {0.1f, 1.5f, 1.5f};
+    bodyPartWorld.addBlock(bodyPartWall);
+    assert(bodyPartWorld.testSphereCollision({0.25f, 0.5f, 0.f}, 0.3f, 1).colliderId == 1);
+    assert(bodyPartWorld.testSphereCollision({0.25f, 0.5f, 0.f}, 0.3f, 2).colliderId == 2);
+    assert(bodyPartWorld.testSphereCollision({0.25f, 0.5f, 0.f}, 0.3f, 3).colliderId == 3);
+
     // The offline stabilizer must not cancel genuine whole-body Fling physics.
     Character offlineFlinging;
     offlineFlinging.resetToSpawn({0.f, 0.90f, 0.f});

@@ -1798,10 +1798,14 @@ int32_t onInput(struct android_app* app, AInputEvent* event) {
             const bool canMurderTap = offlineMurderCanAct || gs->murderOnlineCanAct;
             const bool isChatTap = x < screenW * 0.22f && y < screenH * 0.18f;
             const bool isResetTap = x > screenW * 0.78f && y < screenH * 0.23f;
+            const bool isShiftLockTap = x > screenW * 0.76f &&
+                                        y >= screenH * 0.26f && y <= screenH * 0.38f;
             if (isChatTap) {
                 gs->chatQueued = true;
             } else if (isResetTap) {
                 gs->resetQueued = true;
+            } else if (isShiftLockTap) {
+                gs->camera.toggleShiftLock();
             } else {
                 if (canMurderTap && x > screenW * 0.46f &&
                         y > screenH * 0.18f && y < screenH * 0.94f) {
@@ -2146,6 +2150,9 @@ void android_main(struct android_app* app) {
             callActivityVoid(app, "requestChatInput");
         }
 
+        // Advance objects with assigned velocities before character contact.
+        gs.world.advanceMovingBlocks(dt);
+
         // Move relative to the orbit camera, not fixed world axes.
         const float yaw = gs.camera.yawRadians();
         const float c = std::cos(yaw), s = std::sin(yaw);
@@ -2157,6 +2164,7 @@ void android_main(struct android_app* app) {
         const bool offlineMurderSpectator = gs.offlineMurder.active &&
                 gs.offlineMurder.phase == OfflineMurderPhase::Playing &&
                 !gs.offlineMurder.playerAlive;
+        gs.player.setCameraFacing(gs.camera.shiftLockEnabled(), gs.camera.yawRadians());
         gs.player.applyMoveInput(offlineMurderSpectator ? Vec3{} : moveWorld, dt);
         if (gs.resetQueued) {
             gs.player.resetToSpawn(gs.spawnPosition);
@@ -2219,7 +2227,8 @@ void android_main(struct android_app* app) {
                                 gs.camera, gs.moveX, gs.moveZ,
                                 gs.sheriffShotTimer > 0.f ? &gs.sheriffShotFrom : nullptr,
                                 gs.sheriffShotTimer > 0.f ? &gs.sheriffShotTo : nullptr,
-                                gs.sheriffShotTimer);
+                                gs.sheriffShotTimer,
+                                gs.camera.shiftLockEnabled());
         // Let the first real 3D frame reach the screen before hiding the
         // full-screen Java join card. Java enforces its minimum display time.
         if (!joinReadyNotified && gs.worldLoaded && joinElapsedSeconds >= 1.85f) {

@@ -25,6 +25,10 @@ public:
     float yawRadians() const { return yaw_; }
     float pitchRadians() const { return pitch_; }
 
+    void setShiftLockEnabled(bool enabled) { shiftLockEnabled_ = enabled; }
+    void toggleShiftLock() { shiftLockEnabled_ = !shiftLockEnabled_; }
+    bool shiftLockEnabled() const { return shiftLockEnabled_; }
+
     Vec3 position(const Vec3& targetPos) const {
         const Vec3 focus = targetPos + Vec3{0.f, 0.48f, 0.f};
         const float c = std::cos(pitch_);
@@ -49,6 +53,7 @@ private:
     float yaw_ = 0.f;
     float pitch_ = 0.20f;
     float distance_ = 6.4f;
+    bool shiftLockEnabled_ = false;
 };
 
 } // namespace fling

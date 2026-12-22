@@ -25,7 +25,8 @@ public:
                      float stickX = 0.f, float stickZ = 0.f,
                      const Vec3* sheriffShotFrom = nullptr,
                      const Vec3* sheriffShotTo = nullptr,
-                     float sheriffShotTimer = 0.f);
+                     float sheriffShotTimer = 0.f,
+                     bool shiftLockEnabled = false);
 
 private:
     EGLDisplay display_ = EGL_NO_DISPLAY;
@@ -68,7 +69,7 @@ private:
     Mat4 currentProjection_;
     Vec3 currentCameraPosition_;
 
-    void drawTouchControls(float stickX, float stickZ);
+    void drawTouchControls(float stickX, float stickZ, bool shiftLockEnabled);
     void drawCircle(float cx, float cy, float rx, float ry, const float color[4]);
     void drawRect(float cx, float cy, float halfW, float halfH, const float color[4]);
     void drawBox(const Mat4& root, const Vec3& center, const Vec3& size, const Vec3& color);

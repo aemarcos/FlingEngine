@@ -20,8 +20,8 @@ int main() {
     impactPlayer.applyMoveInput({1.f, 0.f, 0.f}, dt);
     impactPlayer.update(impactFling, wallWorld, dt);
     const bool hardImpactTriggered = impactPlayer.anim.state() == AnimState::Flinging;
-    const bool visibleLaunchAndSpin = impactPlayer.body.speed() > 7.f &&
-                                      impactPlayer.body.angularVelocity.length() > 5.f;
+    const bool visibleLaunch = impactPlayer.body.speed() > 7.f;
+    // A centered head-on wall impact should not receive a fake scripted spin.
 
     // A moderate wall hit near running speed must stay below the high-speed threshold.
     Character moderatePlayer;
@@ -99,14 +99,14 @@ int main() {
 
     std::printf("ordinaryHighSpeedCollision=%s visibleLaunchAndSpin=%s moderateImpactNoFling=%s obliqueCornerHighSpeed=%s walkingContactNoFling=%s contactPointSpin=%s highSpeedMovement=%s legacyPadNoTrigger=%s\n",
         hardImpactTriggered ? "OK" : "FAIL",
-        visibleLaunchAndSpin ? "OK" : "FAIL",
+        visibleLaunch ? "OK" : "FAIL",
         moderateImpactStayedNormal ? "OK" : "FAIL",
         obliqueCornerTriggered ? "OK" : "FAIL",
         walkingContactStayedNormal ? "OK" : "FAIL",
         contactPointCreatesSpin ? "OK" : "FAIL",
         freeSpeedTriggered ? "OK" : "FAIL",
         specialPadDoesNotTrigger ? "OK" : "FAIL");
-    return hardImpactTriggered && visibleLaunchAndSpin && moderateImpactStayedNormal &&
+    return hardImpactTriggered && visibleLaunch && moderateImpactStayedNormal &&
            obliqueCornerTriggered && walkingContactStayedNormal && contactPointCreatesSpin &&
            freeSpeedTriggered && specialPadDoesNotTrigger ? 0 : 1;
 }

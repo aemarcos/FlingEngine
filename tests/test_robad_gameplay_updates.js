@@ -30,24 +30,39 @@ for (const gameId of ['obby-tower', 'obby-lava', 'obby-precision', 'avatar-house
 }
 
 const fling = read('app/src/main/cpp/physics/FlingSystem.h');
-assert.match(fling, /const bool excessiveFreeSpeed = totalImpactSpeed >= freeFlightSpeedThreshold/);
+assert.match(fling, /const bool excessiveHorizontalSpeed = horizontalSpeed >= freeFlightSpeedThreshold/);
+assert.match(fling, /firstBodyContact/);
+assert.match(fling, /testSphereSweep/);
+assert.match(fling, /hit.colliderId == 1/);
+assert.match(fling, /pointVelocity/);
 assert.match(fling, /float impactSpeedThreshold = 8\.0f/);
 assert.match(fling, /float freeFlightSpeedThreshold = 15\.5f/);
 assert.match(fling, /diagonalEdgeContact/);
 assert.match(fling, /cornerApproachSpeed/);
 assert.match(fling, /impactImpulseScale = 1\.65f/);
-assert.match(fling, /spinAxis = Vec3::cross\(contactOffset, impulse\)/);
+assert.match(fling, /angularImpulseAxis = Vec3::cross\(contactOffset, impulse\)/);
 assert.doesNotMatch(fling, /baseImpulseStrength/);
 assert.doesNotMatch(fling, /Math\.random|rand\s*\(/, 'Fling trigger must be deterministic');
 
 const character = read('app/src/main/cpp/character/Character.h');
-assert.match(character, /applyUprightStabilizer\(dt, offlineMode\)/);
+assert.match(character, /applyUprightStabilizer\(dt, offlineMode, world\)/);
+assert.match(character, /setCameraFacing/);
+assert.match(character, /flingControlEnabled_/);
+assert.match(character, /AnimState::GettingUp/);
 assert.match(character, /state == AnimState::Flinging/);
 assert.match(character, /springStrength = offlineMode \? 36\.f : 24\.f/);
 assert.match(character, /body\.orientation\.rotateVector\(worldUp\)/);
 const renderer = read('app/src/main/cpp/engine/Renderer.cpp');
 assert.match(renderer, /character\.rigidWorldMatrix\(\)/);
 assert.match(nativeMain, /gs\.player\.update\(gs\.flingSystem, gs\.world, dt, gs\.offlineMode\)/);
+assert.match(nativeMain, /isShiftLockTap/);
+assert.match(nativeMain, /advanceMovingBlocks\(dt\)/);
+assert.match(nativeMain, /setCameraFacing\(gs\.camera\.shiftLockEnabled\(\)/);
+assert.match(renderer, /drawTouchControls\(stickX, stickZ, shiftLockEnabled\)/);
+assert.match(renderer, /Shift Lock toggle/);
+const camera = read('app/src/main/cpp/engine/Camera.h');
+assert.match(camera, /toggleShiftLock/);
+assert.match(camera, /shiftLockEnabled/);
 
 const home = read('app/src/main/java/com/flingengine/game/MainActivity.java');
 assert.match(home, /new RobadAvatar3DPreviewView\(this\)/);

@@ -19,6 +19,12 @@ struct Block {
     float flingForceMultiplier = 1.f;
     std::string id;
     PrimitiveShape shape = PrimitiveShape::Box;
+    Vec3 linearVelocity{};
+    Vec3 angularVelocity{};
+
+    Vec3 pointVelocity(const Vec3& worldPoint) const {
+        return linearVelocity + Vec3::cross(angularVelocity, worldPoint - center);
+    }
 };
 
 struct CollisionHit {
@@ -27,6 +33,8 @@ struct CollisionHit {
     Vec3 centerPosition{};
     Vec3 contactNormal{0.f, 1.f, 0.f};
     float penetration = 0.f;
+    float timeOfImpact = 1.f;
+    int colliderId = 0;
     const Block* block = nullptr;
 };
 
@@ -39,11 +47,31 @@ public:
     void clearBlocks() { blocks_.clear(); }
     const std::vector<Block>& blocks() const { return blocks_; }
 
+    void advanceMovingBlocks(float dt) {
+        const float safeDt = std::max(0.f, std::min(dt, 0.05f));
+        if (safeDt <= 0.f) return;
+        for (Block& block : blocks_) block.center += block.linearVelocity * safeDt;
+    }
+
+    bool setBlockMotion(const std::string& blockId, const Vec3& linear,
+                        const Vec3& angular = Vec3{}) {
+        for (Block& block : blocks_) {
+            if (block.id == blockId) {
+                block.linearVelocity = linear;
+                block.angularVelocity = angular;
+                return true;
+            }
+        }
+        return false;
+    }
+
     // A character is supported only by an actual collidable block beneath its
     // feet. There is deliberately no infinite world floor: stepping off every
     // platform must produce a real fall into the void.
-    bool findSupportHeight(float x, float z, float radius, float& outTopY) const {
+    bool findSupportHeight(float x, float z, float radius, float& outTopY,
+                           const Block** outBlock = nullptr) const {
         float bestTop = -std::numeric_limits<float>::infinity();
+        const Block* bestBlock = nullptr;
         const float safeRadius = std::max(0.f, radius);
         for (const auto& block : blocks_) {
             if (!block.collidable) continue;
@@ -51,10 +79,14 @@ public:
             const float dz = std::max(0.f, std::fabs(z - block.center.z) - block.halfExtents.z);
             if ((dx * dx + dz * dz) > safeRadius * safeRadius) continue;
             const float top = block.center.y + block.halfExtents.y;
-            if (top > bestTop) bestTop = top;
+            if (top > bestTop) {
+                bestTop = top;
+                bestBlock = &block;
+            }
         }
         if (!std::isfinite(bestTop)) return false;
         outTopY = bestTop;
+        if (outBlock) *outBlock = bestBlock;
         return true;
     }
 
@@ -137,6 +169,76 @@ public:
         return true;
     }
 
+    CollisionHit testSphereCollision(const Vec3& center, float radius,
+                                     int colliderId = 0) const {
+        CollisionHit best;
+        const float r = std::max(0.001f, radius);
+        for (const auto& block : blocks_) {
+            if (!block.collidable) continue;
+            const Vec3 minP = block.center - block.halfExtents;
+            const Vec3 maxP = block.center + block.halfExtents;
+            Vec3 closest{
+                std::max(minP.x, std::min(maxP.x, center.x)),
+                std::max(minP.y, std::min(maxP.y, center.y)),
+                std::max(minP.z, std::min(maxP.z, center.z))
+            };
+            Vec3 delta = center - closest;
+            const float distance = delta.length();
+            Vec3 normal{};
+            float penetration = r - distance;
+            if (distance > 1e-5f) {
+                normal = delta * (1.f / distance);
+            } else {
+                const float faceDistances[6] = {
+                    center.x - minP.x, maxP.x - center.x,
+                    center.y - minP.y, maxP.y - center.y,
+                    center.z - minP.z, maxP.z - center.z
+                };
+                int face = 0;
+                for (int i = 1; i < 6; ++i)
+                    if (faceDistances[i] < faceDistances[face]) face = i;
+                switch (face) {
+                    case 0: normal = {-1.f, 0.f, 0.f}; break;
+                    case 1: normal = { 1.f, 0.f, 0.f}; break;
+                    case 2: normal = {0.f, -1.f, 0.f}; break;
+                    case 3: normal = {0.f,  1.f, 0.f}; break;
+                    case 4: normal = {0.f, 0.f, -1.f}; break;
+                    default: normal = {0.f, 0.f, 1.f}; break;
+                }
+                closest = center + normal * faceDistances[face];
+                penetration = r + faceDistances[face];
+            }
+            if (penetration > 0.f && (!best.hit || penetration > best.penetration)) {
+                best.hit = true;
+                best.contactPoint = closest;
+                best.centerPosition = center;
+                best.contactNormal = normal;
+                best.penetration = penetration;
+                best.colliderId = colliderId;
+                best.block = &block;
+            }
+        }
+        return best;
+    }
+
+    CollisionHit testSphereSweep(const Vec3& start, const Vec3& end,
+                                 float radius, int colliderId = 0) const {
+        const Vec3 travel = end - start;
+        const float distance = travel.length();
+        const float stepLength = std::max(0.025f, std::max(0.02f, radius * 0.35f));
+        const int steps = std::max(1, std::min(256,
+                static_cast<int>(std::ceil(distance / stepLength))));
+        for (int i = 0; i <= steps; ++i) {
+            const float t = static_cast<float>(i) / static_cast<float>(steps);
+            CollisionHit hit = testSphereCollision(start + travel * t, radius, colliderId);
+            if (hit.hit) {
+                hit.timeOfImpact = t;
+                return hit;
+            }
+        }
+        return {};
+    }
+
     // Vertical capsule against an axis-aligned block. The segment is the
     // character's center line; the radius expands it into a capsule.
     CollisionHit testCharacterCollision(const Vec3& charPos, float charRadius,
@@ -204,7 +306,10 @@ public:
         for (int i = 0; i <= steps; ++i) {
             const float t = static_cast<float>(i) / static_cast<float>(steps);
             CollisionHit hit = testCharacterCollision(start + travel * t, charRadius, charHeight);
-            if (hit.hit) return hit;
+            if (hit.hit) {
+                hit.timeOfImpact = t;
+                return hit;
+            }
         }
         return {};
     }

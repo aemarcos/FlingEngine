@@ -873,7 +873,7 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
                            const std::vector<Character>& remotePlayers, const Camera& camera,
                            float stickX, float stickZ,
                            const Vec3* sheriffShotFrom, const Vec3* sheriffShotTo,
-                           float sheriffShotTimer) {
+                           float sheriffShotTimer, bool shiftLockEnabled) {
     if (display_ == EGL_NO_DISPLAY || surface_ == EGL_NO_SURFACE) return;
     glViewport(0, 0, width_, height_);
     glClearColor(0.48f, 0.72f, 0.94f, 1.0f);
@@ -924,7 +924,7 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
                         std::min(1.f, sheriffShotTimer / 0.18f));
     }
 
-    drawTouchControls(stickX, stickZ);
+    drawTouchControls(stickX, stickZ, shiftLockEnabled);
     if (!eglSwapBuffers(display_, surface_)) {
         const EGLint error = eglGetError();
         LOGE("eglSwapBuffers failed: 0x%04x", error);
@@ -958,7 +958,7 @@ void Renderer::drawRect(float cx, float cy, float halfW, float halfH, const floa
     glDrawArrays(GL_TRIANGLES, 0, 6);
 }
 
-void Renderer::drawTouchControls(float stickX, float stickZ) {
+void Renderer::drawTouchControls(float stickX, float stickZ, bool shiftLockEnabled) {
     if (uiProgram_ == 0 || width_ <= 0 || height_ <= 0) return;
     const float aspect = static_cast<float>(width_) / static_cast<float>(height_);
     const float joystickRx = 0.19f;
@@ -1001,6 +1001,19 @@ void Renderer::drawTouchControls(float stickX, float stickZ) {
     drawCircle(0.84f, 0.80f, 0.075f, 0.075f * aspect, resetBase);
     drawRect(0.84f, 0.80f, 0.034f, 0.009f * aspect, resetMark);
     drawRect(0.84f, 0.80f, 0.009f, 0.034f * aspect, resetMark);
+
+    // Shift Lock toggle below reset. The lock fills blue when camera-facing mode is on.
+    const float shiftBase[4] = {0.035f, 0.075f, 0.12f, 0.82f};
+    const float shiftOn[4] = {0.10f, 0.54f, 0.88f, 0.96f};
+    const float shiftOff[4] = {0.72f, 0.82f, 0.90f, 0.94f};
+    const float shiftMark[4] = {0.96f, 0.98f, 1.f, 1.f};
+    const float shiftDark[4] = {0.04f, 0.10f, 0.16f, 1.f};
+    const float* activeLockColor = shiftLockEnabled ? shiftOn : shiftOff;
+    drawCircle(0.84f, 0.36f, 0.075f, 0.075f * aspect, shiftBase);
+    drawCircle(0.84f, 0.385f, 0.025f, 0.025f * aspect, activeLockColor);
+    drawCircle(0.84f, 0.385f, 0.014f, 0.014f * aspect, shiftBase);
+    drawRect(0.84f, 0.335f, 0.030f, 0.022f * aspect, shiftMark);
+    drawCircle(0.84f, 0.335f, 0.008f, 0.008f * aspect, shiftDark);
 
     glDisableVertexAttribArray(0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);

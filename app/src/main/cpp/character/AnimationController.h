@@ -6,7 +6,7 @@ namespace fling {
 enum class AnimState {
     Normal,     // idle/walk/run, driven by player input as usual
     Flinging,   // STIFF — body is a single rigid piece tumbling through the air/ground
-    GettingUp,  // short recovery animation, no player control yet
+    GettingUp,  // short recovery animation; movement returns during the get-up
     Ragdoll,    // eliminated Murder Mystery character; remains limp until next round
 };
 
@@ -71,8 +71,12 @@ public:
         return state_ == AnimState::Flinging || state_ == AnimState::Ragdoll;
     }
 
-    // True while the player has no movement control (stiff + getting up).
-    bool isControlLocked() const { return state_ != AnimState::Normal; }
+    // The player can steer while airborne and during the get-up blend.
+    bool isControlLocked() const {
+        return state_ == AnimState::Flinging || state_ == AnimState::Ragdoll;
+    }
+
+    float getUpDurationSeconds() const { return getUpDuration_; }
 
     const char* currentClipName() const {
         switch (state_) {
