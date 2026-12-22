@@ -1,4 +1,5 @@
 #include "../app/src/main/cpp/character/Character.h"
+#include "../app/src/main/cpp/physics/CharacterCollision.h"
 #include "../app/src/main/cpp/engine/Camera.h"
 #include <cassert>
 #include <cmath>
@@ -317,6 +318,53 @@ int main() {
     assert(secondBounceSpeed > 0.f);
     assert(secondBounceSpeed < firstBounceSpeed);
     assert(settled);
+
+    // Avatar contacts are solid and hard impacts launch both whole-body rigs.
+    Character contactLeft;
+    Character contactRight;
+    contactLeft.resetToSpawn({-0.30f, 0.90f, 0.f});
+    contactRight.resetToSpawn({0.30f, 0.90f, 0.f});
+    contactLeft.body.velocity = {10.f, 0.f, 0.f};
+    contactRight.body.velocity = {-10.f, 0.f, 0.f};
+    FlingSystem contactLeftFling, contactRightFling;
+    CharacterContactResult hardContact = resolveCharacterContact(
+            contactLeft, contactRight, contactLeftFling, contactRightFling, 1.f / 60.f);
+    assert(hardContact.touching);
+    assert(hardContact.launchedFirst && hardContact.launchedSecond);
+    assert(contactLeft.anim.state() == AnimState::Flinging);
+    assert(contactRight.anim.state() == AnimState::Flinging);
+    assert(contactLeft.body.velocity.x < -2.f);
+    assert(contactRight.body.velocity.x > 2.f);
+    assert(std::fabs(contactLeft.body.position.x - contactRight.body.position.x) >= 0.65f);
+
+    // Repeated low-speed pressure also triggers Fling, but a single gentle
+    // contact does not. Simulate NPCs continuously pressing into one another.
+    Character pressureLeft;
+    Character pressureRight;
+    pressureLeft.resetToSpawn({-0.32f, 0.90f, 0.f});
+    pressureRight.resetToSpawn({0.32f, 0.90f, 0.f});
+    FlingSystem pressureLeftFling, pressureRightFling;
+    bool pressureTriggered = false;
+    for (int i = 0; i < 300 && !pressureTriggered; ++i) {
+        pressureLeft.body.position = {-0.32f, 0.90f, 0.f};
+        pressureRight.body.position = {0.32f, 0.90f, 0.f};
+        pressureLeft.body.velocity = {0.55f, 0.f, 0.f};
+        pressureRight.body.velocity = {-0.55f, 0.f, 0.f};
+        const auto pressureContact = resolveCharacterContact(
+                pressureLeft, pressureRight, pressureLeftFling, pressureRightFling, 1.f / 60.f);
+        pressureTriggered = pressureContact.launchedFirst || pressureContact.launchedSecond;
+    }
+    assert(pressureTriggered);
+
+    // Avatars on different floors must not collide vertically.
+    Character upperFloor;
+    Character lowerFloor;
+    upperFloor.resetToSpawn({0.f, 4.f, 0.f});
+    lowerFloor.resetToSpawn({0.f, 0.9f, 0.f});
+    FlingSystem upperFling, lowerFling;
+    const auto verticalContact = resolveCharacterContact(
+            upperFloor, lowerFloor, upperFling, lowerFling, 1.f / 60.f);
+    assert(!verticalContact.touching);
 
     std::cout << "Native gait, corner Fling, bounce-energy and void tests passed.\n";
     return 0;
