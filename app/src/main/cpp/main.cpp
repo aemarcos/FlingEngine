@@ -22,6 +22,7 @@
 #include "physics/PhysicsWorld.h"
 #include "physics/FlingSystem.h"
 #include "character/Character.h"
+#include "physics/CharacterCollision.h"
 #include "network/NetClient.h"
 #include "network/GameChatBridge.h"
 
@@ -1040,6 +1041,47 @@ void updateOfflineBots(GameState& gs, float dt, android_app* app) {
         npc.walkSpeed = gs.offlineMurder.active ? 3.15f : 2.75f;
         npc.applyMoveInput(bot.moveDirection, dt);
         npc.update(bot.physics, gs.world, dt);
+    }
+}
+
+void resolveCharacterContacts(GameState& gs, float dt) {
+    if (gs.offlineMode) {
+        for (size_t i = 0; i < gs.offlineBots.size(); ++i) {
+            OfflineBot& firstBot = gs.offlineBots[i];
+            if ((gs.offlineMurder.active && !firstBot.alive) ||
+                    firstBot.characterIndex >= gs.remotePlayers.size()) continue;
+            Character& first = gs.remotePlayers[firstBot.characterIndex];
+
+            // The player is a full collider in offline worlds, not a ghost.
+            resolveCharacterContact(gs.player, first,
+                                    gs.flingSystem, firstBot.physics, dt);
+
+            for (size_t j = i + 1; j < gs.offlineBots.size(); ++j) {
+                OfflineBot& secondBot = gs.offlineBots[j];
+                if ((gs.offlineMurder.active && !secondBot.alive) ||
+                        secondBot.characterIndex >= gs.remotePlayers.size()) continue;
+                Character& second = gs.remotePlayers[secondBot.characterIndex];
+                resolveCharacterContact(first, second,
+                                        firstBot.physics, secondBot.physics, dt);
+            }
+        }
+        return;
+    }
+
+    // Online clients solve local avatar contacts against smoothed remote
+    // avatars. The local player's Fling transition is then replicated through
+    // the existing FlingEvent message.
+    FlingSystem remoteContactFling;
+    for (size_t i = 0; i < gs.remotePlayers.size(); ++i) {
+        Character& remote = gs.remotePlayers[i];
+        resolveCharacterContact(gs.player, remote,
+                                gs.flingSystem, remoteContactFling, dt);
+        for (size_t j = i + 1; j < gs.remotePlayers.size(); ++j) {
+            FlingSystem firstRemoteContact;
+            FlingSystem secondRemoteContact;
+            resolveCharacterContact(remote, gs.remotePlayers[j],
+                                    firstRemoteContact, secondRemoteContact, dt);
+        }
     }
 }
 
@@ -2374,6 +2416,7 @@ void android_main(struct android_app* app) {
         } else {
             for (Character& remote : gs.remotePlayers) remote.updateRemoteVisual(dt, gs.world);
         }
+        resolveCharacterContacts(gs, dt);
 
         if (gs.player.anim.state() == AnimState::Flinging &&
                 gs.previousAnimState != AnimState::Flinging) {
