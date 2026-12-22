@@ -12,7 +12,7 @@ assert.equal(audio.subarray(0, 3).toString('ascii'), 'ID3', 'walk asset must rem
 
 const activity = read('app/src/main/java/com/flingengine/game/GameNativeActivity.java');
 assert.match(activity, /new SoundPool\.Builder\(\)/);
-assert.match(activity, /pool\.play\(walkingSoundId, 0\.62f, 0\.62f, 1, -1, 1\.0f\)/,
+assert.match(activity, /walkingSoundPool\.play\(walkingSoundId, 0\.62f, 0\.62f, 1, -1, 1\.0f\)/,
   'walking sample must loop until the native engine stops it');
 assert.match(activity, /public void startWalkingSound\(\)/);
 assert.match(activity, /public void stopWalkingSound\(\)/);
