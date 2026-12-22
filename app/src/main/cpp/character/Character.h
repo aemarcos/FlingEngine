@@ -77,7 +77,7 @@ public:
         }
     }
 
-    void update(FlingSystem& flingSystem, const PhysicsWorld& world, float dt) {
+    void update(FlingSystem& flingSystem, const PhysicsWorld& world, float dt, bool offlineMode = false) {
         dt = std::max(0.f, std::min(dt, 0.05f));
         toolAttackTimer_ = std::max(0.f, toolAttackTimer_ - dt);
         const bool flingingAtStart = anim.isPhysicsDriven();
@@ -156,17 +156,6 @@ public:
             body.velocity.y = 0.f;
         }
 
-        // Upright stabilizer: normal standing continuously damps residual tilt
-        // and spin, while Fling/get-up states retain their full rigid-body motion.
-        if (anim.state() == AnimState::Normal && !anim.isPhysicsDriven()) {
-            body.angularVelocity *= std::exp(-12.0f * dt);
-            body.orientation.angleRad *= std::exp(-16.0f * dt);
-            if (std::fabs(body.orientation.angleRad) < 0.008f) {
-                body.orientation.angleRad = 0.f;
-                if (body.angularVelocity.length() < 0.08f) body.angularVelocity = {};
-            }
-        }
-
         // Resolve ordinary solid blocks along the full movement path to prevent
         // tunnelling through thin platforms and walls.
         if (!anim.isPhysicsDriven() && anim.state() == AnimState::Normal) {
@@ -180,6 +169,10 @@ public:
                 if (hit.contactNormal.y > 0.55f && body.velocity.y < 0.f) body.velocity.y = 0.f;
             }
         }
+
+        // Apply after local collision resolution too, so offline contacts cannot
+        // leave a normally standing avatar tilted. Fling/get-up states are untouched.
+        applyUprightStabilizer(dt, offlineMode);
 
         if (anim.state() == AnimState::Normal && std::fabs(body.orientation.angleRad) < 0.015f) {
             body.orientation.angleRad = 0.f;
@@ -354,6 +347,24 @@ public:
     float facingYaw = 0.f;
 
 private:
+    void applyUprightStabilizer(float dt, bool offlineMode) {
+        if (dt <= 0.f || anim.state() != AnimState::Normal || anim.isPhysicsDriven()) return;
+
+        // Local play uses a firmer upright correction because its avatar is fully
+        // simulated on this device; the online path keeps its existing response.
+        const float spinDamping = offlineMode ? 22.0f : 12.0f;
+        const float tiltDamping = offlineMode ? 26.0f : 16.0f;
+        const float settleAngle = offlineMode ? 0.012f : 0.008f;
+        const float settleSpin = offlineMode ? 0.12f : 0.08f;
+        body.angularVelocity *= std::exp(-spinDamping * dt);
+        body.orientation.angleRad *= std::exp(-tiltDamping * dt);
+        if (std::fabs(body.orientation.angleRad) < settleAngle) {
+            body.orientation.angleRad = 0.f;
+            body.orientation.axis = {0.f, 1.f, 0.f};
+            if (body.angularVelocity.length() < settleSpin) body.angularVelocity = {};
+        }
+    }
+
     static float approach(float current, float target, float maxDelta) {
         if (current < target) return std::min(current + maxDelta, target);
         return std::max(current - maxDelta, target);
