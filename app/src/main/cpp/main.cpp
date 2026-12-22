@@ -34,6 +34,7 @@ using namespace fling;
 namespace {
 
 constexpr float SERVER_RESPONSE_TIMEOUT_SECONDS = 50.0f;
+std::atomic<bool> g_regenerateRequested{false};
 
 enum class OfflineMurderPhase { None, Lobby, Vote, Playing, Results };
 enum class OfflineMurderRole { Innocent, Sheriff, Killer };
@@ -1260,6 +1261,7 @@ void eliminateOfflinePlayer(GameState& gs, android_app* app, const std::string& 
     gs.offlineMurder.playerAlive = false;
     gs.offlineMurder.playerLobbyTeleportTimer = 1.65f;
     gs.player.equippedTool = CharacterTool::None;
+    callActivityVoid(app, "playDeathSound");
     gs.player.anim.triggerRagdoll();
     gs.player.body.velocity = {-0.35f, 1.65f, 0.25f};
     gs.player.body.angularVelocity = {3.1f, -4.2f, 2.6f};
@@ -1819,6 +1821,7 @@ void handleNetMessages(GameState& gs, android_app* app) {
                     gs.player.equippedTool = CharacterTool::None;
                     gs.player.body.velocity = {-0.35f, 1.65f, 0.25f};
                     gs.player.body.angularVelocity = {3.1f, -4.2f, 2.6f};
+                    callActivityVoid(app, "playDeathSound");
                     gs.player.anim.triggerRagdoll();
                     gs.flingSystem.reset();
                     gs.jumpQueued = false;
@@ -2299,7 +2302,11 @@ void android_main(struct android_app* app) {
         gs.player.setCameraFacing(gs.camera.shiftLockEnabled(),
                                   gs.camera.characterFacingYawRadians());
         gs.player.applyMoveInput(offlineMurderSpectator ? Vec3{} : moveWorld, dt);
+        if (g_regenerateRequested.exchange(false, std::memory_order_acq_rel)) {
+            gs.resetQueued = true;
+        }
         if (gs.resetQueued) {
+            callActivityVoid(app, "playDeathSound");
             gs.player.resetToSpawn(gs.spawnPosition);
             gs.flingSystem.reset();
             gs.jumpQueued = false;
@@ -2310,7 +2317,9 @@ void android_main(struct android_app* app) {
             }
         }
         if (gs.jumpQueued) {
-            gs.player.tryJump(gs.world);
+            if (gs.player.tryJump(gs.world)) {
+                callActivityVoid(app, "playJumpSound");
+            }
             gs.jumpQueued = false;
         }
         gs.player.update(gs.flingSystem, gs.world, dt, gs.offlineMode);
@@ -2337,6 +2346,7 @@ void android_main(struct android_app* app) {
                 !gs.offlineMurder.playerAlive;
         if (gs.player.body.position.y < -60.f && !eliminatedInMurderRound) {
             LOGI("player fell below the void recovery plane; returning to this game's spawn");
+            callActivityVoid(app, "playDeathSound");
             gs.player.resetToSpawn(gs.spawnPosition);
             gs.flingSystem.reset();
             gs.previousAnimState = AnimState::Normal;
@@ -2352,8 +2362,12 @@ void android_main(struct android_app* app) {
             for (Character& remote : gs.remotePlayers) remote.updateRemoteVisual(dt, gs.world);
         }
 
-        if (gs.player.anim.state() == AnimState::Flinging && gs.previousAnimState != AnimState::Flinging && gs.net.isConnected()) {
-            gs.net.send({proto::MsgType::FlingEvent, gs.player.playerName});
+        if (gs.player.anim.state() == AnimState::Flinging &&
+                gs.previousAnimState != AnimState::Flinging) {
+            callActivityVoid(app, "playFlingSound");
+            if (gs.net.isConnected()) {
+                gs.net.send({proto::MsgType::FlingEvent, gs.player.playerName});
+            }
         }
         gs.previousAnimState = gs.player.anim.state();
 
@@ -2384,4 +2398,9 @@ void android_main(struct android_app* app) {
         const auto afterRender = Clock::now();
         if (afterRender - nextFrame > frameInterval * 2) nextFrame = afterRender + frameInterval;
     }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_flingengine_game_GameNativeActivity_nativeRegenerate(JNIEnv*, jclass) {
+    g_regenerateRequested.store(true, std::memory_order_release);
 }
