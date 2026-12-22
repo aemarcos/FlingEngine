@@ -571,7 +571,8 @@ void setupOfflineWorld(GameState& gs) {
     gs.worldRequestPending = false;
     gs.worldTransferStarted = false;
     gs.nativeSocketConnected = false;
-    createOfflineBots(gs);
+    if (gs.gameId == "murder-mystery") createOfflineBots(gs);
+    else gs.offlineBots.clear();
 }
 
 Character makeRemoteCharacter(const std::string& name) {
@@ -1932,7 +1933,13 @@ void onAppCmd(struct android_app* app, int32_t cmd) {
                 }
             }
             break;
+        case APP_CMD_GAINED_FOCUS:
+            // Android may pause native audio while the render/input loop survives.
+            // Force the next grounded-motion tick to reassert the footsteps loop.
+            gs->walkingSoundPlaying = false;
+            break;
         case APP_CMD_TERM_WINDOW:
+            gs->walkingSoundPlaying = false;
             gs->renderer.shutdown();
             gs->rendererReady = false;
             break;
