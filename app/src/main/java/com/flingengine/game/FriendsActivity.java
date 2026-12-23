@@ -57,7 +57,7 @@ public class FriendsActivity extends Activity {
         LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(16), dp(18), dp(16), dp(16)); root.setBackgroundColor(0xFF111116);
         TextView title = text("Amigos", 27, Color.WHITE, true); root.addView(title);
-        TextView subtitle = text("Conecta y conversa aunque estén en juegos diferentes.", 13, 0xFFB9B9C4, false);
+        TextView subtitle = text("Conecta y conversa. Mantén pulsado un amigo para bloquearlo o denunciarlo.", 13, 0xFFB9B9C4, false);
         subtitle.setPadding(0, dp(4), 0, dp(12)); root.addView(subtitle);
         Button add = button("＋  Agregar amigo", 0xFF343442);
         add.setOnClickListener(v -> showAddFriend()); root.addView(add, new LinearLayout.LayoutParams(-1, dp(48)));
@@ -108,6 +108,7 @@ public class FriendsActivity extends Activity {
                 if (person.optString("gameTitle", "").length() > 0) presence = "En " + person.optString("gameTitle");
                 LinearLayout row = friendRow(username, presence);
                 row.setOnClickListener(v -> openChat(username));
+                row.setOnLongClickListener(v -> { showSafetyActions(username); return true; });
                 addRow(row);
             }
         }
@@ -184,6 +185,50 @@ public class FriendsActivity extends Activity {
                 runOnUiThread(() -> { Toast.makeText(this, r.optString("message", "Actualizado."), Toast.LENGTH_SHORT).show(); refreshFriends(); });
             } catch (Exception e) { runOnUiThread(() -> Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show()); }
         });
+    }
+
+    private void showSafetyActions(String username) {
+        new AlertDialog.Builder(this)
+            .setTitle(username)
+            .setItems(new String[] { "Bloquear jugador", "Denunciar jugador" }, (dialog, choice) -> {
+                if (choice == 0) confirmBlockUser(username);
+                else chooseReportReason(username);
+            }).show();
+    }
+
+    private void confirmBlockUser(String username) {
+        new AlertDialog.Builder(this)
+            .setTitle("Bloquear a " + username)
+            .setMessage("Este jugador dejará de poder enviarte solicitudes y mensajes privados. También se eliminará de tu lista de amigos.")
+            .setNegativeButton("Cancelar", null)
+            .setPositiveButton("Bloquear", (dialog, which) -> io.execute(() -> {
+                try {
+                    JSONObject body = new JSONObject(); body.put("username", username);
+                    JSONObject result = RobadApiClient.request(apiBase, "/api/users/block", "POST", body, apiToken);
+                    runOnUiThread(() -> { Toast.makeText(this, result.optString("message", "Jugador bloqueado."), Toast.LENGTH_LONG).show(); refreshFriends(); });
+                } catch (Exception error) {
+                    runOnUiThread(() -> Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show());
+                }
+            })).show();
+    }
+
+    private void chooseReportReason(String username) {
+        String[] labels = { "Acoso o intimidación", "Contacto o contenido sexual inapropiado", "Pide datos personales o contacto externo", "Amenazas", "Estafa o intento de robar la cuenta", "Otro problema" };
+        String[] categories = { "harassment", "sexual-safety", "personal-information", "threat", "scam", "other" };
+        new AlertDialog.Builder(this)
+            .setTitle("Denunciar a " + username)
+            .setItems(labels, (dialog, which) -> io.execute(() -> {
+                try {
+                    JSONObject body = new JSONObject();
+                    body.put("username", username);
+                    body.put("category", categories[which]);
+                    body.put("description", "Denuncia enviada desde la lista de amigos de Robad.");
+                    JSONObject result = RobadApiClient.request(apiBase, "/api/users/report", "POST", body, apiToken);
+                    runOnUiThread(() -> Toast.makeText(this, result.optString("message", "Denuncia enviada."), Toast.LENGTH_LONG).show());
+                } catch (Exception error) {
+                    runOnUiThread(() -> Toast.makeText(this, error.getMessage(), Toast.LENGTH_LONG).show());
+                }
+            })).show();
     }
 
     private void openChat(String username) {
