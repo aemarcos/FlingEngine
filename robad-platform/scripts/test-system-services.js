@@ -8,7 +8,7 @@ assert.deepEqual(normalizeSystemServices(null), {
 assert.deepEqual(normalizeSystemServices({
   maintenance: 'true', games: 0, avatar: false, profile: null, catalog: 0, vr: 0
 }), {
-  maintenance: false, games: true, avatar: false, profile: true, catalog: true
+  maintenance: false, games: true, avatar: false, profile: true, catalog: true, vr: true
 });
 
 const current = normalizeSystemServices(DEFAULT_SYSTEM_SERVICES);
