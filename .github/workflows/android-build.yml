@@ -1,5 +1,5 @@
-name: Build Robad 0.5.49 Android APK
-# Build 0.5.49 with improved character collisions, crowd-pressure Fling, and reliable Android account restoration after launching a game.
+name: Build Robad 0.5.50 Android APK
+# Build 0.5.50: persist the verified web login before native TCP bridge work and never treat bridge failures as account logout.
 
 on:
   workflow_dispatch:
@@ -120,7 +120,7 @@ jobs:
             echo "FLINGENGINE_KEY_PASSWORD=$FLINGENGINE_KEYSTORE_PASSWORD"
           } >> "$GITHUB_ENV"
 
-      - name: Compile Robad 0.5.49 debug APK, signed release APK and Play-ready Android App Bundle
+      - name: Compile Robad 0.5.50 debug APK, signed release APK and Play-ready Android App Bundle
         run: bash ./gradlew --no-daemon --stacktrace clean assembleDebug assembleRelease bundleRelease
 
       - name: Publish only the Android APK to the Robad GitHub Release
@@ -136,14 +136,19 @@ jobs:
             echo "Skipping stale APK publication: workflow commit $GITHUB_SHA is not branch head $REMOTE_HEAD."
             exit 0
           fi
-          TAG="v0.5.49-session-restore"
+          TAG="v0.5.50-game-session-fix"
           APK_SOURCE="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
           test -n "$APK_SOURCE"
-          APK_ASSET="$RUNNER_TEMP/Robad-v0.5.49-Android.apk"
+          APK_ASSET="$RUNNER_TEMP/Robad-v0.5.50-Android.apk"
           cp "$APK_SOURCE" "$APK_ASSET"
           NOTES="$RUNNER_TEMP/robad-release-notes.md"
           cat > "$NOTES" <<'EOF'
-          ## Novedades Robad 0.5.49
+          ## Novedades Robad 0.5.50
+           - CORRECCIÓN REAL: la sesión web se valida y se guarda cifrada antes de iniciar el puente TCP o cargar el catálogo.
+           - Un error de contraseña/cuenta del servidor nativo ya no se interpreta como cierre de sesión de Robad.
+           - Los errores del puente, catálogo o saldo conservan la cuenta autenticada y muestran un aviso independiente.
+           - Solo un HTTP 401 del inicio de sesión web con la contraseña guardada permite volver al formulario de acceso.
+           - La sesión se mantiene guardada antes de abrir una partida y al recrearse la pantalla del menú.
           - Se restaura la sesión guardada antes de mostrar las opciones de iniciar sesión o crear cuenta.
           - El token de acceso de Robad se guarda cifrado con Android Keystore y se valida al volver de una partida.
           - Si el token caduca, Robad recupera el acceso con la contraseña cifrada guardada en el dispositivo.
@@ -187,7 +192,7 @@ jobs:
           Las colisiones locales y online usan el mismo sistema de rotación rígida y recuperación del equilibrio.
           EOF
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.49 · Sesión persistente" --notes-file "$NOTES" --prerelease || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.50 · Corrección de sesión al entrar a partidas" --notes-file "$NOTES" --prerelease || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
           fi
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.49 · Sesión persistente" --notes-file "$NOTES" --prerelease
           gh release upload "$TAG" "$APK_ASSET" --repo "$GITHUB_REPOSITORY" --clobber

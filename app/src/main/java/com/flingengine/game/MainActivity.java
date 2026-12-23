@@ -2555,6 +2555,8 @@ public class MainActivity extends Activity {
         updateAuthControls();
 
         io.execute(() -> {
+            final String validToken;
+            boolean passwordLoginAttempted = false;
             try {
                 String token = null;
                 if (restoreToken != null && restoreToken.matches("[a-fA-F0-9]{64}")) {
@@ -2565,12 +2567,12 @@ public class MainActivity extends Activity {
                         if (username.equalsIgnoreCase(authenticatedName)) token = restoreToken;
                     } catch (RobadApiClient.ApiException invalidToken) {
                         if (invalidToken.statusCode != 401) throw invalidToken;
-                        // Expired/revoked token: transparently re-authenticate with the
-                        // encrypted password saved on this device.
+                        // Only an expired/revoked web token falls back to the encrypted account password.
                     }
                 }
 
                 if (token == null) {
+                    passwordLoginAttempted = true;
                     JSONObject body = new JSONObject();
                     body.put("username", username);
                     body.put("password", password);
@@ -2578,89 +2580,21 @@ public class MainActivity extends Activity {
                             createAccount ? "/api/register" : "/api/login", "POST", body, null);
                     token = result.optString("token", "");
                 }
-                if (!token.matches("[a-fA-F0-9]{64}")) {
+                if (token == null || !token.matches("[a-fA-F0-9]{64}")) {
                     throw new java.io.IOException("Robad no devolvió un token de sesión válido.");
                 }
-
-                JSONObject nativeBody = new JSONObject();
-                nativeBody.put("password", password);
-                try {
-                    RobadApiClient.request(base, "/api/native-bridge/register", "POST", nativeBody, token);
-                } catch (RobadApiClient.ApiException registerError) {
-                    if (registerError.statusCode != 409) throw registerError;
-                    RobadApiClient.request(base, "/api/native-bridge/connect", "POST", nativeBody, token);
-                }
-
-                JSONObject nativeGames = RobadApiClient.request(base, "/api/native-bridge/games", "GET", null, token);
-                JSONArray gameArray = nativeGames.optJSONArray("games");
-                if (gameArray == null) throw new java.io.IOException("El servidor no devolvió la lista de juegos.");
-                List<String[]> receivedGames = new ArrayList<>();
-                for (int i = 0; i < gameArray.length(); i++) {
-                    JSONObject item = gameArray.optJSONObject(i);
-                    if (item == null) continue;
-                    String id = item.optString("id", "");
-                    String title = item.optString("title", "");
-                    if (id.isEmpty() || title.isEmpty()) continue;
-                    receivedGames.add(new String[]{id, title,
-                            item.optString("description", ""),
-                            String.valueOf(item.optInt("playersOnline", 0))});
-                }
-
-                JSONObject wallet = RobadApiClient.request(base, "/api/wallet", "GET", null, token);
-                int balance = wallet.optInt("balance", 0);
-                if (syncGeneration != apiSyncGeneration || isFinishing()) return;
-
-                final String validToken = token;
-                runOnUiThread(() -> {
-                    if (syncGeneration != apiSyncGeneration || isFinishing()) return;
-                    apiSyncInFlight = false;
-                    rememberedLoginInFlight = false;
-                    friendPresenceConsecutiveFailures = 0;
-                    apiToken = validToken;
-                    apiBase = base;
-                    loggedInUser = username;
-                    activePassword = password;
-                    pendingPassword = null;
-                    rememberedUsername = null;
-                    rememberedPassword = null;
-                    rememberedApiToken = null;
-                    hasRememberedSession = true;
-                    connected = true;
-                    socketAuthenticated = true;
-                    apiReady = true;
-                    try {
-                        SessionStore.save(this, loggedInUser, activePassword, apiToken);
-                    } catch (Exception storageError) {
-                        Log.e("FlingSession", "Could not persist encrypted login", storageError);
-                        setStatus("Sesión iniciada, pero Android no pudo guardar el acceso en este dispositivo.", true);
-                    }
-
-                    handler.removeCallbacks(apiSyncRetry);
-                    if (authScreenVisible || outageScreenVisible) showHomeScreen();
-                    games.clear();
-                    games.addAll(receivedGames);
-                    renderGames();
-                    if (walletBalanceText != null) walletBalanceText.setText("Saldo: " + balance + " Robad Coins");
-                    setStatus("Conectado al servidor público de Robad por HTTPS. Ya puedes jugar con amigos.", false);
-                    if (lanDiscovery != null) lanDiscovery.advertiseIfLocalServerAvailable(io);
-                    updateAuthControls();
-                    getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("api_base", base).apply();
-
-                    if ("aemarcos".equalsIgnoreCase(loggedInUser)) handler.post(supportNotificationPoll);
-                    friendPresencePrimed = false;
-                    lastFriendGameByUsername.clear();
-                    handler.removeCallbacks(friendPresencePoll);
-                    handler.post(friendPresencePoll);
-                    tryAutoLaunchPendingGame();
-                });
-            } catch (Exception error) {
+                validToken = token;
+            } catch (Exception authError) {
                 if (syncGeneration != apiSyncGeneration) return;
                 final boolean wasRememberedRestore = rememberedLoginInFlight;
-                boolean retryable = !createAccount &&
-                        (!(error instanceof RobadApiClient.ApiException)
-                                || ((RobadApiClient.ApiException) error).statusCode >= 500);
-                final boolean shouldRetry = retryable;
-                final String failureMessage = error.getMessage() == null ? "error de conexión." : error.getMessage();
+                final boolean credentialRejected = !createAccount && passwordLoginAttempted
+                        && authError instanceof RobadApiClient.ApiException
+                        && ((RobadApiClient.ApiException) authError).statusCode == 401;
+                final boolean shouldRetry = !createAccount && !credentialRejected
+                        && (!(authError instanceof RobadApiClient.ApiException)
+                        || ((RobadApiClient.ApiException) authError).statusCode >= 500);
+                final String failureMessage = authError.getMessage() == null
+                        ? "error de conexión." : authError.getMessage();
                 runOnUiThread(() -> {
                     if (syncGeneration != apiSyncGeneration || isFinishing()) return;
                     apiSyncInFlight = false;
@@ -2673,22 +2607,154 @@ public class MainActivity extends Activity {
                         rememberedApiToken = restoreToken;
                         handler.removeCallbacks(apiSyncRetry);
                         handler.postDelayed(apiSyncRetry, 10_000L);
-                    } else if (wasRememberedRestore) {
-                        rememberedApiToken = null;
                     }
                     if (walletBalanceText != null) walletBalanceText.setText("Saldo Robad no disponible");
-                    if (wasRememberedRestore && !shouldRetry) {
+                    if (wasRememberedRestore && credentialRejected) {
+                        rememberedApiToken = null;
                         showAuthScreen();
-                        setStatus("No se pudo restaurar la sesión guardada. Inicia sesión para volver a conectar tu cuenta. " + failureMessage, true);
+                        setStatus("Robad rechazó la contraseña guardada. Inicia sesión para volver a guardar el acceso. " + failureMessage, true);
+                    } else if (wasRememberedRestore) {
+                        // Network/server problems must leave the recovery screen and saved credentials intact.
+                        setStatus("No se pudo verificar la sesión de Robad. El acceso guardado se conserva; vuelve a intentarlo. " + failureMessage, true);
                     } else {
                         setStatus((createAccount ? "No se pudo crear la cuenta: " : "No se pudo iniciar sesión: ")
                                 + failureMessage, true);
                     }
                     updateAuthControls();
                 });
+                return;
             }
+
+            if (syncGeneration != apiSyncGeneration || isFinishing()) return;
+
+            // Save the verified web session BEFORE touching the separate native TCP bridge.
+            // A native-account mismatch or catalog failure must never be interpreted as a web logout.
+            boolean sessionStored = true;
+            try {
+                SessionStore.save(this, username, password, validToken);
+            } catch (Exception storageError) {
+                sessionStored = false;
+                Log.e("FlingSession", "Could not persist verified Robad web session", storageError);
+            }
+            final boolean savedSession = sessionStored;
+
+            runOnUiThread(() -> {
+                if (syncGeneration != apiSyncGeneration || isFinishing()) return;
+                friendPresenceConsecutiveFailures = 0;
+                apiToken = validToken;
+                apiBase = base;
+                loggedInUser = username;
+                activePassword = password;
+                pendingPassword = null;
+                rememberedUsername = null;
+                rememberedPassword = null;
+                rememberedApiToken = null;
+                hasRememberedSession = savedSession || SessionStore.hasStoredSession(this);
+                connected = true;
+                socketAuthenticated = true;
+                apiReady = true;
+                handler.removeCallbacks(apiSyncRetry);
+                if (authScreenVisible || outageScreenVisible) showHomeScreen();
+                updateAuthControls();
+                getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("api_base", base).apply();
+                setStatus(savedSession
+                        ? "Sesión de Robad confirmada y guardada. Cargando los juegos..."
+                        : "Sesión de Robad confirmada. Android no pudo guardar el acceso para el próximo inicio.",
+                        !savedSession);
+            });
+
+            String ancillaryWarning = null;
+            boolean nativeBridgeReady = false;
+            try {
+                JSONObject nativeBody = new JSONObject();
+                nativeBody.put("password", password);
+                try {
+                    RobadApiClient.request(base, "/api/native-bridge/register", "POST", nativeBody, validToken);
+                } catch (RobadApiClient.ApiException registerError) {
+                    if (registerError.statusCode != 409) throw registerError;
+                    RobadApiClient.request(base, "/api/native-bridge/connect", "POST", nativeBody, validToken);
+                }
+                nativeBridgeReady = true;
+            } catch (Exception bridgeError) {
+                ancillaryWarning = "El puente del servidor de partidas no pudo iniciar: "
+                        + (bridgeError.getMessage() == null ? "error de conexión." : bridgeError.getMessage());
+                Log.w("FlingSession", "Web session is valid; native TCP bridge failed independently", bridgeError);
+            }
+
+            List<String[]> receivedGames = new ArrayList<>();
+            boolean gamesLoaded = false;
+            if (nativeBridgeReady) {
+                try {
+                    JSONObject nativeGames = RobadApiClient.request(base,
+                            "/api/native-bridge/games", "GET", null, validToken);
+                    JSONArray gameArray = nativeGames.optJSONArray("games");
+                    if (gameArray == null) {
+                        throw new java.io.IOException("El servidor no devolvió la lista de juegos.");
+                    }
+                    for (int i = 0; i < gameArray.length(); i++) {
+                        JSONObject item = gameArray.optJSONObject(i);
+                        if (item == null) continue;
+                        String id = item.optString("id", "");
+                        String title = item.optString("title", "");
+                        if (id.isEmpty() || title.isEmpty()) continue;
+                        receivedGames.add(new String[]{id, title,
+                                item.optString("description", ""),
+                                String.valueOf(item.optInt("playersOnline", 0))});
+                    }
+                    gamesLoaded = true;
+                } catch (Exception gamesError) {
+                    String detail = gamesError.getMessage() == null
+                            ? "No se pudo cargar el catálogo." : gamesError.getMessage();
+                    ancillaryWarning = ancillaryWarning == null ? detail : ancillaryWarning + " · " + detail;
+                    Log.w("FlingSession", "Robad session is valid; native catalog could not load", gamesError);
+                }
+            }
+
+            int balance = -1;
+            try {
+                JSONObject wallet = RobadApiClient.request(base, "/api/wallet", "GET", null, validToken);
+                balance = wallet.optInt("balance", 0);
+            } catch (Exception walletError) {
+                Log.w("FlingSession", "Robad session is valid; wallet could not load", walletError);
+                if (ancillaryWarning == null) ancillaryWarning = "El saldo no está disponible temporalmente.";
+            }
+
+            if (syncGeneration != apiSyncGeneration || isFinishing()) return;
+            final List<String[]> finalGames = receivedGames;
+            final boolean finalGamesLoaded = gamesLoaded;
+            final int finalBalance = balance;
+            final String finalWarning = ancillaryWarning;
+            runOnUiThread(() -> {
+                if (syncGeneration != apiSyncGeneration || isFinishing()) return;
+                apiSyncInFlight = false;
+                rememberedLoginInFlight = false;
+                friendPresenceConsecutiveFailures = 0;
+                if (finalGamesLoaded) {
+                    games.clear();
+                    games.addAll(finalGames);
+                    renderGames();
+                }
+                if (finalBalance >= 0 && walletBalanceText != null) {
+                    walletBalanceText.setText("Saldo: " + finalBalance + " Robad Coins");
+                }
+                if (finalWarning == null) {
+                    setStatus("Conectado al servidor público de Robad por HTTPS. Ya puedes jugar con amigos.", false);
+                } else {
+                    setStatus("Tu sesión sigue activa. Hay un problema independiente al cargar algunos servicios: "
+                            + finalWarning, true);
+                }
+                if (lanDiscovery != null) lanDiscovery.advertiseIfLocalServerAvailable(io);
+                updateAuthControls();
+                if ("aemarcos".equalsIgnoreCase(loggedInUser)) handler.post(supportNotificationPoll);
+                friendPresencePrimed = false;
+                lastFriendGameByUsername.clear();
+                handler.removeCallbacks(friendPresencePoll);
+                handler.post(friendPresencePoll);
+                tryAutoLaunchPendingGame();
+            });
         });
     }
+
 
     @Override protected void onResume() {
         super.onResume();
