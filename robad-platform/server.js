@@ -336,6 +336,42 @@ function groupMessageVisibleTo(message, receiver) {
     && !areUsersBlocked(sender, receiver);
 }
 
+function disconnectBlockedVoiceSessions(first, second) {
+  const firstKey = String(first || '').toLowerCase();
+  const secondKey = String(second || '').toLowerCase();
+  if (!firstKey || !secondKey) return;
+  if (typeof socialNamespace !== 'undefined') {
+    const peers = [...socialNamespace.sockets.values()];
+    for (const left of peers) {
+      if (String(left.data?.socialUsername || '').toLowerCase() !== firstKey || !left.data.voiceRoom) continue;
+      for (const right of peers) {
+        if (String(right.data?.socialUsername || '').toLowerCase() !== secondKey || right.data.voiceRoom !== left.data.voiceRoom) continue;
+        left.emit('voice:peer-left', { socketId: right.id, username: second });
+        right.emit('voice:peer-left', { socketId: left.id, username: first });
+        left.leave(left.data.voiceRoom);
+        right.leave(right.data.voiceRoom);
+        left.data.voiceRoom = '';
+        right.data.voiceRoom = '';
+      }
+    }
+  }
+  if (typeof io !== 'undefined') {
+    const peers = [...io.sockets.sockets.values()];
+    for (const left of peers) {
+      const leftName = String(left.data?.player?.accountName || '').toLowerCase();
+      if (leftName !== firstKey || left.data?.player?.voiceEnabled !== true) continue;
+      for (const right of peers) {
+        const rightName = String(right.data?.player?.accountName || '').toLowerCase();
+        if (rightName !== secondKey || right.data?.roomId !== left.data?.roomId || right.data?.player?.voiceEnabled !== true) continue;
+        left.emit('voice:peer-left', { id: right.id });
+        right.emit('voice:peer-left', { id: left.id });
+        left.data.player.voiceEnabled = false;
+        right.data.player.voiceEnabled = false;
+      }
+    }
+  }
+}
+
 function groupForMember(groupId, username) {
   const group = publicGroups.find((entry) => entry.id === String(groupId || ''));
   if (!group || !Array.isArray(group.members)) return null;
@@ -4058,6 +4094,7 @@ app.post('/api/users/block', (req, res) => {
   target.friends = target.friends.filter((name) => String(name).toLowerCase() !== session.username.toLowerCase());
   target.friendRequests = target.friendRequests.filter((name) => String(name).toLowerCase() !== session.username.toLowerCase());
   writeJson(ACCOUNTS_FILE, accounts);
+  disconnectBlockedVoiceSessions(session.username, target.username);
   res.json({ ok: true, blocked: target.username, message: 'Jugador bloqueado. No podrá enviarte mensajes privados ni solicitudes de amistad.' });
 });
 
@@ -5594,22 +5631,23 @@ socialNamespace.on('connection', (socket) => {
   };
   socket.on('voice:join', async (payload) => {
     if (socket.data.socialAgeBand !== 'adult') {
-      socket.emit('voice:error', { message: 'El chat de voz está desactivado para cuentas de adolescentes en esta versión de Robad.' });
+      socket.emit('voice:error', { message: 'El chat de voz está desactivado para cuentas de adolescentes y cuentas adult-pending.' });
       return;
     }
-    if (socket.data.socialAgeBand !== 'adult') { socket.emit('voice:error', { message: 'El chat de voz de grupo está desactivado para cuentas de adolescentes.' }); return; }
     const groupId = cleanText(payload?.groupId, 100);
     const group = groupId ? groupForMember(groupId, username) : null;
     if (!group) { socket.emit('voice:error', { message: 'Debes pertenecer al grupo para entrar a su chat de voz.' }); return; }
     const room = `voice:group:${group.id}`;
     if (socket.data.voiceRoom === room) return;
     leaveVoiceRoom();
-    const currentPeers = await socialNamespace.in(room).fetchSockets();
+    const currentPeers = (await socialNamespace.in(room).fetchSockets()).filter((peer) =>
+      !areUsersBlocked(username, peer.data.socialUsername || '')
+    );
     if (currentPeers.length >= 8) { socket.emit('voice:error', { message: 'Este chat de voz ya alcanzó el límite de 8 participantes.' }); return; }
     socket.data.voiceRoom = room;
     await socket.join(room);
     socket.emit('voice:peers', { peers: currentPeers.map((peer) => ({ socketId: peer.id, username: peer.data.socialUsername || 'Jugador' })) });
-    socket.to(room).emit('voice:peer-joined', { socketId: socket.id, username });
+    for (const peer of currentPeers) peer.emit('voice:peer-joined', { socketId: socket.id, username });
   });
   socket.on('voice:signal', (payload) => {
     const room = socket.data.voiceRoom;
@@ -5620,7 +5658,7 @@ socialNamespace.on('connection', (socket) => {
     try { encoded = JSON.stringify(signal); } catch { return; }
     if (encoded.length > 24_000) return;
     const target = socialNamespace.sockets.get(targetId);
-    if (!target || target.data.voiceRoom !== room) return;
+    if (!target || target.data.voiceRoom !== room || areUsersBlocked(username, target.data.socialUsername || '')) return;
     target.emit('voice:signal', { from: socket.id, signal });
   });
   socket.on('voice:leave', leaveVoiceRoom);
@@ -6385,7 +6423,8 @@ io.on('connection', (socket) => {
     const activeVoicePeers = [...io.sockets.sockets.values()].filter((peerSocket) =>
       peerSocket.id !== socket.id &&
       peerSocket.data.roomId === roomId &&
-      peerSocket.data.player?.voiceEnabled === true
+      peerSocket.data.player?.voiceEnabled === true &&
+      !(current.accountName && peerSocket.data.player?.accountName && areUsersBlocked(current.accountName, peerSocket.data.player.accountName))
     );
     if (wantsVoice && !current.voiceEnabled && activeVoicePeers.length >= 15) {
       socket.emit('voice:error', { message: 'Esta partida alcanzó el límite seguro de participantes de voz.' });
@@ -6393,7 +6432,7 @@ io.on('connection', (socket) => {
     }
     current.voiceEnabled = wantsVoice;
     if (wantsVoice) {
-      socket.to(roomId).emit('voice:peer-ready', { id: socket.id, username: current.name || 'Jugador' });
+      for (const peerSocket of activeVoicePeers) peerSocket.emit('voice:peer-ready', { id: socket.id, username: current.name || 'Jugador' });
       for (const peerSocket of activeVoicePeers) {
         socket.emit('voice:peer-ready', {
           id: peerSocket.id,
@@ -6411,7 +6450,8 @@ io.on('connection', (socket) => {
     const targetSocket = io.sockets.sockets.get(targetId);
     if (!current?.voiceEnabled || !targetSocket ||
         targetSocket.data.roomId !== roomId ||
-        !targetSocket.data.player?.voiceEnabled) return;
+        !targetSocket.data.player?.voiceEnabled ||
+        (current.accountName && targetSocket.data.player?.accountName && areUsersBlocked(current.accountName, targetSocket.data.player.accountName))) return;
     const outgoing = { from: socket.id };
     if (signal?.description && ['offer', 'answer'].includes(signal.description.type)
         && typeof signal.description.sdp === 'string') {
