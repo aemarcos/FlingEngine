@@ -69,8 +69,8 @@ async function main() {
   });
   check('custom clips remain optional and service worker loads the new motion module', () => {
     assert.ok(client.includes("avatar.customAnimationUsingClip = Boolean(next)"));
-    assert.ok(html.includes('client-v1.9.113.js?v=1.9.114-native-services-hair-voice'));
-    assert.ok(sw.includes('robad-shell-v123-1-9-114-native-services-hair-voice'));
+    assert.ok(html.includes('client-v1.9.113.js?v=1.9.117-child-safety-guest-restrictions'));
+    assert.ok(sw.includes('robad-shell-v126-1-9-117-child-safety-guest-restrictions'));
     assert.ok(sw.includes('/icons/robad-chat-icon.svg'));
     assert.ok(!sw.includes('/icons/chat-social.png'));
     assert.ok(sw.includes('/avatar-motion.mjs'));
