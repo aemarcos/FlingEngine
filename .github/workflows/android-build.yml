@@ -30,6 +30,12 @@ jobs:
           node --check robad-platform/public/client.js
           node --check robad-platform/scripts/test-default-avatar-balance-jump.js
           node robad-platform/scripts/test-avatar-motion.js
+          node --check robad-platform/scripts/vr-skeleton.js
+          node --check robad-platform/public/vr-connect.js
+          node --check robad-platform/public/xbox-launch.js
+          node --check robad-platform/public/xbox-controller.mjs
+          node robad-platform/scripts/test-vr-skeleton.js
+          node robad-platform/scripts/test-xbox-controller.js
           node robad-platform/scripts/test-head-pressure-whole-body.js
           node robad-platform/scripts/test-body-pressure-whole-avatar.js
           node robad-platform/scripts/test-default-avatar-balance-jump.js

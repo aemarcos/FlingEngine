@@ -862,3 +862,14 @@ body.shorts-viewer-open { overflow: hidden; }
 .system-service-toggle input { flex: 0 0 auto; width: 20px; height: 20px; margin-top: 2px; accent-color: #397fce; }
 .system-service-toggle span { display: flex; flex-direction: column; gap: 4px; }
 .system-service-toggle small { color: #aeb8c8; line-height: 1.45; }
+
+
+/* VR companion and Xbox browser mode */
+.device-launch-link{display:inline-block;text-decoration:none}
+.xbox-controller-status{display:none;position:absolute;z-index:12;left:50%;bottom:84px;transform:translateX(-50%);padding:8px 12px;border:1px solid #377b73;border-radius:7px;background:#082b2be8;color:#b7f6df;font-size:10px;font-weight:900;letter-spacing:.5px;white-space:nowrap;box-shadow:0 3px 12px #0005}
+.xbox-controller-status.hidden{display:none}
+body[data-platform="xbox"] .xbox-controller-status{display:block}
+body[data-platform="xbox"] .left-rail{width:94px}
+body[data-platform="xbox"] .side-panel{width:min(470px,calc(100vw - 124px))}
+body[data-platform="xbox"] .rail-button{min-height:66px;font-size:12px}
+@media(max-width:760px){.device-launch-link{display:none}body[data-platform="xbox"] .left-rail{width:76px}}

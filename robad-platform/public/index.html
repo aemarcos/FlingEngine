@@ -37,6 +37,8 @@
         <button class="small-button admin-moderation" id="moderationAdminButton" hidden>IA Moderación</button>
         <button class="small-button admin-restart" id="restartServerButton" hidden>↻ Reiniciar servidor</button>
         <button class="small-button quick-add-friends" id="quickAddFriendButton" type="button" hidden>＋ AGREGAR AMIGOS</button>
+        <a class="small-button device-launch-link" href="/vr-connect.html">VR</a>
+        <a class="small-button device-launch-link" href="/xbox.html">Xbox</a>
         <button class="small-button" id="accountButton">Cuenta</button>
       </div>
     </header>
@@ -502,6 +504,7 @@ end</textarea>
     <div class="toast" id="toast" role="status"></div>
     <div id="flashLiteOverlay" class="flashlite-overlay" aria-hidden="true"></div>
     <div class="network-badge" id="networkBadge"><span class="online-dot"></span> Conectando...</div>
+    <div id="xboxPadStatus" class="xbox-controller-status hidden" aria-live="polite">CONECTA UN MANDO</div>
 
 
     <div id="systemServicesAdminOverlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="systemServicesAdminTitle">
@@ -513,6 +516,7 @@ end</textarea>
         <label class="system-service-toggle"><input type="checkbox" id="serviceAvatarToggle"><span><b>Servicio de avatares</b><small>Oculta el área de avatar y desactiva el catálogo de caras.</small></span></label>
         <label class="system-service-toggle"><input type="checkbox" id="serviceProfileToggle"><span><b>Servicio de perfil</b><small>Oculta el avatar mini y la etiqueta del perfil en la cabecera.</small></span></label>
         <label class="system-service-toggle"><input type="checkbox" id="serviceCatalogToggle"><span><b>Catálogo y creadores</b><small>Desactiva la consulta, publicación, descarga y compra de artículos. No borra los objetos ni los saldos.</small></span></label>
+        <label class="system-service-toggle"><input type="checkbox" id="serviceVrToggle"><span><b>Servicio VR Connect</b><small>Bloquea el enlace de visores y la recepción de poses de esqueleto.</small></span></label>
         <button type="button" id="saveSystemServicesButton" class="classic-action wide">GUARDAR SERVICIOS</button>
         <p id="systemServicesAdminStatus" class="form-message" role="status" aria-live="polite"></p>
       </section>

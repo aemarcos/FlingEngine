@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#123d59">
+<title>Robad VR Connect</title>
+<style>
+:root{color-scheme:dark;font-family:Tahoma,Arial,sans-serif;background:#0b1724;color:#eef8ff}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;background:radial-gradient(circle at 75% 10%,#2d7791 0,#142c45 38%,#0b1724 76%);padding:22px}
+main{max-width:760px;margin:0 auto}header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.brand{font-size:25px;font-weight:900;color:#fff}.brand span{color:#72e1df}
+a{color:#a8e8ff;text-decoration:none;border:1px solid #5e95a8;border-radius:8px;padding:9px 12px}
+section{margin-top:18px;padding:20px;border:1px solid #41647b;border-radius:16px;background:#102538e8;box-shadow:0 14px 34px #0005}
+h1{font-size:30px;margin:8px 0}.eyebrow{color:#72e1df;font-size:11px;font-weight:bold;letter-spacing:2px}
+p{color:#c4d9e9;line-height:1.55;font-size:14px}.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+label{display:block;margin:12px 0 5px;color:#c9e4ef;font-size:12px;font-weight:bold}
+input{width:100%;padding:13px;border:1px solid #54788c;border-radius:8px;background:#071522;color:#fff;font:inherit}
+button{width:100%;padding:14px;margin-top:12px;border:0;border-radius:8px;background:linear-gradient(#78e4df,#2695ad);color:#062433;font-weight:900;font-size:14px}
+button:disabled{opacity:.45}.status{padding:12px;border:1px solid #496b80;border-radius:9px;background:#081a29;color:#b8deef;min-height:44px;margin-top:14px}
+.note{padding:13px;border-left:3px solid #e4b86b;background:#251f18;color:#f2d9aa;border-radius:4px;font-size:12px;line-height:1.5}
+.actions{display:flex;gap:8px;flex-wrap:wrap}.actions a{flex:1;text-align:center}
+@media(max-width:560px){body{padding:14px}.row{grid-template-columns:1fr}section{padding:16px}h1{font-size:25px}}
+</style>
+<script src="/socket.io/socket.io.js"></script>
+<script defer src="/vr-connect.js"></script>
+</head>
+<body>
+<main>
+<header><div class="brand">ROB<span>AD</span> · VR CONNECT</div><div class="actions"><a href="/">Robad</a><a href="/xbox.html">Xbox</a></div></header>
+<section>
+<div class="eyebrow">SEGUIMIENTO DE MOVIMIENTO</div>
+<h1>Conecta tu visor VR</h1>
+<p>Abre esta página en el navegador del visor, inicia sesión con tu cuenta Robad y entra al mismo GamesID que estás jugando. El movimiento de cabeza y manos se enviará a tu avatar R15.</p>
+<div class="row">
+<div><label for="vrUsername">Usuario Robad</label><input id="vrUsername" autocomplete="username" maxlength="16" placeholder="Tu usuario"></div>
+<div><label for="vrPassword">Contraseña</label><input id="vrPassword" type="password" autocomplete="current-password" maxlength="72" placeholder="Contraseña"></div>
+</div>
+<button id="vrLoginButton" type="button">INICIAR SESIÓN</button>
+<div class="row">
+<div><label for="vrGameId">GamesID de la partida</label><input id="vrGameId" value="classic-baseplate" maxlength="100" autocomplete="off"></div>
+<div><label for="vrRate">Frecuencia</label><input id="vrRate" value="20 FPS · automático" disabled></div>
+</div>
+<button id="vrStartButton" type="button" disabled>INICIAR SEGUIMIENTO VR</button>
+<button id="vrStopButton" type="button" disabled>DETENER Y DESCONECTAR</button>
+<div id="vrStatus" class="status" role="status" aria-live="polite">Comprobando sesión y compatibilidad WebXR…</div>
+</section>
+<section>
+<div class="eyebrow">ARTICULACIONES Y COMPATIBILIDAD</div>
+<p><b>Seguimiento de esta versión:</b> orientación de cabeza y posición/orientación de ambas manos o controladores. Las articulaciones del brazo se reconstruyen para mover los pivotes R15; el movimiento de piernas sigue la animación y la física de Robad.</p>
+<div class="note">Este conector de navegador no recibe el esqueleto corporal completo de Meta. Para rastrear también cadera, rodillas y pies se necesita una app nativa OpenXR con la extensión XR_FB_body_tracking de Meta en un visor compatible. No se mostrarán esas articulaciones como rastreadas cuando solo estén estimadas.</div>
+</section>
+</main>
+</body>
+</html>

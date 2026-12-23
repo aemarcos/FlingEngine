@@ -1,5 +1,5 @@
 'use strict';
-const DEFAULT_SYSTEM_SERVICES = Object.freeze({ maintenance: false, games: true, avatar: true, profile: true, catalog: true });
+const DEFAULT_SYSTEM_SERVICES = Object.freeze({ maintenance: false, games: true, avatar: true, profile: true, catalog: true, vr: true });
 function normalizeSystemServices(value) {
   const input = value && typeof value === 'object' && !Array.isArray(value) ? value : {};
   return {
@@ -7,7 +7,8 @@ function normalizeSystemServices(value) {
     games: input.games !== false,
     avatar: input.avatar !== false,
     profile: input.profile !== false,
-    catalog: input.catalog !== false
+    catalog: input.catalog !== false,
+    vr: input.vr !== false
   };
 }
 function updateSystemServices(current, patch) {

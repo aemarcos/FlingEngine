@@ -4,6 +4,7 @@ import { clone as cloneSkeleton } from '/vendor/three/examples/jsm/utils/Skeleto
 import { calculateRobadAvatarFitScale } from './avatar-fit.mjs';
 import { classifyRobadHumanoidBoneName } from './avatar-motion.mjs';
 import { calculateHighSpeedGroundSlip } from './high-speed-slide.mjs';
+import { sampleXboxController } from './xbox-controller.mjs';
 import { calculateHeadPressurePose } from './head-pressure-pose.mjs';
 import { RoundedBoxGeometry } from '/vendor/three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { AEmarcosCppRenderer } from './native-renderer/renderer.js';
@@ -34,6 +35,10 @@ const toastEl = $('toast');
 const authModal = $('accountModal');
 const sidePanel = $('sidePanel');
 let activeServerEndpoint = window.location.origin;
+const XBOX_BROWSER_MODE = new URLSearchParams(window.location.search).get('platform') === 'xbox' || /Xbox/i.test(navigator.userAgent);
+if (XBOX_BROWSER_MODE) document.body.dataset.platform = 'xbox';
+let xboxPreviousButtons = [];
+let xboxControls = { connected: false, forward: 0, right: 0, cameraX: 0, cameraY: 0, jump: false, sprint: false };
 const SOCKET_OPTIONS = { autoConnect: false, reconnection: true, reconnectionAttempts: Infinity, reconnectionDelay: 900, timeout: 7000 };
 let socket = window.io ? window.io(activeServerEndpoint, { ...SOCKET_OPTIONS }) : null;
 let socialSocket = null;
@@ -71,7 +76,7 @@ let currentGameTitle = 'Robad Baseplate';
 let localAvatar = null;
 let localRagdollHead = null;
 let localUser = null;
-let systemServices = { maintenance: false, games: true, avatar: true, profile: true, catalog: true };
+let systemServices = { maintenance: false, games: true, avatar: true, profile: true, catalog: true, vr: true };
 let authToken = localStorage.getItem('aemarcos_token') || '';
 let friendData = [];
 let activeDmUsername = '';
@@ -419,7 +424,8 @@ async function refreshSystemServices() {
       games: data.games !== false,
       avatar: data.avatar !== false,
       profile: data.profile !== false,
-      catalog: data.catalog !== false
+      catalog: data.catalog !== false,
+      vr: data.vr !== false
     };
   } catch (error) {
     console.warn('[Robad] No se pudo consultar el estado de los servicios.', error);
@@ -433,6 +439,7 @@ function setAdminSystemServiceControls(services) {
   $('serviceAvatarToggle').checked = services.avatar !== false;
   $('serviceProfileToggle').checked = services.profile !== false;
   $('serviceCatalogToggle').checked = services.catalog !== false;
+  $('serviceVrToggle').checked = services.vr !== false;
 }
 
 async function openSystemServicesAdmin() {
@@ -459,7 +466,8 @@ async function saveSystemServicesAdmin() {
     games: $('serviceGamesToggle').checked,
     avatar: $('serviceAvatarToggle').checked,
     profile: $('serviceProfileToggle').checked,
-    catalog: $('serviceCatalogToggle').checked
+    catalog: $('serviceCatalogToggle').checked,
+    vr: $('serviceVrToggle').checked
   };
   try {
     const result = await api('/api/admin/system-services', {
@@ -1100,10 +1108,11 @@ function applyRobadClassicPoseToCustomAvatar(avatar) {
     else if (entry.role === 'leftLeg' || entry.role === 'rightLeg') weight = hasRole(entry.role === 'leftLeg' ? 'leftLowerLeg' : 'rightLowerLeg') ? 0.72 : 1;
     else if (entry.role === 'leftLowerLeg' || entry.role === 'rightLowerLeg') weight = hasRole(entry.role === 'leftLowerLeg' ? 'leftFoot' : 'rightFoot') ? 0.23 : 0.28;
     else if (entry.role === 'leftFoot' || entry.role === 'rightFoot') weight = 0.05;
+    const vrJoint = avatar.vrPose?.joints?.[entry.role];
     const pivotRotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(
-      (pivot.rotation.x || 0) * weight,
-      (pivot.rotation.y || 0) * weight,
-      (pivot.rotation.z || 0) * weight,
+      vrJoint && Number.isFinite(vrJoint.x) ? THREE.MathUtils.clamp(vrJoint.x,-Math.PI,Math.PI) : (pivot.rotation.x || 0) * weight,
+      vrJoint && Number.isFinite(vrJoint.y) ? THREE.MathUtils.clamp(vrJoint.y,-Math.PI,Math.PI) : (pivot.rotation.y || 0) * weight,
+      vrJoint && Number.isFinite(vrJoint.z) ? THREE.MathUtils.clamp(vrJoint.z,-Math.PI,Math.PI) : (pivot.rotation.z || 0) * weight,
       'XYZ'
     ));
     const deltaParent = parentFromModel.clone()
@@ -4982,15 +4991,15 @@ function getCameraRightVector(yaw = cameraYaw) {
 
 function hasMovementInput() {
   const keyboard = keys.KeyW || keys.ArrowUp || keys.KeyS || keys.ArrowDown || keys.KeyA || keys.ArrowLeft || keys.KeyD || keys.ArrowRight;
-  return Boolean(keyboard || Math.hypot(mobileJoystick.x, mobileJoystick.y) > 0.035);
+  return Boolean(keyboard || Math.hypot(mobileJoystick.x, mobileJoystick.y) > 0.035 || Math.hypot(xboxControls.right, xboxControls.forward) > 0.035);
 }
 
 function getMovementInput() {
   const keyboardForward = (keys.KeyW || keys.ArrowUp ? 1 : 0) - (keys.KeyS || keys.ArrowDown ? 1 : 0);
   const keyboardRight = (keys.KeyD || keys.ArrowRight ? 1 : 0) - (keys.KeyA || keys.ArrowLeft ? 1 : 0);
-  const forward = keyboardForward - mobileJoystick.y;
+  const forward = keyboardForward - mobileJoystick.y + xboxControls.forward;
   // Positive thumb X means screen-right; the camera-relative basis handles yaw.
-  const right = keyboardRight + mobileJoystick.x;
+  const right = keyboardRight + mobileJoystick.x + xboxControls.right;
   const movement = new THREE.Vector2(right, forward);
   if (movement.lengthSq() > 1) movement.normalize();
   return movement;
@@ -5396,7 +5405,7 @@ function updateLocalPhysics(dt) {
     // walk cycle may still play in place, so controls never visually slide offline.
     avatar.velocity.set(0, 0, 0);
     avatar.contactVelocity?.set(0, 0, 0);
-    setAnimation(avatar, moving ? (keys.ControlLeft || keys.ControlRight ? 'run' : 'walk') : 'idle');
+    setAnimation(avatar, moving ? (keys.ControlLeft || keys.ControlRight || xboxControls.sprint ? 'run' : 'walk') : 'idle');
     jumpQueued = false;
     jumpHeld = false;
     return;
@@ -5730,6 +5739,22 @@ function resetCustomPose(avatar) {
   avatar.torso.rotation.set(0, 0, 0); avatar.headPivot.rotation.set(0, 0, 0);
 }
 
+function applyVrSkeletonPose(avatar, now = performance.now()) {
+  if (!avatar?.vrPose?.joints) return false;
+  if (now - Number(avatar.vrPose.receivedAt || 0) > 450) { avatar.vrPose = null; return false; }
+  const joints = avatar.vrPose.joints;
+  const apply = (pivot, role) => {
+    const joint = joints[role];
+    if (!pivot || !joint) return;
+    const x = Number(joint.x), y = Number(joint.y), z = Number(joint.z);
+    if (![x, y, z].every(Number.isFinite)) return;
+    pivot.rotation.set(THREE.MathUtils.clamp(x,-Math.PI,Math.PI),THREE.MathUtils.clamp(y,-Math.PI,Math.PI),THREE.MathUtils.clamp(z,-Math.PI,Math.PI));
+  };
+  apply(avatar.headPivot,'head'); apply(avatar.torso,'torso');
+  apply(avatar.armPivots?.[0],'leftArm'); apply(avatar.armPivots?.[1],'rightArm');
+  return true;
+}
+
 function updateAvatarAnimation(avatar, dt, time) {
   if (!avatar) return;
   if (avatar.customCharacterObject) {
@@ -5929,9 +5954,32 @@ function updateLocalAnimation(dt, time) {
   updateCharacterWalkAudio();
 }
 
+function pollXboxGamepadControls() {
+  const sample = sampleXboxController(navigator.getGamepads ? navigator.getGamepads() : [], xboxPreviousButtons);
+  xboxPreviousButtons = sample.buttons || [];
+  if (!sample.connected) {
+    const wasConnected = xboxControls.connected;
+    xboxControls = { connected:false, forward:0, right:0, cameraX:0, cameraY:0, jump:false, sprint:false };
+    jumpHeld = Boolean(keys.Space);
+    const badge = $('xboxPadStatus');
+    if (badge) { badge.textContent = XBOX_BROWSER_MODE ? 'CONECTA UN MANDO' : ''; badge.classList.toggle('hidden', !XBOX_BROWSER_MODE); badge.classList.remove('active'); }
+    if (wasConnected) showToast('Mando desconectado.',1400);
+    return;
+  }
+  xboxControls = sample;
+  const badge = $('xboxPadStatus');
+  if (badge) { badge.textContent = 'MANDO CONECTADO · A SALTAR · B CORRER · X SENTAR'; badge.classList.remove('hidden'); badge.classList.add('active'); }
+  jumpHeld = Boolean(sample.jump || keys.Space);
+  if (sample.jumpPressed) { jumpQueued = true; jumpQueuedUntil = performance.now() + 180; }
+  if (sample.sitPressed) toggleSit();
+  if (sample.emotePressed) sendAnimation('wave');
+  if (Math.abs(sample.cameraX)>0.04 || Math.abs(sample.cameraY)>0.04) handleCameraDelta(sample.cameraX*4.5,sample.cameraY*4.5);
+}
+
 function animate() {
   requestAnimationFrame(animate);
   if (!renderer || !scene || !camera) return;
+  pollXboxGamepadControls();
   const dt = Math.min(clock.getDelta(), clockDeltaClamp);
   const time = clock.elapsedTime;
   updateLocalPhysics(dt);
@@ -5960,6 +6008,8 @@ function animate() {
   updateLocalAnimation(dt, time);
   if (!localAvatar?.onCarId) updateOldSpringRigPhysics(localAvatar, dt);
   for (const avatar of remotePlayers.values()) if (!avatar.onCarId) updateOldSpringRigPhysics(avatar, dt);
+  applyVrSkeletonPose(localAvatar);
+  for (const avatar of remotePlayers.values()) applyVrSkeletonPose(avatar);
   applyRobadClassicPoseToCustomAvatar(localAvatar);
   for (const avatar of remotePlayers.values()) applyRobadClassicPoseToCustomAvatar(avatar);
   updateRagdolls(dt);
@@ -10967,6 +11017,11 @@ function bindSocket(target = socket) {
     let avatar = remotePlayers.get(data.id);
     if (!avatar) { addRemotePlayer(data); avatar = remotePlayers.get(data.id); }
     if (avatar) setAvatarPosition(avatar, data);
+  });
+  target.on('player:vr-skeleton', (data) => {
+    if (!data?.id || !data?.joints || typeof data.joints !== 'object') return;
+    const avatar = data.id === socket?.id ? localAvatar : remotePlayers.get(String(data.id));
+    if (avatar) avatar.vrPose = { joints:data.joints, receivedAt:performance.now() };
   });
   target.on('player:animation', ({ id, animation, durationSeconds, customEmote }) => {
     const avatar = id === socket.id ? localAvatar : remotePlayers.get(id);

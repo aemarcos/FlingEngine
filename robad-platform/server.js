@@ -51,6 +51,7 @@ const { createSessionRecord, publicSession } = require('./scripts/device-session
 const { buildLocalResponse, buildProviderResponse } = require('./scripts/robad-ai');
 const createNativeHttpBridge = require('./scripts/native-http-bridge');
 const { DEFAULT_SYSTEM_SERVICES, normalizeSystemServices, updateSystemServices } = require('./scripts/system-services');
+const { sanitizeVrSkeleton } = require('./scripts/vr-skeleton');
 const { NATIVE_WORLD_MAX_BLOCKS, serializeNativeCatalog, serializeNativeWorld } = require('./scripts/native-game-sync');
 
 const ROOT = __dirname;
@@ -5676,6 +5677,68 @@ io.on('connection', (socket) => {
 
   const token = cleanText(socket.handshake.auth?.token, 100);
   const account = token ? getSessionByToken(token) : null;
+  if (socket.handshake.auth?.vrCompanion === true) {
+    const accountName = String(account?.username || '').trim();
+    const accountKey = accountName.toLowerCase();
+    const storedAccount = accounts[accountKey];
+    if (!accountName || !storedAccount || deletedUsernames[accountKey] || isModerationBlocked(storedAccount)) {
+      socket.emit('vr:error', { message: 'Inicia sesión con una cuenta Robad válida para enlazar el visor.' });
+      socket.disconnect(true);
+      return;
+    }
+    if (systemServices.vr === false || systemServices.games === false) {
+      socket.emit('vr:error', { message: 'RobService tiene desactivado el servicio VR o de juegos.' });
+      socket.disconnect(true);
+      return;
+    }
+    const requestedGameId = cleanText(socket.handshake.auth?.gameId, 100) || 'classic-baseplate';
+    const vrGame = getGame(requestedGameId) || BUILTIN_GAMES[0];
+    const vrRoomId = vrGame.id;
+    socket.data.vrCompanion = true;
+    socket.data.vrAccountName = accountName;
+    socket.data.roomId = vrRoomId;
+    socket.join(vrRoomId);
+    let lastPoseAt = 0;
+    let lastWaitingNoticeAt = 0;
+    socket.emit('vr:status', { ok: true, state: 'waiting-for-player', message: 'Visor enlazado. Abre el mismo juego en Robad para controlar tu avatar.' });
+    socket.on('vr:skeleton', (payload = {}) => {
+      if (systemServices.vr === false || systemServices.games === false) {
+        socket.emit('vr:error', { message: 'El servicio VR se desactivó desde RobService.' });
+        return;
+      }
+      const now = Date.now();
+      if (now - lastPoseAt < 40) return;
+      lastPoseAt = now;
+      const joints = sanitizeVrSkeleton(payload?.joints);
+      if (!joints) return;
+      const activeRoom = rooms.get(vrRoomId);
+      let targetPlayer = null;
+      if (activeRoom) {
+        for (const candidate of activeRoom.values()) {
+          if (String(candidate.accountName || '').toLowerCase() !== accountKey) continue;
+          if (!candidate.dead && !candidate.knockedDown && Number(candidate.activeFlingUntil || 0) <= now) {
+            targetPlayer = candidate;
+            break;
+          }
+        }
+      }
+      if (!targetPlayer) {
+        if (now - lastWaitingNoticeAt >= 2000) {
+          lastWaitingNoticeAt = now;
+          socket.emit('vr:status', { ok: true, state: 'waiting-for-player', message: 'Esperando a que tu cuenta entre en esta experiencia.' });
+        }
+        return;
+      }
+      io.to(vrRoomId).emit('player:vr-skeleton', { id: targetPlayer.id, joints, updatedAt: now });
+      if (now - Number(socket.data.lastVrActiveNoticeAt || 0) >= 4000) {
+        socket.data.lastVrActiveNoticeAt = now;
+        socket.emit('vr:status', { ok: true, state: 'tracking', message: 'Esqueleto recibido y aplicado al avatar.' });
+      }
+    });
+    socket.on('disconnect', () => { socket.data.vrCompanion = false; });
+    return;
+  }
+
   const guestName = cleanText(socket.handshake.auth?.guestName, 16).replace(/[^A-Za-z0-9_]/g, '') || `Guest${Math.floor(1000 + Math.random() * 9000)}`;
   const name = account?.username || guestName;
   const gameId = String(socket.handshake.auth?.gameId || 'classic-baseplate');
