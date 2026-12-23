@@ -121,6 +121,10 @@ public class GameNativeActivity extends NativeActivity {
     private TextView waitingServerText;
     private ImageView joiningThumbnail;
     private Bitmap joinBackgroundBitmap;
+    private boolean lanMode = false;
+    private boolean lanServerErrorShown = false;
+    private ImageView lanJoinSpinner;
+    private ObjectAnimator lanJoinSpinnerRotation;
     private View joiningThumbnailStack;
     private ObjectAnimator joiningThumbnailSpin;
     private boolean joinReadyAnimationStarted;
@@ -180,6 +184,8 @@ public class GameNativeActivity extends NativeActivity {
         // engine. NetClient keeps its existing frame protocol over the WSS relay.
         Intent launchIntent = getIntent();
         boolean launchOffline = launchIntent.getBooleanExtra("offline_mode", false);
+        boolean launchLan = launchIntent.getBooleanExtra("lan_mode", false);
+        lanMode = launchLan;
         String launchApiBase = launchIntent.getStringExtra("api_base");
         String launchApiToken = launchIntent.getStringExtra("api_token");
         String launchGameId = launchIntent.getStringExtra("game_id");
@@ -187,7 +193,14 @@ public class GameNativeActivity extends NativeActivity {
         if (launchInstanceId == null || !launchInstanceId.matches("[A-Za-z0-9._-]{1,100}")) {
             launchInstanceId = "default";
         }
-        if (!launchOffline) {
+        if (launchLan) {
+            String lanHost = launchIntent.getStringExtra("server_host");
+            int lanPort = launchIntent.getIntExtra("server_port", 7777);
+            if (lanHost == null || lanHost.trim().isEmpty() || lanPort < 1 || lanPort > 65535) {
+                nativeProxyStartupError = "El servidor Wi-Fi no tiene una dirección válida. Vuelve a buscarlo.";
+                launchIntent.putExtra("server_port", -1);
+            }
+        } else if (!launchOffline) {
             if (launchApiBase != null && launchApiBase.startsWith("https://")
                     && launchApiToken != null && !launchApiToken.isEmpty()
                     && launchGameId != null && !launchGameId.isEmpty()) {
@@ -1452,20 +1465,14 @@ public class GameNativeActivity extends NativeActivity {
         joiningOverlay = new FrameLayout(this);
         joiningOverlay.setClickable(true);
         joiningOverlay.setFocusable(true);
-        joiningOverlay.setBackgroundColor(0xFF0C111A);
+        joiningOverlay.setBackgroundColor(Color.BLACK);
 
         ImageView background = new ImageView(this);
-        Bitmap texture = loadJoiningBackground();
-        if (texture != null) background.setImageBitmap(texture);
-        background.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        background.setImageResource(R.drawable.robad_join_black_panel);
+        background.setScaleType(ImageView.ScaleType.FIT_XY);
         FrameLayout.LayoutParams backgroundParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
         joiningOverlay.addView(background, backgroundParams);
-
-        View tint = new View(this);
-        tint.setBackgroundColor(0x38101855);
-        joiningOverlay.addView(tint, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         LinearLayout content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
@@ -1560,6 +1567,20 @@ public class GameNativeActivity extends NativeActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(2), Gravity.BOTTOM);
         joiningOverlay.addView(progress, progressParams);
 
+        lanJoinSpinner = new ImageView(this);
+        lanJoinSpinner.setImageResource(R.drawable.robad_lan_spinner);
+        lanJoinSpinner.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        lanJoinSpinner.setContentDescription("Conectando con el servidor");
+        FrameLayout.LayoutParams lanSpinnerParams = new FrameLayout.LayoutParams(dp(58), dp(58),
+                Gravity.BOTTOM | Gravity.RIGHT);
+        lanSpinnerParams.setMargins(0, 0, dp(14), dp(18));
+        joiningOverlay.addView(lanJoinSpinner, lanSpinnerParams);
+        lanJoinSpinnerRotation = ObjectAnimator.ofFloat(lanJoinSpinner, View.ROTATION, 0f, 360f);
+        lanJoinSpinnerRotation.setDuration(680L);
+        lanJoinSpinnerRotation.setRepeatCount(ValueAnimator.INFINITE);
+        lanJoinSpinnerRotation.setInterpolator(new LinearInterpolator());
+        lanJoinSpinnerRotation.start();
+
         // A separate window keeps the loader above NativeActivity's EGL surface.
         joiningDialog = new Dialog(this);
         joiningDialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -1585,6 +1606,14 @@ public class GameNativeActivity extends NativeActivity {
     }
 
     private void stopJoinThumbnailAnimation() {
+        if (lanJoinSpinnerRotation != null) {
+            lanJoinSpinnerRotation.cancel();
+            lanJoinSpinnerRotation = null;
+        }
+        if (lanJoinSpinner != null) {
+            lanJoinSpinner.setRotation(0f);
+            lanJoinSpinner = null;
+        }
         if (joiningThumbnailSpin != null) {
             joiningThumbnailSpin.cancel();
             joiningThumbnailSpin = null;
@@ -1896,6 +1925,24 @@ public class GameNativeActivity extends NativeActivity {
             new AlertDialog.Builder(this)
                     .setTitle("No se pudo cargar el juego")
                     .setMessage(message + "\n\nVuelve al menú y revisa que Robad Studio haya sincronizado este mundo.")
+                    .setCancelable(false)
+                    .setPositiveButton("Volver al menú", (dialog, which) -> finish())
+                    .show();
+        });
+    }
+
+    /** Reports a lost same-Wi-Fi server and exits cleanly back to the game list. */
+    public void onLanServerDisconnected() {
+        ui.post(() -> {
+            if (isFinishing() || lanServerErrorShown) return;
+            lanServerErrorShown = true;
+            joinReadyAnimationStarted = true;
+            ui.removeCallbacks(joiningStatusCycle);
+            stopJoinThumbnailAnimation();
+            dismissJoinOverlay();
+            new AlertDialog.Builder(this)
+                    .setTitle("Server error")
+                    .setMessage("El servidor de la misma red Wi-Fi se cayó o perdió la conexión. Vuelve a la lista de servidores e inténtalo de nuevo.")
                     .setCancelable(false)
                     .setPositiveButton("Volver al menú", (dialog, which) -> finish())
                     .show();

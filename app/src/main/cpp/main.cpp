@@ -91,6 +91,8 @@ struct GameState {
     bool rendererReady = false;
     bool worldLoaded = false;
     bool offlineMode = false;
+    bool lanMode = false;
+    bool lanServerErrorReported = false;
     bool connectionHandled = false;
     int graphicsQuality = 0;
     std::atomic<bool> cancelConnection{false};
@@ -149,6 +151,7 @@ struct IntentExtras {
     int serverPort = 7777;
     int graphicsQuality = 0;
     bool offlineMode = false;
+    bool lanMode = false;
 };
 
 class ScopedJniEnv {
@@ -314,6 +317,12 @@ IntentExtras readIntentExtras(android_app* app) {
                 jstring key = env->NewStringUTF("offline_mode");
                 if (key) {
                     extras.offlineMode = env->CallBooleanMethod(intent, getBooleanExtraMethod, key, JNI_FALSE) == JNI_TRUE;
+                    env->DeleteLocalRef(key);
+                    clearJniException(env);
+                }
+                key = env->NewStringUTF("lan_mode");
+                if (key) {
+                    extras.lanMode = env->CallBooleanMethod(intent, getBooleanExtraMethod, key, JNI_FALSE) == JNI_TRUE;
                     env->DeleteLocalRef(key);
                     clearJniException(env);
                 }
@@ -2160,6 +2169,7 @@ void android_main(struct android_app* app) {
     IntentExtras extras = readIntentExtras(app);
     gs.gameId = extras.gameId;
     gs.offlineMode = extras.offlineMode;
+    gs.lanMode = extras.lanMode;
     setOfflineGameChatMode(gs.offlineMode && gs.gameId == "murder-mystery");
     gs.graphicsQuality = extras.graphicsQuality;
     gs.player.playerName = extras.offlineMode ? "Invitado" : extras.playerName;
@@ -2284,6 +2294,12 @@ void android_main(struct android_app* app) {
         joinElapsedSeconds += dt;
 
         handleNetMessages(gs, app);
+        if (gs.lanMode && gs.worldLoaded && !gs.worldLoadFailed && gs.nativeSocketConnected
+                && !gs.net.isConnected() && !gs.lanServerErrorReported) {
+            gs.lanServerErrorReported = true;
+            LOGW("same-Wi-Fi game server disconnected while the game was active");
+            callActivityVoid(app, "onLanServerDisconnected");
+        }
         if (popMurderToolAttack()) gs.player.triggerToolAttack();
         if (gs.murderTouchActionQueued) {
             gs.murderTouchActionQueued = false;

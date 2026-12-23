@@ -1,6 +1,8 @@
 package com.flingengine.game;
 
 import android.app.Activity;
+import android.animation.ObjectAnimator;
+import android.animation.ValueAnimator;
 import android.app.AlertDialog;
 import android.app.Dialog;
 import android.app.Notification;
@@ -35,6 +37,7 @@ import android.text.InputType;
 import android.view.Gravity;
 import android.view.Window;
 import android.view.WindowManager;
+import android.view.animation.LinearInterpolator;
 import android.util.Base64;
 import android.util.Log;
 import android.view.View;
@@ -70,6 +73,10 @@ public class MainActivity extends Activity {
     private static final String PREFS = "fling_engine_settings";
 
     private final NetBridge net = new NetBridge();
+    private LanDiscoveryManager lanDiscovery;
+    private String selectedLanHost = null;
+    private int selectedLanPort = DEFAULT_PORT;
+    private boolean lanModeSelected = false;
     private final Handler handler = new Handler();
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final List<String[]> games = new ArrayList<>();
@@ -210,6 +217,7 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        lanDiscovery = new LanDiscoveryManager(this);
         SharedPreferences prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
         serverHost = "127.0.0.1";
         serverPort = DEFAULT_PORT;
@@ -987,6 +995,10 @@ public class MainActivity extends Activity {
     }
 
     private void enterOfflineMode() {
+        lanModeSelected = false;
+        selectedLanHost = null;
+        selectedLanPort = DEFAULT_PORT;
+        if (lanDiscovery != null) lanDiscovery.stopDiscovery();
         offlineMode = true;
         connectionGeneration++;
         connected = false;
@@ -1217,6 +1229,7 @@ public class MainActivity extends Activity {
     private final Runnable pollRunnable = new Runnable() {
         @Override public void run() {
             if (!isFinishing() && !offlineMode) {
+                if (lanDiscovery != null) lanDiscovery.advertiseIfLocalServerAvailable(io);
                 long now = SystemClock.uptimeMillis();
                 if (!connected && !connecting && now >= nextReconnectAtMs) {
                     connectToServer(false);
@@ -1442,7 +1455,10 @@ public class MainActivity extends Activity {
 
 
     private void openGameDetails(int gameIndex) {
-        if (gameIndex < 0 || gameIndex >= games.size()) {
+        lanModeSelected = false;
+        selectedLanHost = null;
+        selectedLanPort = DEFAULT_PORT;
+        if (gameIndex < 0 || gameIndex >= games.size())
             Toast.makeText(this, "Selecciona un juego primero.", Toast.LENGTH_SHORT).show();
             return;
         }
@@ -1493,6 +1509,16 @@ public class MainActivity extends Activity {
         });
         content.addView(servers, new LinearLayout.LayoutParams(-1, dp(49)));
 
+        Button lanServers = actionButton("Servidores en la misma Wi-Fi", Color.rgb(33, 112, 177));
+        lanServers.setEnabled(!offlineMode);
+        lanServers.setOnClickListener(v -> {
+            dialog.dismiss();
+            openLanGameServers(gameIndex);
+        });
+        LinearLayout.LayoutParams lanParams = new LinearLayout.LayoutParams(-1, dp(47));
+        lanParams.topMargin = dp(7);
+        content.addView(lanServers, lanParams);
+
         Button close = actionButton("Volver", Color.rgb(68, 78, 94));
         close.setOnClickListener(v -> dialog.dismiss());
         LinearLayout.LayoutParams closeParams = new LinearLayout.LayoutParams(-1, dp(43));
@@ -1510,7 +1536,250 @@ public class MainActivity extends Activity {
         }
     }
 
+
+    private void openLanGameServers(int gameIndex) {
+        if (offlineMode) {
+            Toast.makeText(this, "El modo Wi-Fi necesita una sesión conectada.", Toast.LENGTH_LONG).show();
+            return;
+        }
+        if (!apiReady || loggedInUser == null || activePassword == null) {
+            requireApiSession();
+            return;
+        }
+        if (lanDiscovery == null) lanDiscovery = new LanDiscoveryManager(this);
+        if (gameIndex < 0 || gameIndex >= games.size()) return;
+
+        selectedGameIndex = gameIndex;
+        final String gameId = games.get(gameIndex)[0];
+        final Dialog dialog = new Dialog(this);
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setPadding(dp(14), dp(14), dp(14), dp(12));
+        root.setBackground(rounded(Color.rgb(16, 23, 34), Color.rgb(62, 83, 108), 16));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = label("SERVIDORES DE TU WI-FI", 17, Color.WHITE, true);
+        header.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+        ImageView spinner = image(R.drawable.robad_lan_spinner, 48, 48, "Buscando servidores Wi-Fi");
+        spinner.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        ObjectAnimator spinnerRotation = ObjectAnimator.ofFloat(spinner, View.ROTATION, 0f, 360f);
+        spinnerRotation.setDuration(680L);
+        spinnerRotation.setRepeatCount(ValueAnimator.INFINITE);
+        spinnerRotation.setInterpolator(new LinearInterpolator());
+        spinnerRotation.start();
+        header.addView(spinner, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        root.addView(header);
+
+        TextView status = label("Buscando juegos publicados en la misma red…", 12,
+                Color.rgb(177, 195, 215), false);
+        status.setPadding(0, dp(4), 0, dp(8));
+        root.addView(status);
+
+        ScrollView scroll = new ScrollView(this);
+        LinearLayout serverList = new LinearLayout(this);
+        serverList.setOrientation(LinearLayout.VERTICAL);
+        scroll.addView(serverList);
+        root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+
+        Button retry = actionButton("Inténtalo de nuevo", Color.rgb(37, 105, 190));
+        retry.setVisibility(View.GONE);
+        LinearLayout.LayoutParams retryParams = new LinearLayout.LayoutParams(-1, dp(47));
+        retryParams.topMargin = dp(8);
+        root.addView(retry, retryParams);
+
+        Button close = actionButton("Cerrar", Color.rgb(65, 73, 88));
+        LinearLayout.LayoutParams closeParams = new LinearLayout.LayoutParams(-1, dp(42));
+        closeParams.topMargin = dp(7);
+        root.addView(close, closeParams);
+
+        dialog.setContentView(root);
+        dialog.setCancelable(true);
+        dialog.show();
+        Window window = dialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels - dp(20), dp(480)),
+                    Math.min(getResources().getDisplayMetrics().heightPixels - dp(50), dp(680)));
+        }
+
+        final java.util.Set<String> queried = new java.util.HashSet<>();
+        final java.util.Map<String, java.util.List<View>> cardsByServer = new java.util.HashMap<>();
+        final Runnable[] timeoutTask = new Runnable[1];
+        final Runnable[] startSearch = new Runnable[1];
+        final int[] searchGeneration = new int[]{0};
+
+        final LanDiscoveryManager.Listener listener = new LanDiscoveryManager.Listener() {
+            @Override public void onServerFound(LanDiscoveryManager.LanServer server) {
+                if (!dialog.isShowing() || !queried.add(server.key)) return;
+                final int requestGeneration = searchGeneration[0];
+                io.execute(() -> {
+                    try {
+                        java.util.List<LanServerClient.Room> rooms = LanServerClient.fetchRooms(
+                                server, gameId, loggedInUser, activePassword, 7000);
+                        runOnUiThread(() -> {
+                            if (isFinishing() || !dialog.isShowing()
+                                    || requestGeneration != searchGeneration[0]) return;
+                            java.util.List<View> cardViews = new java.util.ArrayList<>();
+                            for (LanServerClient.Room room : rooms) {
+                                View card = createLanServerCard(gameIndex, server, room, dialog);
+                                if (card != null) {
+                                    serverList.addView(card);
+                                    cardViews.add(card);
+                                }
+                            }
+                            if (!cardViews.isEmpty()) {
+                                cardsByServer.put(server.key, cardViews);
+                                spinnerRotation.cancel();
+                                spinner.setVisibility(View.GONE);
+                                status.setText(serverList.getChildCount() + " servidor(es) disponible(s) en esta red.");
+                            }
+                        });
+                    } catch (Exception error) {
+                        Log.w("RobadLAN", "No se pudo consultar el servidor local " + server.host, error);
+                    }
+                });
+            }
+
+            @Override public void onServerLost(String key) {
+                runOnUiThread(() -> {
+                    java.util.List<View> oldCards = cardsByServer.remove(key);
+                    if (oldCards != null) {
+                        for (View old : oldCards) serverList.removeView(old);
+                    }
+                    if (dialog.isShowing() && serverList.getChildCount() == 0) {
+                        status.setText("Server error · el servidor Wi-Fi se desconectó.");
+                        spinnerRotation.cancel();
+                        spinner.setVisibility(View.GONE);
+                        retry.setVisibility(View.VISIBLE);
+                    }
+                });
+            }
+
+            @Override public void onDiscoveryError(String reason) {
+                runOnUiThread(() -> {
+                    if (!dialog.isShowing()) return;
+                    status.setText("Connection error · " + reason);
+                    spinnerRotation.cancel();
+                    spinner.setVisibility(View.GONE);
+                    retry.setVisibility(View.VISIBLE);
+                });
+            }
+        };
+
+        startSearch[0] = () -> {
+            if (!dialog.isShowing()) return;
+            searchGeneration[0]++;
+            if (timeoutTask[0] != null) handler.removeCallbacks(timeoutTask[0]);
+            lanDiscovery.stopDiscovery();
+            queried.clear();
+            cardsByServer.clear();
+            serverList.removeAllViews();
+            retry.setVisibility(View.GONE);
+            spinner.setVisibility(View.VISIBLE);
+            spinner.setRotation(0f);
+            spinnerRotation.start();
+            status.setText("Buscando juegos publicados en la misma red…");
+            timeoutTask[0] = () -> {
+                if (!dialog.isShowing()) return;
+                lanDiscovery.stopDiscovery();
+                spinnerRotation.cancel();
+                spinner.setVisibility(View.GONE);
+                if (serverList.getChildCount() == 0) {
+                    status.setText("Connection error · no se encontraron servidores en 7 segundos.");
+                    retry.setVisibility(View.VISIBLE);
+                } else {
+                    status.setText(serverList.getChildCount() + " servidor(es) disponible(s) en esta red.");
+                }
+            };
+            handler.postDelayed(timeoutTask[0], 7000L);
+            lanDiscovery.startDiscovery(listener);
+        };
+        retry.setOnClickListener(v -> startSearch[0].run());
+        close.setOnClickListener(v -> dialog.dismiss());
+        dialog.setOnDismissListener(ignored -> {
+            if (timeoutTask[0] != null) handler.removeCallbacks(timeoutTask[0]);
+            searchGeneration[0]++;
+            spinnerRotation.cancel();
+            lanDiscovery.stopDiscovery();
+        });
+        startSearch[0].run();
+    }
+
+    private View createLanServerCard(int gameIndex, LanDiscoveryManager.LanServer server,
+                                     LanServerClient.Room room, Dialog dialog) {
+        LinearLayout card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setPadding(dp(11), dp(10), dp(11), dp(10));
+        card.setBackground(rounded(Color.rgb(27, 38, 53), Color.rgb(58, 80, 106), 12));
+        LinearLayout.LayoutParams cardParams = new LinearLayout.LayoutParams(-1, -2);
+        cardParams.bottomMargin = dp(8);
+
+        TextView name = label(server.name + " · " + room.instanceId, 15, Color.WHITE, true);
+        card.addView(name);
+        TextView endpoint = label(server.host + ":" + server.port, 10,
+                Color.rgb(140, 176, 207), false);
+        endpoint.setPadding(0, dp(2), 0, dp(3));
+        card.addView(endpoint);
+
+        int players = room.players.size();
+        TextView occupancy = label(players + " de 12 jugadores", 11,
+                Color.rgb(177, 197, 218), false);
+        occupancy.setPadding(0, dp(2), 0, dp(7));
+        card.addView(occupancy);
+
+        if (players > 0) {
+            HorizontalScrollView avatarScroll = new HorizontalScrollView(this);
+            avatarScroll.setHorizontalScrollBarEnabled(false);
+            LinearLayout avatars = new LinearLayout(this);
+            avatars.setGravity(Gravity.CENTER_VERTICAL);
+            for (String username : room.players) {
+                LinearLayout player = new LinearLayout(this);
+                player.setOrientation(LinearLayout.VERTICAL);
+                player.setGravity(Gravity.CENTER);
+                player.setPadding(dp(2), dp(2), dp(5), dp(2));
+                ImageView avatar = new ImageView(this);
+                avatar.setImageResource(R.drawable.classic_avatar);
+                avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                avatar.setBackground(rounded(Color.rgb(45, 105, 164), Color.rgb(204, 224, 244), 18));
+                avatar.setClipToOutline(true);
+                player.addView(avatar, new LinearLayout.LayoutParams(dp(35), dp(35)));
+                TextView playerName = label(username, 9, Color.WHITE, false);
+                playerName.setGravity(Gravity.CENTER);
+                playerName.setMaxLines(1);
+                playerName.setMaxWidth(dp(58));
+                player.addView(playerName);
+                avatars.addView(player);
+            }
+            avatarScroll.addView(avatars);
+            card.addView(avatarScroll);
+        } else {
+            TextView empty = label("Aún no hay jugadores. Puedes ser el primero en entrar.", 11,
+                    Color.rgb(164, 186, 207), false);
+            card.addView(empty);
+        }
+
+        Button join = actionButton("Unirse", Color.rgb(34, 135, 91));
+        LinearLayout.LayoutParams joinParams = new LinearLayout.LayoutParams(-1, dp(42));
+        joinParams.topMargin = dp(8);
+        card.addView(join, joinParams);
+        join.setOnClickListener(v -> {
+            selectedGameIndex = gameIndex;
+            selectedServerInstanceId = room.instanceId;
+            selectedLanHost = server.host;
+            selectedLanPort = server.port;
+            lanModeSelected = true;
+            dialog.dismiss();
+            launchSelectedGame();
+        });
+        return card;
+    }
+
     private void openGameServers(int gameIndex) {
+        lanModeSelected = false;
+        selectedLanHost = null;
+        selectedLanPort = DEFAULT_PORT;
         if (offlineMode) {
             selectedServerInstanceId = "offline";
             selectedGameIndex = gameIndex;
@@ -1685,6 +1954,9 @@ public class MainActivity extends Activity {
         joinParams.topMargin = dp(9);
         card.addView(join, joinParams);
         join.setOnClickListener(v -> {
+            lanModeSelected = false;
+            selectedLanHost = null;
+            selectedLanPort = DEFAULT_PORT;
             selectedGameIndex = gameIndex;
             selectedServerInstanceId = instanceId;
             dialog.dismiss();
@@ -1897,8 +2169,14 @@ public class MainActivity extends Activity {
                 : (selectedServerInstanceId == null ? "default" : selectedServerInstanceId));
         intent.putExtra("game_title", selectedGame.length > 1 ? selectedGame[1] : "Partida FlingEngine");
         intent.putExtra("game_thumbnail_res", gameThumbnail(selectedGame));
-        intent.putExtra("server_host", "127.0.0.1");
-        intent.putExtra("server_port", DEFAULT_PORT);
+        if (lanModeSelected && (selectedLanHost == null || selectedLanHost.trim().isEmpty()
+                || selectedLanPort < 1 || selectedLanPort > 65535)) {
+            setStatus("El servidor Wi-Fi seleccionado ya no es válido. Vuelve a buscarlo.", true);
+            return;
+        }
+        intent.putExtra("server_host", lanModeSelected ? selectedLanHost : "127.0.0.1");
+        intent.putExtra("server_port", lanModeSelected ? selectedLanPort : DEFAULT_PORT);
+        intent.putExtra("lan_mode", lanModeSelected);
         intent.putExtra("offline_mode", offlineMode);
         intent.putExtra("graphics_quality", graphicsQuality);
         intent.putExtra("player_name", offlineMode ? "Invitado" : loggedInUser);
@@ -2236,6 +2514,7 @@ public class MainActivity extends Activity {
                     renderGames();
                     if (walletBalanceText != null) walletBalanceText.setText("Saldo: " + balance + " Robad Coins");
                     setStatus("Conectado al servidor público de Robad por HTTPS. Ya puedes jugar con amigos.", false);
+                    if (lanDiscovery != null) lanDiscovery.advertiseIfLocalServerAvailable(io);
                     updateAuthControls();
                     getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString("api_base", base).apply();
 
@@ -2286,6 +2565,7 @@ public class MainActivity extends Activity {
             handler.removeCallbacks(apiSyncRetry);
             syncRobadApiSession(loggedInUser, activePassword);
         }
+        if (lanDiscovery != null && !offlineMode) lanDiscovery.advertiseIfLocalServerAvailable(io);
         // Recheck the local discovery endpoint on foreground entry. A restarted
         // Termux process may have generated a different temporary Cloudflare URL.
         if (!offlineMode && !connected && !connecting) connectToServer(false);
@@ -2301,6 +2581,7 @@ public class MainActivity extends Activity {
         preJoinPending = false;
         preJoinGameId = null;
         dismissPreJoinDialog();
+        if (lanDiscovery != null) lanDiscovery.stop();
         apiSyncGeneration++;
         apiSyncInFlight = false;
         io.execute(net::nativeDisconnect);

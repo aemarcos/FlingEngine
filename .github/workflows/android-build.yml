@@ -1,5 +1,5 @@
-name: Build Robad 0.5.45 Android APK
-# Build 0.5.45 with improved character collisions, crowd-pressure Fling and tuned rigid-body impacts.
+name: Build Robad 0.5.46 Android APK
+# Build 0.5.46 with improved character collisions, crowd-pressure Fling and tuned rigid-body impacts.
 
 on:
   workflow_dispatch:
@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   build-android:
-    name: Compile Robad 0.5.45 Android APK (Java + C++ NDK)
+    name: Compile Robad 0.5.46 Android APK (Java + C++ NDK)
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -48,6 +48,7 @@ jobs:
           node tests/test_robad_gameplay_updates.js
           node --check robad-platform/public/client.js
           node tests/test_robad_studio_native_contract.js
+          node tests/test_lan_wifi_contract.js
           node --check robad-platform/scripts/test-default-avatar-balance-jump.js
           node robad-platform/scripts/test-avatar-motion.js
           node robad-platform/scripts/test-head-pressure-whole-body.js
@@ -117,7 +118,7 @@ jobs:
             echo "FLINGENGINE_KEY_PASSWORD=$FLINGENGINE_KEYSTORE_PASSWORD"
           } >> "$GITHUB_ENV"
 
-      - name: Compile Robad 0.5.45 debug APK, signed release APK and Play-ready Android App Bundle
+      - name: Compile Robad 0.5.46 debug APK, signed release APK and Play-ready Android App Bundle
         run: bash ./gradlew --no-daemon --stacktrace clean assembleDebug assembleRelease bundleRelease
 
       - name: Publish only the Android APK to the Robad GitHub Release
@@ -133,14 +134,14 @@ jobs:
             echo "Skipping stale APK publication: workflow commit $GITHUB_SHA is not branch head $REMOTE_HEAD."
             exit 0
           fi
-          TAG="v0.5.45-native-studio"
+          TAG="v0.5.46-lan-multiplayer"
           APK_SOURCE="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
           test -n "$APK_SOURCE"
-          APK_ASSET="$RUNNER_TEMP/Robad-v0.5.45-Android.apk"
+          APK_ASSET="$RUNNER_TEMP/Robad-v0.5.46-Android.apk"
           cp "$APK_SOURCE" "$APK_ASSET"
           NOTES="$RUNNER_TEMP/robad-release-notes.md"
           cat > "$NOTES" <<'EOF'
-          ## Novedades Robad 0.5.45
+          ## Novedades Robad 0.5.46
           - Robad Studio nativo dentro del APK, sin página web ni dependencia de Termux.
           - Proyectos guardados en el almacenamiento local de Android, editor de bloques y propiedades.
           - ScriptService local con Lua y Heartbeat; el bloque giratorio de ejemplo gira seis vueltas por segundo.
@@ -172,14 +173,14 @@ jobs:
           - Los MP3 se validan buscando cuadros MPEG Layer III reales, no solo la etiqueta ID3.
           - La Academia Fling Control conserva PROBAR AUDIO para escuchar los tres efectos en secuencia.
           - La Academia Fling Control incluye el botón REGENERAR y reinicia personaje e impulsor para repetir el recorrido.
-          - Colisiones sólidas entre avatares: bots, jugador local y jugadores remotos dejan de atravesarse al tocarse.\n          - Las colisiones aplican separación, restitución moderada y fricción en el punto de contacto.\n          - Los impactos fuertes y la presión acumulada de varios contactos activan Fling con impulso y giro físico.\n          - Los jugadores remotos conservan la simulación física durante el Fling en vez de ser arrastrados por la interpolación de red.\n          - Fling ajustado con menor rebote y topes de velocidad más naturales.\n          - Se conserva el sistema de audio ya corregido sin modificar sus archivos ni su ruta de reproducción.\n          - Se conserva la vista 3D del perfil, los mundos offline, la casa de avatar y la pantalla de carga.
+          - Colisiones sólidas entre avatares: bots, jugador local y jugadores remotos dejan de atravesarse al tocarse.\n          - Las colisiones aplican separación, restitución moderada y fricción en el punto de contacto.\n          - Los impactos fuertes y la presión acumulada de varios contactos activan Fling con impulso y giro físico.\n          - Los jugadores remotos conservan la simulación física durante el Fling en vez de ser arrastrados por la interpolación de red.\n          - Fling ajustado con menor rebote y topes de velocidad más naturales.\n          - Se conserva el sistema de audio ya corregido sin modificar sus archivos ni su ruta de reproducción.\n          - Se conserva la vista 3D del perfil, los mundos offline, la casa de avatar y la pantalla de carga.\n          - Descubrimiento LAN mediante DNS-SD para encontrar servidores Robad en la misma red Wi-Fi.\n          - Lista de salas con jugadores, avatares y botón Unirse; conexión TCP directa al anfitrión.\n          - Búsqueda limitada a 7 segundos con Connection error e intento de nuevo.\n          - El panel negro y el círculo azul de la pantalla de unión son recortes originales de la imagen enviada.\n          - La partida muestra Server error cuando el servidor Wi-Fi se desconecta.
           
           
           ## Versión demo
           Las colisiones locales y online usan el mismo sistema de rotación rígida y recuperación del equilibrio.
           EOF
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.45 · Native Studio" --notes-file "$NOTES" --prerelease || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.46 · LAN Multiplayer" --notes-file "$NOTES" --prerelease || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
           fi
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.45 · Native Studio" --notes-file "$NOTES" --prerelease
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.46 · LAN Multiplayer" --notes-file "$NOTES" --prerelease
           gh release upload "$TAG" "$APK_ASSET" --repo "$GITHUB_REPOSITORY" --clobber

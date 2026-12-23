@@ -155,6 +155,11 @@ async function main() {
     const loginAgain = await nextMessage();
     assert.equal(loginAgain.type, 3, 'Existing account login must respond without blocking');
 
+    socket.write(frame(22, gameId));
+    const lanRooms = await nextMessage();
+    assert.equal(lanRooms.type, 23, 'Authenticated clients should be able to query LAN server rooms');
+    assert.equal(lanRooms.payload, 'default|', 'The LAN list must include an empty default room');
+
     socket.write(frame(12, gameId));
     const loading = await nextMessage();
     assert.equal(loading.type, 14, 'Server must acknowledge world loading before transfer');

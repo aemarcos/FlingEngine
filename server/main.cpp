@@ -24,6 +24,7 @@
 #include <memory>
 #include <sys/time.h>
 #include <unordered_map>
+#include <map>
 #include <vector>
 #include <atomic>
 #include <cerrno>
@@ -44,6 +45,7 @@ struct ClientConn {
     std::string gameId;
     std::string instanceId = "default";
     std::string roomId;
+    bool lanPeer = false;
     std::shared_ptr<std::mutex> sendMutex = std::make_shared<std::mutex>();
 };
 
@@ -120,6 +122,13 @@ void broadcastAll(const proto::Message& msg) {
         }
     }
     for (int fd : recipients) sendMessage(fd, msg);
+}
+
+bool isPrivateLanAddress(uint32_t networkAddress) {
+    const uint32_t ip = ntohl(networkAddress);
+    return (ip >> 24) == 10u
+            || (ip >> 20) == 0xAC1u
+            || (ip >> 16) == 0xC0A8u;
 }
 
 bool validGameId(const std::string& id) {
@@ -262,10 +271,13 @@ std::string cleanChatText(const std::string& input) {
     return clean;
 }
 
-void handleClient(int fd) {
+void handleClient(int fd, bool lanPeer) {
     {
         std::lock_guard<std::mutex> lock(g_clientsMutex);
-        g_clients[fd] = ClientConn{fd, ""};
+        ClientConn connection;
+        connection.fd = fd;
+        connection.lanPeer = lanPeer;
+        g_clients[fd] = std::move(connection);
     }
     printf("[+] client connected (fd=%d)\n", fd);
 
@@ -337,6 +349,42 @@ void handleClient(int fd) {
                 }
                 if (playerName.empty()) break;
                 sendMessage(fd, {proto::MsgType::GameListResponse, encodeGameList(publishedGames())});
+                break;
+            }
+            case proto::MsgType::LanServerListRequest: {
+                if (!validGameId(payload)) {
+                    sendMessage(fd, {proto::MsgType::Error, "INVALID_GAME_ID"});
+                    break;
+                }
+                std::map<std::string, std::vector<std::string>> rooms;
+                bool authenticated = false;
+                {
+                    std::lock_guard<std::mutex> lock(g_clientsMutex);
+                    auto caller = g_clients.find(fd);
+                    authenticated = caller != g_clients.end() && !caller->second.playerName.empty();
+                    if (authenticated) {
+                        rooms["default"];
+                        for (const auto& [otherFd, other] : g_clients) {
+                            if (otherFd == fd || !other.lanPeer || other.playerName.empty()
+                                    || other.gameId != payload || other.roomId.empty()) continue;
+                            const std::string instance = other.instanceId.empty() ? "default" : other.instanceId;
+                            if (validGameId(instance)) rooms[instance].push_back(other.playerName);
+                        }
+                    }
+                }
+                if (!authenticated) break;
+                std::string encoded;
+                for (auto& [instance, names] : rooms) {
+                    std::sort(names.begin(), names.end());
+                    names.erase(std::unique(names.begin(), names.end()), names.end());
+                    if (!encoded.empty()) encoded += ";";
+                    encoded += instance + "|";
+                    for (size_t i = 0; i < names.size(); ++i) {
+                        if (i) encoded += ",";
+                        encoded += names[i];
+                    }
+                }
+                sendMessage(fd, {proto::MsgType::LanServerListResponse, encoded});
                 break;
             }
             case proto::MsgType::GameWorldRequest: {
@@ -532,7 +580,8 @@ int main(int argc, char** argv) {
         const timeval sendTimeout{1, 0};
         setsockopt(clientFd, SOL_SOCKET, SO_SNDTIMEO, &sendTimeout, sizeof(sendTimeout));
 
-        std::thread(handleClient, clientFd).detach();
+        const bool lanPeer = isPrivateLanAddress(clientAddr.sin_addr.s_addr);
+        std::thread(handleClient, clientFd, lanPeer).detach();
     }
     return 0;
 }

@@ -31,6 +31,8 @@ enum class MsgType : uint8_t {
     MurderMapWorld = 19,    // server -> client: replace lobby scene with the voted map
     MurderRagdoll = 20,    // server -> room clients: eliminated participant and position
     SelectServerInstance = 21, // WSS relay -> server: gameId|instanceId
+    LanServerListRequest = 22, // authenticated LAN client -> server: gameId
+    LanServerListResponse = 23, // server -> LAN client: instanceId|player,player;...
     Error = 99,
 };
 
