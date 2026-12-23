@@ -8954,9 +8954,16 @@ function renderPlayersRoster(players) {
     const info = document.createElement('div'); info.className = 'player-roster-info'; const top = document.createElement('div'); top.className = 'player-roster-name'; top.append(name, badges); info.append(top, state);
     item.append(avatar, info);
     if (localUser && String(player.username || player.name).toLowerCase() !== localUser.username.toLowerCase()) {
+      const playerName = String(player.username || player.name || '').trim();
+      const actions = document.createElement('span'); actions.className = 'friend-actions roster-safety-actions';
       const add = document.createElement('button'); add.type = 'button'; add.className = 'roster-add-friend'; add.textContent = 'AMIGO +';
-      add.addEventListener('click', async () => { try { const result = await api('/api/friends/request', { method: 'POST', body: JSON.stringify({ username: player.username || player.name }) }); showToast(result.message); } catch (error) { showToast(error.message); } });
-      item.appendChild(add);
+      add.addEventListener('click', async () => { try { const result = await api('/api/friends/request', { method: 'POST', body: JSON.stringify({ username: playerName }) }); showToast(result.message); } catch (error) { showToast(error.message); } });
+      const block = document.createElement('button'); block.type = 'button'; block.textContent = 'BLOQUEAR';
+      block.addEventListener('click', () => blockSocialUser(playerName));
+      const report = document.createElement('button'); report.type = 'button'; report.textContent = 'DENUNCIAR';
+      report.addEventListener('click', () => reportSocialUser(playerName));
+      actions.append(add, block, report);
+      item.appendChild(actions);
     }
     roster.appendChild(item);
   }
