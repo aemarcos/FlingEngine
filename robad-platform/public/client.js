@@ -9439,6 +9439,8 @@ function updateAuthMode() {
   $('authSubmit').textContent = registering ? 'Crear cuenta' : 'Iniciar sesión';
   $('authModeButton').textContent = registering ? 'Ya tengo una cuenta' : 'Crear una cuenta nueva';
   $('authPassword').autocomplete = registering ? 'new-password' : 'current-password';
+  $('authAgeField').classList.toggle('hidden', !registering);
+  $('authAge').required = registering;
   const ownerName = $('authUsername').value.trim().toLowerCase() === 'aemarcos';
   $('ownerKeyField').classList.toggle('hidden', !(registering && ownerName));
 }
@@ -9462,10 +9464,16 @@ async function handleAuthSubmit(event) {
 
   try {
     const endpoint = registering ? '/api/register' : '/api/login';
+    const age = Number($('authAge').value);
+    if (registering && (!Number.isInteger(age) || age < 13 || age > 120)) {
+      throw new Error(age > 0 && age < 13
+        ? 'Robad no puede crear cuentas para menores de 13 años hasta disponer de consentimiento parental verificable. No introduzcas la edad de otra persona.'
+        : 'Indica una edad válida en años para crear tu cuenta.');
+    }
     const ownerKey = registering && username.toLowerCase() === 'aemarcos' ? $('authOwnerKey').value : '';
     const data = await api(endpoint, {
       method: 'POST',
-      body: JSON.stringify({ username, password, ...(ownerKey ? { ownerKey } : {}) })
+      body: JSON.stringify({ username, password, ...(registering ? { age } : {}), ...(ownerKey ? { ownerKey } : {}) })
     });
 
     if (!data?.token || !data?.user?.username) {
