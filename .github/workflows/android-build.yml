@@ -1,5 +1,5 @@
 name: Build Robad 0.5.49 Android APK
-# Build 0.5.49 with improved character collisions, crowd-pressure Fling and tuned rigid-body impacts.
+# Build 0.5.49 with improved character collisions, crowd-pressure Fling, and reliable Android account restoration after launching a game.
 
 on:
   workflow_dispatch:
