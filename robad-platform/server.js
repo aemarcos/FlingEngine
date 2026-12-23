@@ -6399,6 +6399,11 @@ io.on('connection', (socket) => {
     socket.once('disconnect', closeTunnel);
     return;
   }
+  if (!account) {
+    socket.emit('account:required', { message: 'Para jugar multijugador online en Robad debes iniciar sesión o crear una cuenta con edad declarada. El modo offline sigue disponible en la app Android.' });
+    socket.disconnect(true);
+    return;
+  }
   const guestName = cleanText(socket.handshake.auth?.guestName, 16).replace(/[^A-Za-z0-9_]/g, '') || `Guest${Math.floor(1000 + Math.random() * 9000)}`;
   const name = account?.username || guestName;
   const gameId = String(socket.handshake.auth?.gameId || 'classic-baseplate');
