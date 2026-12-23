@@ -37,7 +37,7 @@ const checks = [
   ['game face decal bridge failure is non-fatal', /Optional face texture bridge unavailable/.test(game)],
   ['mobile shader no longer uses inverse(mat3)', !/inverse\s*\(\s*mat3/.test(renderer)],
   ['native renderer runs with a conservative 30 FPS cap', /microseconds\(33333\)/.test(main)],
-  ['native startup stages are logged for device diagnostics', /android_main entered/.test(main) && /APP_CMD_INIT_WINDOW: initializing EGL\/GLES renderer/.test(main)]
+  ['native startup stages are logged for device diagnostics', /android_main entered/.test(main) && /APP_CMD_INIT_WINDOW: initializing EGL\/GLES renderer/.test(main)],
   ['API bearer token is encrypted with the device Keystore key', /API_TOKEN_KEY = "api_token_gcm"/.test(session) && /encrypt\(apiToken, key\)/.test(session) && /decrypt\(encodedToken, key\)/.test(session)],
   ['old saved sessions remain compatible when no API token exists', /static synchronized void save\(Context context, String username, String password\)/.test(session) && /encodedToken != null && !encodedToken\.isEmpty\(\)/.test(session)],
   ['a saved account opens a restore screen instead of the account creation form', /setContentView\(remembered != null \? buildSessionRestoreUi\(\) : buildAuthUi\(\)\)/.test(activity) && /Restaurando tu sesión/.test(activity)],
