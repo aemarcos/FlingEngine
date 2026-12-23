@@ -1,5 +1,5 @@
-name: Build Robad 0.5.50 Android APK
-# Build 0.5.50: persist the verified web login before native TCP bridge work and never treat bridge failures as account logout.
+name: Build Robad 0.5.51 Android APK
+# Build 0.5.51: restore accounts safely and add child-safety gates, chat controls, blocking and reports.
 
 on:
   workflow_dispatch:
@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   build-android:
-    name: Compile Robad 0.5.50 Android APK (Java + C++ NDK)
+    name: Compile Robad 0.5.51 Android APK (Java + C++ NDK)
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -80,6 +80,9 @@ jobs:
           node tests/test_offline_murder_mystery.js
           g++ -std=c++17 -Wall -Wextra -pthread -c app/src/main/cpp/network/NetClient.cpp -o /tmp/robad_netclient_check.o
 
+          node --check robad-platform/scripts/test-child-safety.js
+          node robad-platform/scripts/test-child-safety.js
+
       - name: Set up Java 17
         uses: actions/setup-java@v4
         with:
@@ -120,7 +123,7 @@ jobs:
             echo "FLINGENGINE_KEY_PASSWORD=$FLINGENGINE_KEYSTORE_PASSWORD"
           } >> "$GITHUB_ENV"
 
-      - name: Compile Robad 0.5.50 debug APK, signed release APK and Play-ready Android App Bundle
+      - name: Compile Robad 0.5.51 debug APK, signed release APK and Play-ready Android App Bundle
         run: bash ./gradlew --no-daemon --stacktrace clean assembleDebug assembleRelease bundleRelease
 
       - name: Publish only the Android APK to the Robad GitHub Release
@@ -136,14 +139,21 @@ jobs:
             echo "Skipping stale APK publication: workflow commit $GITHUB_SHA is not branch head $REMOTE_HEAD."
             exit 0
           fi
-          TAG="v0.5.50-game-session-fix"
+          TAG="v0.5.51-child-safety"
           APK_SOURCE="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
           test -n "$APK_SOURCE"
-          APK_ASSET="$RUNNER_TEMP/Robad-v0.5.50-Android.apk"
+          APK_ASSET="$RUNNER_TEMP/Robad-v0.5.51-Android.apk"
           cp "$APK_SOURCE" "$APK_ASSET"
           NOTES="$RUNNER_TEMP/robad-release-notes.md"
           cat > "$NOTES" <<'EOF'
-          ## Novedades Robad 0.5.50
+          ## Novedades Robad 0.5.51
+          - Registro con declaración de edad; Robad no conserva la fecha completa de nacimiento.
+          - Se rechazan los registros declarados menores de 13 hasta disponer de consentimiento parental verificable.
+          - Las cuentas adolescentes quedan separadas de adultos y no pueden usar chat de voz.
+          - Las cuentas que declaran 18+ quedan aisladas como adult-pending, sin voz ni contacto con adolescentes, hasta verificación de edad confiable.
+          - El chat de partida, privado y de grupo aplica filtros del servidor para amenazas, solicitudes sexuales, datos de contacto y enlaces.
+          - Los usuarios pueden bloquear y denunciar cuentas; las denuncias se guardan para revisión.
+          - No se afirma cumplimiento COPPA: falta integrar y auditar un método real de consentimiento parental verificable, avisos y controles parentales.
            - CORRECCIÓN REAL: la sesión web se valida y se guarda cifrada antes de iniciar el puente TCP o cargar el catálogo.
            - Un error de contraseña/cuenta del servidor nativo ya no se interpreta como cierre de sesión de Robad.
            - Los errores del puente, catálogo o saldo conservan la cuenta autenticada y muestran un aviso independiente.
@@ -192,7 +202,7 @@ jobs:
           Las colisiones locales y online usan el mismo sistema de rotación rígida y recuperación del equilibrio.
           EOF
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.50 · Corrección de sesión al entrar a partidas" --notes-file "$NOTES" --prerelease || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.51 · Seguridad infantil y protección de cuentas" --notes-file "$NOTES" --prerelease || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
           fi
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.50 · Corrección de sesión al entrar a partidas" --notes-file "$NOTES" --prerelease
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.51 · Seguridad infantil y protección de cuentas" --notes-file "$NOTES" --prerelease
           gh release upload "$TAG" "$APK_ASSET" --repo "$GITHUB_REPOSITORY" --clobber
