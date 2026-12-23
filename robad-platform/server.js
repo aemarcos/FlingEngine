@@ -78,6 +78,7 @@ const SHORTS_FILE = path.join(DATA_DIR, 'shorts.json');
 const SHORTS_AI_FILE = path.join(DATA_DIR, 'shorts-ai.json');
 const MODERATION_AI_FILE = path.join(DATA_DIR, 'moderation-ai.json');
 const DELETED_USERS_FILE = path.join(DATA_DIR, 'deleted-usernames.json');
+const SAFETY_REPORTS_FILE = path.join(DATA_DIR, 'safety-reports.json');
 const PORT = Number(process.env.PORT) || 8080;
 const HEAD_CRUSH_PRESSURE_THRESHOLD = 5.8;
 const TRACTOR_GRABBER_ID = 'tractor-grabber';
@@ -146,6 +147,8 @@ publicFaces = publicFaces.filter((face) => {
 if (defaultClassicFaceId && !publicFaces.some((face) => face.id === defaultClassicFaceId)) defaultClassicFaceId = '';
 let supportTickets = readJson(SUPPORT_TICKETS_FILE, []);
 if (!Array.isArray(supportTickets)) supportTickets = [];
+let safetyReports = readJson(SAFETY_REPORTS_FILE, []);
+if (!Array.isArray(safetyReports)) safetyReports = [];
 let socialMessages = readJson(SOCIAL_MESSAGES_FILE, { direct: {}, groups: {} });
 if (!socialMessages || typeof socialMessages !== 'object' || Array.isArray(socialMessages)) socialMessages = { direct: {}, groups: {} };
 if (!socialMessages.direct || typeof socialMessages.direct !== 'object') socialMessages.direct = {};
@@ -302,6 +305,34 @@ function areFriends(first, second) {
   const secondFriends = normalizeAccount(secondRecord).friends;
   return firstFriends.some((name) => String(name).toLowerCase() === String(second).toLowerCase())
     && secondFriends.some((name) => String(name).toLowerCase() === String(first).toLowerCase());
+}
+
+function accountAgeBand(username) {
+  const account = accounts[String(username || '').toLowerCase()];
+  return account?.ageBand === 'adult' ? 'adult' : 'teen';
+}
+
+function areUsersBlocked(first, second) {
+  const firstRecord = accounts[String(first || '').toLowerCase()];
+  const secondRecord = accounts[String(second || '').toLowerCase()];
+  if (!firstRecord || !secondRecord) return false;
+  const firstBlocks = normalizeAccount(firstRecord).blockedUsers;
+  const secondBlocks = normalizeAccount(secondRecord).blockedUsers;
+  const firstKey = String(first || '').toLowerCase();
+  const secondKey = String(second || '').toLowerCase();
+  return firstBlocks.includes(secondKey) || secondBlocks.includes(firstKey);
+}
+
+function canDirectMessage(first, second) {
+  return areFriends(first, second)
+    && !areUsersBlocked(first, second)
+    && accountAgeBand(first) === accountAgeBand(second);
+}
+
+function groupMessageVisibleTo(message, receiver) {
+  const sender = String(message?.username || message?.from || '');
+  return Boolean(sender) && accountAgeBand(sender) === accountAgeBand(receiver)
+    && !areUsersBlocked(sender, receiver);
 }
 
 function groupForMember(groupId, username) {
@@ -927,6 +958,9 @@ function moderateSubmittedContent(username, value, context = {}) {
   // On cold start, only deterministic high-confidence policy matches can act.
   // Random model weights and random sample selection never trigger punishments.
   if (!policyMatch && !neuralMatch) return null;
+  if (policyMatch?.id === 'personal-contact-information') {
+    return { action: 'message-blocked', message: 'Por seguridad, Robad no permite compartir teléfonos, correos ni enlaces en el chat.', confidence: policyMatch.confidence, rule: policyMatch.id };
+  }
 
   const confidence = policyMatch ? policyMatch.confidence : probability;
   const reason = policyMatch?.reason || 'clasificador-neuronal';
@@ -1092,6 +1126,10 @@ function normalizeAccount(account) {
   if (String(account.username || '').toLowerCase() === 'aemarcos' && typeof account.verified !== 'boolean') account.verified = true;
   if (typeof account.verified !== 'boolean') account.verified = false;
   if (typeof account.systemAccount !== 'boolean') account.systemAccount = false;
+  // Keep only an age band; never persist a full date of birth.
+  if (account.ageBand !== 'adult') account.ageBand = 'teen';
+  if (!Array.isArray(account.blockedUsers)) account.blockedUsers = [];
+  account.blockedUsers = [...new Set(account.blockedUsers.map((name) => String(name || '').toLowerCase()).filter((name) => /^[a-z0-9_]{3,16}$/.test(name) && name !== String(account.username || '').toLowerCase()))].slice(0, 500);
   if (typeof account.displayName !== 'string') account.displayName = String(account.username || '');
   if (!Number.isFinite(account.coins)) account.coins = 250;
   if (!Array.isArray(account.friends)) account.friends = [];
@@ -3555,8 +3593,15 @@ app.get('/api/users/robad/avatar', (_req, res) => {
 app.post('/api/register', (req, res) => {
   const username = cleanText(req.body?.username, 16);
   const password = String(req.body?.password || '');
+  const declaredAge = Number(req.body?.age);
   if (!validUsername(username)) return res.status(400).json({ error: 'El usuario debe tener 3-16 letras, números o guion bajo.' });
   if (password.length < 10 || password.length > 72) return res.status(400).json({ error: 'La contraseña nueva debe tener entre 10 y 72 caracteres.' });
+  if (!Number.isInteger(declaredAge) || declaredAge < 1 || declaredAge > 120) {
+    return res.status(400).json({ error: 'Indica tu edad en años para aplicar la configuración de seguridad adecuada.' });
+  }
+  if (declaredAge < 13) {
+    return res.status(403).json({ error: 'Robad no puede crear cuentas para menores de 13 años porque todavía no dispone de un sistema de consentimiento parental verificable. No introduzcas los datos de un adulto. Puedes probar los juegos oficiales sin conexión.' });
+  }
   const key = username.toLowerCase();
   if (key === 'robad') return res.status(403).json({ error: 'El nombre robad está reservado para la cuenta oficial de la plataforma.' });
   if (deletedUsernames[key]) return res.status(403).json({ error: 'Este nombre de usuario fue eliminado permanentemente y no puede volver a registrarse.' });
@@ -3571,7 +3616,7 @@ app.post('/api/register', (req, res) => {
     if (!ownerKeyValid) return res.status(403).json({ error: 'El nombre AEmarcos está reservado. Configura AEMARCOS_OWNER_REGISTER_KEY para crear la cuenta oficial.' });
   }
   const salt = crypto.randomBytes(16).toString('hex');
-  accounts[key] = { username, salt, hash: createPasswordHash(password, salt), createdAt: new Date().toISOString(), coins: 250, ownedItems: [], salesCoins: 0, shirtColor: '#416e9c', avatarScale: 1, avatarHistory: [], verified: isOwnerName };
+  accounts[key] = { username, salt, hash: createPasswordHash(password, salt), createdAt: new Date().toISOString(), ageBand: declaredAge >= 18 ? 'adult' : 'teen', blockedUsers: [], coins: 250, ownedItems: [], salesCoins: 0, shirtColor: '#416e9c', avatarScale: 1, avatarHistory: [], verified: isOwnerName };
   writeJson(ACCOUNTS_FILE, accounts);
   const token = crypto.randomBytes(32).toString('hex');
   storeSessionToken(token, createSessionRecord(req, username, Date.now() + 30 * 24 * 60 * 60 * 1000));
@@ -3927,7 +3972,7 @@ app.get('/api/friends', async (req, res) => {
   const session = accountFromRequest(req);
   if (!session) return res.status(401).json({ error: 'Inicia sesión para ver tus amigos.' });
   const record = normalizeAccount(accountRecord(session));
-  const knownFriends = record.friends.map((name) => accounts[String(name).toLowerCase()]).filter(Boolean);
+  const knownFriends = record.friends.map((name) => accounts[String(name).toLowerCase()]).filter((friend) => friend && !areUsersBlocked(session.username, friend.username));
   const presence = await getClusterFriendPresence(req, knownFriends.map((friend) => friend.username));
   const friends = knownFriends.map((friend) => ({
     username: friend.username,
@@ -3935,7 +3980,7 @@ app.get('/api/friends', async (req, res) => {
     avatarColor: friend.shirtColor || '#416e9c',
     ...(presence[String(friend.username).toLowerCase()] || getLiveFriendPresence(friend.username))
   }));
-  const incoming = record.friendRequests.map((name) => accounts[String(name).toLowerCase()]).filter(Boolean).map((friend) => ({
+  const incoming = record.friendRequests.map((name) => accounts[String(name).toLowerCase()]).filter((friend) => friend && !areUsersBlocked(session.username, friend.username)).map((friend) => ({
     username: friend.username,
     verified: normalizeAccount(friend).verified === true,
     avatarColor: friend.shirtColor || '#416e9c'
@@ -3951,6 +3996,8 @@ app.post('/api/friends/request', (req, res) => {
   const sender = normalizeAccount(accountRecord(session));
   if (!target || !wanted) return res.status(404).json({ error: 'No existe ese jugador.' });
   if (wanted === session.username.toLowerCase()) return res.status(400).json({ error: 'No puedes enviarte una solicitud a ti mismo.' });
+  if (areUsersBlocked(session.username, target.username)) return res.status(403).json({ error: 'No se pueden enviar solicitudes entre cuentas que se han bloqueado.' });
+  if (accountAgeBand(session.username) !== accountAgeBand(target.username)) return res.status(403).json({ error: 'Por seguridad, las cuentas de adolescentes y adultos no pueden agregarse como amigos.' });
   if (sender.friends.some((name) => String(name).toLowerCase() === wanted)) return res.status(409).json({ error: 'Ya son amigos.' });
   normalizeAccount(target);
   if (target.friendRequests.some((name) => String(name).toLowerCase() === session.username.toLowerCase())) return res.status(409).json({ error: 'Ya enviaste una solicitud a esta persona.' });
@@ -3982,6 +4029,97 @@ app.post('/api/friends/respond', (req, res) => {
 
 // Native FlingEngine clients use the same Robad account/session, friends, chat and wallet
 // records as the web client. Direct messages remain server-authoritative and persistent.
+const SAFETY_REPORT_CATEGORIES = new Set(['harassment', 'sexual-safety', 'personal-information', 'threat', 'scam', 'other']);
+
+app.get('/api/safety/settings', (req, res) => {
+  const session = accountFromRequest(req);
+  if (!session) return res.status(401).json({ error: 'Inicia sesión para revisar la seguridad de tu cuenta.' });
+  const account = normalizeAccount(accountRecord(session));
+  res.set('Cache-Control', 'no-store');
+  res.json({ ageBand: account.ageBand, blockedUsers: account.blockedUsers, voiceAllowed: account.ageBand === 'adult' });
+});
+
+app.post('/api/users/block', (req, res) => {
+  const session = accountFromRequest(req);
+  if (!session) return res.status(401).json({ error: 'Inicia sesión para bloquear a un jugador.' });
+  const wanted = normalizeUsernameKey(req.body?.username);
+  const target = accounts[wanted];
+  if (!target || !wanted) return res.status(404).json({ error: 'No existe ese jugador.' });
+  if (wanted === session.username.toLowerCase()) return res.status(400).json({ error: 'No puedes bloquear tu propia cuenta.' });
+  if (isProtectedOfficialAccount(target.username)) return res.status(403).json({ error: 'No se puede bloquear una cuenta oficial del sistema.' });
+  const account = normalizeAccount(accountRecord(session));
+  normalizeAccount(target);
+  if (!account.blockedUsers.includes(wanted)) account.blockedUsers.push(wanted);
+  account.friends = account.friends.filter((name) => String(name).toLowerCase() !== wanted);
+  account.friendRequests = account.friendRequests.filter((name) => String(name).toLowerCase() !== wanted);
+  target.friends = target.friends.filter((name) => String(name).toLowerCase() !== session.username.toLowerCase());
+  target.friendRequests = target.friendRequests.filter((name) => String(name).toLowerCase() !== session.username.toLowerCase());
+  writeJson(ACCOUNTS_FILE, accounts);
+  res.json({ ok: true, blocked: target.username, message: 'Jugador bloqueado. No podrá enviarte mensajes privados ni solicitudes de amistad.' });
+});
+
+app.delete('/api/users/block/:username', (req, res) => {
+  const session = accountFromRequest(req);
+  if (!session) return res.status(401).json({ error: 'Inicia sesión para desbloquear a un jugador.' });
+  const wanted = normalizeUsernameKey(req.params?.username);
+  const account = normalizeAccount(accountRecord(session));
+  const before = account.blockedUsers.length;
+  account.blockedUsers = account.blockedUsers.filter((name) => name !== wanted);
+  writeJson(ACCOUNTS_FILE, accounts);
+  res.json({ ok: true, unblocked: before !== account.blockedUsers.length });
+});
+
+app.post('/api/users/report', (req, res) => {
+  const session = accountFromRequest(req);
+  if (!session) return res.status(401).json({ error: 'Inicia sesión para denunciar a un jugador.' });
+  const wanted = normalizeUsernameKey(req.body?.username);
+  const target = accounts[wanted];
+  const category = String(req.body?.category || 'other');
+  const description = cleanText(req.body?.description, 400);
+  if (!target || !wanted) return res.status(404).json({ error: 'No existe ese jugador.' });
+  if (wanted === session.username.toLowerCase()) return res.status(400).json({ error: 'No puedes denunciar tu propia cuenta.' });
+  if (isProtectedOfficialAccount(target.username)) return res.status(403).json({ error: 'No se puede denunciar una cuenta oficial del sistema.' });
+  if (!SAFETY_REPORT_CATEGORIES.has(category)) return res.status(400).json({ error: 'Selecciona un motivo de denuncia válido.' });
+  const now = Date.now();
+  const recent = safetyReports.filter((report) => String(report.reporter || '').toLowerCase() === session.username.toLowerCase() && now - Number(report.createdAtMs || 0) < 60 * 60 * 1000);
+  if (recent.length >= 5) return res.status(429).json({ error: 'Has enviado varias denuncias recientemente. Espera antes de enviar otra.' });
+  const duplicate = recent.find((report) => String(report.reportedUser || '').toLowerCase() === wanted && report.status === 'open');
+  if (duplicate) return res.status(409).json({ error: 'Ya enviaste una denuncia pendiente sobre este jugador.' });
+  const report = {
+    id: 'safety-' + crypto.randomUUID(), reporter: session.username, reportedUser: target.username,
+    category, description, status: 'open', createdAtMs: now,
+    createdAt: new Date(now).toISOString(), expiresAtMs: now + 180 * 24 * 60 * 60 * 1000
+  };
+  safetyReports.push(report);
+  writeJson(SAFETY_REPORTS_FILE, safetyReports);
+  res.status(201).json({ ok: true, reportId: report.id, message: 'Denuncia recibida. El equipo de moderación podrá revisarla.' });
+});
+
+app.get('/api/admin/safety/reports', (req, res) => {
+  if (!officialAdminFromRequest(req)) return res.status(403).json({ error: 'Solo el administrador oficial puede revisar denuncias.' });
+  const now = Date.now();
+  safetyReports = safetyReports.filter((report) => report.status === 'open' || Number(report.expiresAtMs || 0) > now);
+  writeJson(SAFETY_REPORTS_FILE, safetyReports);
+  res.set('Cache-Control', 'no-store');
+  res.json({ reports: safetyReports.filter((report) => report.status === 'open').slice(-300).reverse() });
+});
+
+app.post('/api/admin/safety/reports/:id/review', (req, res) => {
+  const admin = officialAdminFromRequest(req);
+  if (!admin) return res.status(403).json({ error: 'Solo el administrador oficial puede cerrar denuncias.' });
+  const report = safetyReports.find((entry) => entry.id === String(req.params.id || ''));
+  if (!report) return res.status(404).json({ error: 'Denuncia no encontrada.' });
+  const status = ['reviewed', 'dismissed', 'actioned'].includes(req.body?.status) ? req.body.status : '';
+  if (!status) return res.status(400).json({ error: 'Indica si la denuncia fue revisada, descartada o atendida.' });
+  report.status = status;
+  report.reviewedAt = new Date().toISOString();
+  report.reviewedBy = admin.username;
+  report.reviewNote = cleanText(req.body?.note, 300);
+  report.expiresAtMs = Date.now() + 180 * 24 * 60 * 60 * 1000;
+  writeJson(SAFETY_REPORTS_FILE, safetyReports);
+  res.json({ ok: true, report });
+});
+
 app.get('/api/wallet', (req, res) => {
   const session = accountFromRequest(req);
   if (!session) return res.status(401).json({ error: 'Inicia sesión para consultar tus Robad Coins.' });
@@ -3995,8 +4133,8 @@ app.get('/api/social/messages', (req, res) => {
   if (!session) return res.status(401).json({ error: 'Inicia sesión para abrir el chat.' });
   const wanted = normalizeUsernameKey(req.query?.with);
   const target = accounts[wanted];
-  if (!target || !areFriends(session.username, target.username)) {
-    return res.status(403).json({ error: 'Solo puedes chatear con amigos aceptados.' });
+  if (!target || !canDirectMessage(session.username, target.username)) {
+    return res.status(403).json({ error: 'El chat privado solo está disponible entre amigos del mismo grupo de edad que no se hayan bloqueado.' });
   }
   const key = directConversationKey(session.username, target.username);
   res.set('Cache-Control', 'no-store');
@@ -4008,8 +4146,8 @@ app.post('/api/social/messages', (req, res) => {
   if (!session) return res.status(401).json({ error: 'Inicia sesión para enviar mensajes.' });
   const wanted = normalizeUsernameKey(req.body?.to);
   const target = accounts[wanted];
-  if (!target || !areFriends(session.username, target.username)) {
-    return res.status(403).json({ error: 'Solo puedes escribir a amigos aceptados.' });
+  if (!target || !canDirectMessage(session.username, target.username)) {
+    return res.status(403).json({ error: 'El chat privado solo está disponible entre amigos del mismo grupo de edad que no se hayan bloqueado.' });
   }
   const text = validateSocialMessageText(req.body?.text, 180);
   if (!text) return res.status(400).json({ error: 'Escribe un mensaje válido de hasta 180 caracteres.' });
@@ -5430,6 +5568,7 @@ socialNamespace.use((socket, next) => {
     return next(new Error('Inicia sesión para usar el chat social.'));
   }
   socket.data.socialUsername = session.username;
+  socket.data.socialAgeBand = accountAgeBand(session.username);
   next();
 });
 
@@ -5451,6 +5590,11 @@ socialNamespace.on('connection', (socket) => {
     socket.data.voiceRoom = '';
   };
   socket.on('voice:join', async (payload) => {
+    if (socket.data.socialAgeBand !== 'adult') {
+      socket.emit('voice:error', { message: 'El chat de voz está desactivado para cuentas de adolescentes en esta versión de Robad.' });
+      return;
+    }
+    if (socket.data.socialAgeBand !== 'adult') { socket.emit('voice:error', { message: 'El chat de voz de grupo está desactivado para cuentas de adolescentes.' }); return; }
     const groupId = cleanText(payload?.groupId, 100);
     const group = groupId ? groupForMember(groupId, username) : null;
     if (!group) { socket.emit('voice:error', { message: 'Debes pertenecer al grupo para entrar a su chat de voz.' }); return; }
@@ -5481,8 +5625,8 @@ socialNamespace.on('connection', (socket) => {
   socket.on('social:history', (payload) => {
     const wanted = normalizeUsernameKey(payload?.with);
     const target = accounts[wanted];
-    if (!target || !areFriends(username, target.username)) {
-      socket.emit('social:error', { message: 'Solo puedes escribir a tus amigos.' });
+    if (!target || !canDirectMessage(username, target.username)) {
+      socket.emit('social:error', { message: 'El chat privado solo está disponible entre amigos del mismo grupo de edad que no se hayan bloqueado.' });
       return;
     }
     const key = directConversationKey(username, target.username);
@@ -5491,8 +5635,8 @@ socialNamespace.on('connection', (socket) => {
   socket.on('social:send', (payload) => {
     const wanted = normalizeUsernameKey(payload?.to);
     const target = accounts[wanted];
-    if (!target || !areFriends(username, target.username)) {
-      socket.emit('social:error', { message: 'Solo puedes escribir a tus amigos.' });
+    if (!target || !canDirectMessage(username, target.username)) {
+      socket.emit('social:error', { message: 'El chat privado solo está disponible entre amigos del mismo grupo de edad que no se hayan bloqueado.' });
       return;
     }
     const text = validateSocialMessageText(payload?.text, 180);
@@ -5517,7 +5661,7 @@ socialNamespace.on('connection', (socket) => {
     const group = groupForMember(payload?.groupId, username);
     if (!group) { socket.emit('social:error', { message: 'Únete al grupo para ver su chat.' }); return; }
     socket.join(socialGroupRoom(group.id));
-    socket.emit('group:history', { groupId: group.id, messages: (socialMessages.groups[group.id] || []).slice(-100) });
+    socket.emit('group:history', { groupId: group.id, messages: (socialMessages.groups[group.id] || []).filter((message) => groupMessageVisibleTo(message, username)).slice(-100) });
   });
   socket.on('group:send', (payload) => {
     const group = groupForMember(payload?.groupId, username);
@@ -5536,7 +5680,12 @@ socialNamespace.on('connection', (socket) => {
     socialMessages.groups[group.id].push(message);
     if (socialMessages.groups[group.id].length > 500) socialMessages.groups[group.id].splice(0, socialMessages.groups[group.id].length - 500);
     saveSocialMessages();
-    socialNamespace.to(socialGroupRoom(group.id)).emit('group:message', message);
+    const roomName = socialGroupRoom(group.id);
+    for (const peer of socialNamespace.sockets.values()) {
+      const peerUsername = String(peer.data.socialUsername || '');
+      if (!peer.rooms.has(roomName) || !peerUsername || !groupMessageVisibleTo(message, peerUsername)) continue;
+      peer.emit('group:message', message);
+    }
   });
 });
 
@@ -6220,6 +6369,11 @@ io.on('connection', (socket) => {
     const current = socket.data.player;
     if (!current) return;
     const wantsVoice = Boolean(enabled);
+    if (wantsVoice && (!current.accountName || accountAgeBand(current.accountName) !== 'adult')) {
+      current.voiceEnabled = false;
+      socket.emit('voice:error', { message: 'El chat de voz está desactivado para cuentas de adolescentes y jugadores invitados.' });
+      return;
+    }
     if (wantsVoice && (systemServices.games === false || systemServices.voice === false)) {
       current.voiceEnabled = false;
       socket.emit('voice:error', { message: 'El chat de voz está desactivado temporalmente.' });
@@ -6630,13 +6784,22 @@ io.on('connection', (socket) => {
     if (recent.length >= 5) { socket.emit('chat:error', { message: 'Espera un momento antes de enviar otro mensaje.' }); return; }
     recent.push(now);
     socket.data.chatTimes = recent;
-    io.to(roomId).emit('chat:message', {
+    const outgoingChatMessage = {
       id: crypto.randomUUID(),
       username: current.name,
       verified: Boolean(accounts[String(current.accountName || '').toLowerCase()]?.verified === true),
       text: message,
       at: now
-    });
+    };
+    const senderBand = current.accountName ? accountAgeBand(current.accountName) : 'guest';
+    for (const peer of io.sockets.sockets.values()) {
+      if (peer.data.roomId !== roomId) continue;
+      const recipient = peer.data.player;
+      const recipientBand = recipient?.accountName ? accountAgeBand(recipient.accountName) : 'guest';
+      if (recipientBand !== senderBand) continue;
+      if (current.accountName && recipient?.accountName && areUsersBlocked(current.accountName, recipient.accountName)) continue;
+      peer.emit('chat:message', outgoingChatMessage);
+    }
   });
   runGameCallback(game, 'onPlayerJoin', [name], roomId).catch(() => {});
 
