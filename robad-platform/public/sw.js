@@ -1,10 +1,10 @@
-const CACHE_NAME = 'robad-shell-v124-1-9-115-child-safety';
+const CACHE_NAME = 'robad-shell-v125-1-9-116-child-safety-reports';
 const APP_SHELL = [
   '/',
   '/index.html',
   '/style.css',
   '/client-v1.9.113.js',
-  '/client-v1.9.113.js?v=1.9.115-child-safety',
+  '/client-v1.9.113.js?v=1.9.116-child-safety-reports',
   '/icons/robad-chat-icon.svg',
   '/client-v1.9.109.js',
   '/client-v1.9.108.js',
