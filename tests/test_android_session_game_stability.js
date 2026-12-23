@@ -23,7 +23,7 @@ const checks = [
   ['active credentials persist when the home activity stops', /onStop\(\) \{[\s\S]{0,180}persistActiveSession\("onStop"\)/.test(activity)],
   ['active credentials persist before starting a game', /persistActiveSession\("launchGame"\)/.test(activity)],
   ['remembered session is retried after reconnect', /startRememberedLoginIfNeeded\(\)/.test(activity) && /nextReconnectAtMs/.test(activity)],
-  ['each new TCP socket is authenticated independently', /socketAuthenticated/.test(activity) && /if \(!connected \|\| socketAuthenticated \|\| rememberedLoginInFlight\) return;/.test(activity)],
+  ['each new TCP socket is authenticated independently', /socketAuthenticated/.test(activity) && /if \(!connected \|\| socketAuthenticated \|\| rememberedLoginInFlight \|\| apiSyncInFlight\) return;/.test(activity)],
   ['successful authentication marks the current socket authenticated', /socketAuthenticated = true;[\s\S]{0,180}activePassword = pendingPassword/.test(activity)],
   ['native account database migrates from 0.5.2 without overwriting', /FlingEngine_v0\.5\.2\/server\/accounts\.txt/.test(start) && /! -s \"\$GAME\/accounts\.txt\"/.test(start)],
   ['Termux physics build invokes clang++ directly', /clang\+\+ -std=c\+\+17/.test(physicsBuild) && !/node native-physics\/build\.js/.test(physicsBuild)],
