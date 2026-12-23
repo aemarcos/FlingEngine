@@ -8579,13 +8579,22 @@ async function publishShortVideo(event) {
 async function refreshModerationDashboard() {
   const statusBox = $('moderationAiStatus');
   const queueBox = $('moderationAiQueue');
+  const safetyBox = $('safetyReportsQueue');
   statusBox.textContent = 'Consultando el modelo...';
   queueBox.innerHTML = '<p class="small-note">Cargando muestras...</p>';
   try {
-    const [status, queue] = await Promise.all([
+    const [status, queue, safety] = await Promise.all([
       api('/api/admin/moderation/status'),
-      api('/api/admin/moderation/queue?limit=20')
+      api('/api/admin/moderation/queue?limit=20'),
+      api('/api/admin/safety/reports')
     ]);
+    const reports = Array.isArray(safety.reports) ? safety.reports : [];
+    if (!reports.length) {
+      safetyBox.innerHTML = '<p class="small-note">No hay denuncias pendientes.</p>';
+    } else {
+      const labels = { harassment: 'Acoso', 'sexual-safety': 'Seguridad sexual', 'personal-information': 'Datos personales', threat: 'Amenazas', scam: 'Estafa', other: 'Otro' };
+      safetyBox.innerHTML = reports.map((report) => `<article class="moderation-ai-sample" data-safety-report-id="${escapeHtml(report.id)}"><div><b>${escapeHtml(labels[report.category] || report.category || 'Denuncia')}</b><span>@${escapeHtml(report.reporter || 'usuario')} denunció a @${escapeHtml(report.reportedUser || 'usuario')}</span><small>${escapeHtml(report.createdAt || '')}</small></div><p>${escapeHtml(report.description || 'Sin detalles adicionales.')}</p><div class="moderation-ai-review-buttons"><button type="button" data-safety-review="reviewed">REVISADA</button><button type="button" data-safety-review="dismissed">DESCARTAR</button><button type="button" data-safety-review="actioned">ACCIÓN TOMADA</button></div></article>`).join('');
+    }
     const model = status.model || {};
     statusBox.innerHTML = `<b>${model.automated ? 'MODERACIÓN AUTOMÁTICA ACTIVA' : (model.phase === 'learning-enforcement' ? 'Modelo entrenado' : 'Aprendizaje inicial')}</b><span>${Number(model.reviewed || 0)} revisadas · ${Number(model.safe || 0)} seguras · ${Number(model.violations || 0)} infracciones · ${Number(status.automaticActions || 0)} acciones automáticas</span><small>${escapeHtml(model.message || '')}</small><small>No necesitas activarla · Cuenta AEmarcos protegida · Juegos oficiales protegidos · Videos de Shorts excluidos</small>`;
     const samples = Array.isArray(queue.samples) ? queue.samples : [];
@@ -8597,6 +8606,19 @@ async function refreshModerationDashboard() {
   } catch (error) {
     statusBox.textContent = error.message;
     queueBox.innerHTML = '<p class="small-note">La cuenta oficial debe iniciar sesión para revisar las muestras.</p>';
+  }
+}
+
+async function reviewSafetyReport(reportId, status) {
+  try {
+    await api('/api/admin/safety/reports/' + encodeURIComponent(reportId) + '/review', {
+      method: 'POST',
+      body: JSON.stringify({ status, note: status === 'actioned' ? 'Revisada por el equipo de moderación.' : '' })
+    });
+    showToast(status === 'actioned' ? 'Denuncia atendida.' : status === 'dismissed' ? 'Denuncia descartada.' : 'Denuncia marcada como revisada.');
+    await refreshModerationDashboard();
+  } catch (error) {
+    showToast(error.message || 'No se pudo actualizar la denuncia.', 3000);
   }
 }
 
@@ -10372,6 +10394,11 @@ function bindUI() {
     const button = event.target.closest('[data-moderation-label]');
     const card = button?.closest('[data-sample-id]');
     if (button && card) submitModerationTrainingReview(card.dataset.sampleId, button.dataset.moderationLabel);
+  });
+  $('safetyReportsQueue').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-safety-review]');
+    const card = button?.closest('[data-safety-report-id]');
+    if (button && card) reviewSafetyReport(card.dataset.safetyReportId, button.dataset.safetyReview);
   });
   $('gameDisconnectReconnect').addEventListener('click', () => {
     $('gameDisconnectOverlay').classList.add('hidden');
