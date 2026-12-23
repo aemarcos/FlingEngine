@@ -1090,6 +1090,20 @@ public class MainActivity extends Activity {
                 }
             }
 
+            // A second phone has no 127.0.0.1 Termux endpoint or saved public URL.
+            // Discover the host's local HTTP API so it can log in and load published games.
+            if (selectedBase == null && lanDiscovery != null) {
+                try {
+                    String localApi = lanDiscovery.discoverApiServer(7000);
+                    if (localApi != null) {
+                        verifyRobadServer(localApi);
+                        selectedBase = RobadApiClient.baseUrlForHost(localApi);
+                    }
+                } catch (Exception localApiError) {
+                    lastError = localApiError;
+                }
+            }
+
             final String resolvedBase = selectedBase;
             final String failure = lastError == null
                     ? "No se encontró el servidor oficial de Robad."
@@ -1104,7 +1118,7 @@ public class MainActivity extends Activity {
                     socketAuthenticated = false;
                     apiReady = false;
                     nextReconnectAtMs = SystemClock.uptimeMillis() + 5000L;
-                    setStatus("Robad no está disponible. Inicia start-all-termux.sh en Termux y vuelve a conectar. " + failure, true);
+                    setStatus("Robad no está disponible. Inicia start-all-termux.sh en el teléfono anfitrión y conecta ambos teléfonos a la misma Wi-Fi. " + failure, true);
                     updateAuthControls();
                     if (fromButton) Toast.makeText(this, "Servidor Robad no disponible", Toast.LENGTH_SHORT).show();
                     return;
@@ -1229,7 +1243,10 @@ public class MainActivity extends Activity {
     private final Runnable pollRunnable = new Runnable() {
         @Override public void run() {
             if (!isFinishing() && !offlineMode) {
-                if (lanDiscovery != null) lanDiscovery.advertiseIfLocalServerAvailable(io);
+                if (lanDiscovery != null) {
+                    lanDiscovery.advertiseIfLocalServerAvailable(io);
+                    lanDiscovery.advertiseIfLocalApiAvailable(io);
+                }
                 long now = SystemClock.uptimeMillis();
                 if (!connected && !connecting && now >= nextReconnectAtMs) {
                     connectToServer(false);
