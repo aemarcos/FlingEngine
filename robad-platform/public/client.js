@@ -36,6 +36,11 @@ const sidePanel = $('sidePanel');
 let activeServerEndpoint = window.location.origin;
 const SOCKET_OPTIONS = { autoConnect: false, reconnection: true, reconnectionAttempts: Infinity, reconnectionDelay: 900, timeout: 7000 };
 let socket = window.io ? window.io(activeServerEndpoint, { ...SOCKET_OPTIONS }) : null;
+if (socket) socket.on('account:required', (payload) => {
+  socket.disconnect();
+  openAuthModal();
+  $('authMessage').textContent = String(payload?.message || 'Inicia sesión o crea una cuenta para jugar multijugador online.');
+});
 let socialSocket = null;
 let switchingServer = false, failoverInProgress = false, failoverTimer = null, failoverRefreshInterval = null, failoverCandidateReject = null;
 let failoverServers = [];
@@ -9596,22 +9601,8 @@ async function handleAuthSubmit(event) {
 }
 
 function continueAsGuest() {
-  requestGameFullscreen();
-  disconnectSocialSocket();
-  authToken = '';
-  localUser = null;
-  updateQuickAddFriendButton();
-  catalogOwnedIds.clear();
-  updateCoinDisplay();
-  gameInventory = (worldData?.inventory || []);
-  renderInventory();
-  updateAvatarPreviewAppearance();
-  if (localAvatar) setAvatarFace(localAvatar, communityDefaultFaceUrl);
-  guestName = `Guest${Math.floor(1000 + Math.random() * 9000)}`;
-  $('userLabel').textContent = guestName;
-  $('accountButton').textContent = 'Cuenta';
-  authModal.classList.add('hidden');
-  connectToGame(currentGameId);
+  openAuthModal();
+  $('authMessage').textContent = 'Por seguridad, el multijugador online requiere una cuenta con edad declarada. Usa el modo offline de Robad Android para probar juegos sin cuenta.';
 }
 
 function logout() {
