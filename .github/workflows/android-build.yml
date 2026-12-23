@@ -1,5 +1,5 @@
-name: Build Robad 0.5.48 Android APK
-# Build 0.5.48 with improved character collisions, crowd-pressure Fling and tuned rigid-body impacts.
+name: Build Robad 0.5.49 Android APK
+# Build 0.5.49 with improved character collisions, crowd-pressure Fling and tuned rigid-body impacts.
 
 on:
   workflow_dispatch:
@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   build-android:
-    name: Compile Robad 0.5.48 Android APK (Java + C++ NDK)
+    name: Compile Robad 0.5.49 Android APK (Java + C++ NDK)
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -76,6 +76,7 @@ jobs:
           /tmp/test_fling_thresholds
           g++ -std=c++17 -O2 -pthread server/main.cpp -o /tmp/robad_native_server_check
           node tests/test_native_server_world.js /tmp/robad_native_server_check
+          node tests/test_android_session_game_stability.js
           node tests/test_offline_murder_mystery.js
           g++ -std=c++17 -Wall -Wextra -pthread -c app/src/main/cpp/network/NetClient.cpp -o /tmp/robad_netclient_check.o
 
@@ -119,7 +120,7 @@ jobs:
             echo "FLINGENGINE_KEY_PASSWORD=$FLINGENGINE_KEYSTORE_PASSWORD"
           } >> "$GITHUB_ENV"
 
-      - name: Compile Robad 0.5.48 debug APK, signed release APK and Play-ready Android App Bundle
+      - name: Compile Robad 0.5.49 debug APK, signed release APK and Play-ready Android App Bundle
         run: bash ./gradlew --no-daemon --stacktrace clean assembleDebug assembleRelease bundleRelease
 
       - name: Publish only the Android APK to the Robad GitHub Release
@@ -135,14 +136,18 @@ jobs:
             echo "Skipping stale APK publication: workflow commit $GITHUB_SHA is not branch head $REMOTE_HEAD."
             exit 0
           fi
-          TAG="v0.5.48-lan-multiplayer"
+          TAG="v0.5.49-session-restore"
           APK_SOURCE="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
           test -n "$APK_SOURCE"
-          APK_ASSET="$RUNNER_TEMP/Robad-v0.5.48-Android.apk"
+          APK_ASSET="$RUNNER_TEMP/Robad-v0.5.49-Android.apk"
           cp "$APK_SOURCE" "$APK_ASSET"
           NOTES="$RUNNER_TEMP/robad-release-notes.md"
           cat > "$NOTES" <<'EOF'
-          ## Novedades Robad 0.5.48
+          ## Novedades Robad 0.5.49
+          - Se restaura la sesión guardada antes de mostrar las opciones de iniciar sesión o crear cuenta.
+          - El token de acceso de Robad se guarda cifrado con Android Keystore y se valida al volver de una partida.
+          - Si el token caduca, Robad recupera el acceso con la contraseña cifrada guardada en el dispositivo.
+          - Se conserva la dirección privada de la API LAN para que el segundo teléfono vuelva a conectarse a la misma Wi-Fi.
           - Robad Studio nativo dentro del APK, sin página web ni dependencia de Termux.
           - Proyectos guardados en el almacenamiento local de Android, editor de bloques y propiedades.
           - ScriptService local con Lua y Heartbeat; el bloque giratorio de ejemplo gira seis vueltas por segundo.
@@ -182,7 +187,7 @@ jobs:
           Las colisiones locales y online usan el mismo sistema de rotación rígida y recuperación del equilibrio.
           EOF
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.48 · LAN Multiplayer" --notes-file "$NOTES" --prerelease || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
+            gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.49 · Sesión persistente" --notes-file "$NOTES" --prerelease || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
           fi
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.48 · LAN Multiplayer" --notes-file "$NOTES" --prerelease
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.49 · LAN Multiplayer" --notes-file "$NOTES" --prerelease
           gh release upload "$TAG" "$APK_ASSET" --repo "$GITHUB_REPOSITORY" --clobber
