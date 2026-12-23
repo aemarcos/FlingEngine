@@ -8963,6 +8963,39 @@ function renderPlayersRoster(players) {
   if (!players.length) roster.innerHTML = '<p class="small-note">No hay jugadores conectados.</p>';
 }
 
+async function blockSocialUser(username) {
+  if (!window.confirm("¿Bloquear a " + username + "? Ya no podrá enviarte mensajes privados ni solicitudes de amistad.")) return;
+  try {
+    const result = await api('/api/users/block', { method: 'POST', body: JSON.stringify({ username }) });
+    showToast(result.message || 'Jugador bloqueado.');
+    await refreshFriends();
+  } catch (error) {
+    showToast(error.message || 'No se pudo bloquear al jugador.');
+  }
+}
+
+async function reportSocialUser(username) {
+  const choice = Number(window.prompt(
+    "Motivo de la denuncia:\n1. Acoso o intimidación\n2. Contacto o contenido sexual inapropiado\n3. Pide datos personales o contacto externo\n4. Amenazas\n5. Estafa o robo de cuenta\n6. Otro",
+    "1"
+  ));
+  if (!Number.isInteger(choice) || choice < 1 || choice > 6) return;
+  const categories = ['harassment', 'sexual-safety', 'personal-information', 'threat', 'scam', 'other'];
+  try {
+    const result = await api('/api/users/report', {
+      method: 'POST',
+      body: JSON.stringify({
+        username,
+        category: categories[choice - 1],
+        description: 'Denuncia enviada desde el panel de amigos de Robad.'
+      })
+    });
+    showToast(result.message || 'Denuncia enviada al equipo de moderación.');
+  } catch (error) {
+    showToast(error.message || 'No se pudo enviar la denuncia.');
+  }
+}
+
 async function refreshFriends() {
   if (!localUser || !authToken) {
     friendData = [];
@@ -8994,7 +9027,9 @@ async function refreshFriends() {
           row.appendChild(presence);
           const actions = document.createElement('span'); actions.className = 'friend-actions';
           const message = document.createElement('button'); message.textContent = 'CHAT'; message.addEventListener('click', () => openSocialChat(person.username));
-          actions.appendChild(message);
+          const block = document.createElement('button'); block.textContent = 'BLOQUEAR'; block.addEventListener('click', () => blockSocialUser(person.username));
+          const report = document.createElement('button'); report.textContent = 'DENUNCIAR'; report.addEventListener('click', () => reportSocialUser(person.username));
+          actions.append(message, block, report);
           if (person.online && person.playingGameId) {
             const join = document.createElement('button'); join.textContent = 'UNIRSE'; join.title = `Unirse a ${person.playingGameTitle || 'la partida de tu amigo'}`;
             join.addEventListener('click', () => joinFriendGame(person));
@@ -9439,6 +9474,8 @@ function updateAuthMode() {
   $('authSubmit').textContent = registering ? 'Crear cuenta' : 'Iniciar sesión';
   $('authModeButton').textContent = registering ? 'Ya tengo una cuenta' : 'Crear una cuenta nueva';
   $('authPassword').autocomplete = registering ? 'new-password' : 'current-password';
+  $('authAgeField').classList.toggle('hidden', !registering);
+  $('authAge').required = registering;
   const ownerName = $('authUsername').value.trim().toLowerCase() === 'aemarcos';
   $('ownerKeyField').classList.toggle('hidden', !(registering && ownerName));
 }
@@ -9462,10 +9499,16 @@ async function handleAuthSubmit(event) {
 
   try {
     const endpoint = registering ? '/api/register' : '/api/login';
+    const age = Number($('authAge').value);
+    if (registering && (!Number.isInteger(age) || age < 13 || age > 120)) {
+      throw new Error(age > 0 && age < 13
+        ? 'Robad no puede crear cuentas para menores de 13 años hasta disponer de consentimiento parental verificable. No introduzcas la edad de otra persona.'
+        : 'Indica una edad válida en años para crear tu cuenta.');
+    }
     const ownerKey = registering && username.toLowerCase() === 'aemarcos' ? $('authOwnerKey').value : '';
     const data = await api(endpoint, {
       method: 'POST',
-      body: JSON.stringify({ username, password, ...(ownerKey ? { ownerKey } : {}) })
+      body: JSON.stringify({ username, password, ...(registering ? { age } : {}), ...(ownerKey ? { ownerKey } : {}) })
     });
 
     if (!data?.token || !data?.user?.username) {
