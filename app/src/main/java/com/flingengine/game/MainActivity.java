@@ -47,6 +47,7 @@ import android.widget.ImageView;
 import android.widget.FrameLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -98,6 +99,7 @@ public class MainActivity extends Activity {
     private String activePassword = null;
     private String rememberedUsername = null;
     private String rememberedPassword = null;
+    private String rememberedApiToken = null;
     private boolean rememberedLoginInFlight = false;
     // A TCP connection is not authenticated until this socket receives LoginOk.
     private boolean socketAuthenticated = false;
@@ -229,12 +231,18 @@ public class MainActivity extends Activity {
         if (remembered != null) {
             rememberedUsername = remembered.username;
             rememberedPassword = remembered.password;
+            rememberedApiToken = remembered.apiToken;
         }
-        setContentView(buildAuthUi());
+        // Do not show the sign-in / create-account form while a saved account is
+        // being restored after Android recreates the menu activity.
+        setContentView(remembered != null ? buildSessionRestoreUi() : buildAuthUi());
         createSupportNotificationChannel();
         requestSupportNotificationPermission();
         if (rememberedUsername != null && userField != null) userField.setText(rememberedUsername);
         updateAuthControls();
+        if (remembered == null && hasRememberedSession) {
+            setStatus("Robad encontró un acceso guardado, pero Android no pudo desbloquearlo. Tus datos no se borraron; inicia sesión para volver a guardarlo.", true);
+        }
         connectToServer(false);
         handler.post(pollRunnable);
     }
@@ -333,6 +341,52 @@ public class MainActivity extends Activity {
         return page;
     }
 
+    /** Temporary screen shown while a previously saved account is being restored. */
+    private View buildSessionRestoreUi() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setGravity(Gravity.CENTER);
+        root.setPadding(dp(28), dp(28), dp(28), dp(28));
+        root.setBackgroundColor(Color.rgb(14, 16, 23));
+
+        ImageView logo = image(R.drawable.robad_logo, 92, 92, "Robad");
+        root.addView(logo, new LinearLayout.LayoutParams(dp(92), dp(92)));
+
+        TextView title = label("Restaurando tu sesión", 25, Color.WHITE, true);
+        title.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams titleParams = new LinearLayout.LayoutParams(-1, -2);
+        titleParams.topMargin = dp(18);
+        root.addView(title, titleParams);
+
+        TextView subtitle = label("Estamos recuperando tu cuenta guardada. No necesitas crear otra cuenta.", 14,
+                Color.rgb(181, 190, 207), false);
+        subtitle.setGravity(Gravity.CENTER);
+        subtitle.setPadding(0, dp(8), 0, dp(14));
+        root.addView(subtitle, new LinearLayout.LayoutParams(-1, -2));
+
+        ProgressBar progress = new ProgressBar(this);
+        progress.setIndeterminate(true);
+        root.addView(progress, new LinearLayout.LayoutParams(dp(42), dp(42)));
+
+        statusText = label("Conectando con Robad…", 13, Color.rgb(188, 211, 238), false);
+        statusText.setGravity(Gravity.CENTER);
+        statusText.setPadding(dp(4), dp(15), dp(4), dp(12));
+        root.addView(statusText, new LinearLayout.LayoutParams(-1, -2));
+
+        connectButton = actionButton("Reintentar conexión", Color.rgb(36, 117, 207));
+        connectButton.setOnClickListener(v -> connectToServer(true));
+        LinearLayout.LayoutParams retryParams = new LinearLayout.LayoutParams(-1, dp(50));
+        retryParams.topMargin = dp(8);
+        root.addView(connectButton, retryParams);
+
+        Button otherAccount = actionButton("Usar otra cuenta", Color.rgb(68, 72, 88));
+        otherAccount.setOnClickListener(v -> signOutAndShowAuth());
+        LinearLayout.LayoutParams otherParams = new LinearLayout.LayoutParams(-1, dp(48));
+        otherParams.topMargin = dp(9);
+        root.addView(otherAccount, otherParams);
+        return root;
+    }
+
     private void showAuthScreen() {
         authScreenVisible = true;
         outageScreenVisible = false;
@@ -420,6 +474,7 @@ public class MainActivity extends Activity {
         hasRememberedSession = false;
         rememberedUsername = null;
         rememberedPassword = null;
+        rememberedApiToken = null;
         loggedInUser = null;
         pendingPassword = null;
         activePassword = null;
@@ -1077,7 +1132,9 @@ public class MainActivity extends Activity {
                 lastError = discoveryError;
             }
 
-            if (apiBase != null && isHttpsApiBase(apiBase)) candidates.add(apiBase);
+            // A second phone must reuse its saved private-LAN HTTP address after
+            // Android recreates the menu activity; public HTTP hosts remain rejected.
+            if (apiBase != null && isRememberedApiBase(apiBase)) candidates.add(apiBase);
             candidates.add("http://127.0.0.1:8081");
 
             for (String candidate : candidates) {
@@ -1156,6 +1213,34 @@ public class MainActivity extends Activity {
                 && parsed.getHost() != null && parsed.getUserInfo() == null;
     }
 
+    private static boolean isRememberedApiBase(String value) {
+        if (isHttpsApiBase(value)) return true;
+        if (value == null) return false;
+        Uri parsed = Uri.parse(value);
+        if (!"http".equalsIgnoreCase(parsed.getScheme()) || parsed.getHost() == null
+                || parsed.getUserInfo() != null) return false;
+        String host = parsed.getHost().toLowerCase(Locale.ROOT);
+        if ("localhost".equals(host) || host.endsWith(".local") || "::1".equals(host)) return true;
+
+        String[] octets = host.split("\\.");
+        if (octets.length != 4) return false;
+        int[] ip = new int[4];
+        try {
+            for (int i = 0; i < 4; i++) {
+                ip[i] = Integer.parseInt(octets[i]);
+                if (ip[i] < 0 || ip[i] > 255) return false;
+            }
+        } catch (NumberFormatException invalidIp) {
+            return false;
+        }
+        return ip[0] == 10
+                || (ip[0] == 192 && ip[1] == 168)
+                || (ip[0] == 172 && ip[1] >= 16 && ip[1] <= 31)
+                || (ip[0] == 169 && ip[1] == 254)
+                || (ip[0] == 100 && ip[1] >= 64 && ip[1] <= 127)
+                || (ip[0] == 127);
+    }
+
     private static void verifyRobadServer(String base) throws java.io.IOException {
         JSONObject status = RobadApiClient.request(base, "/api/status", "GET", null, null);
         if (status.optBoolean("shuttingDown", false)) {
@@ -1179,10 +1264,11 @@ public class MainActivity extends Activity {
         }
         final String user = rememberedUsername != null ? rememberedUsername : loggedInUser;
         final String password = rememberedPassword != null ? rememberedPassword : activePassword;
+        final String savedToken = rememberedApiToken != null ? rememberedApiToken : apiToken;
         if (user == null || password == null) return;
         rememberedLoginInFlight = true;
         if (userField != null) userField.setText(user);
-        syncRobadApiSession(user, password, false);
+        syncRobadApiSession(user, password, false, savedToken);
     }
 
     private void submitAuth(boolean register) {
@@ -1209,6 +1295,7 @@ public class MainActivity extends Activity {
             return;
         }
         rememberedLoginInFlight = false;
+        rememberedApiToken = null;
         setStatus(register ? "Creando tu cuenta segura en Robad..." : "Iniciando sesión en Robad...", false);
         syncRobadApiSession(username, password, register);
     }
@@ -1277,6 +1364,7 @@ public class MainActivity extends Activity {
                                 connected = false;
                                 socketAuthenticated = false;
                                 apiReady = false;
+                                if (apiToken != null) rememberedApiToken = apiToken;
                                 apiToken = null;
                                 nextReconnectAtMs = SystemClock.uptimeMillis() + 1200L;
                                 setStatus("Se perdió la conexión segura con Robad. Buscando el nuevo enlace... " + detail, true);
@@ -1317,7 +1405,7 @@ public class MainActivity extends Activity {
             boolean sessionSaved = activePassword != null;
             if (activePassword != null) {
                 try {
-                    SessionStore.save(this, loggedInUser, activePassword);
+                    SessionStore.save(this, loggedInUser, activePassword, apiToken);
                     hasRememberedSession = true;
                 } catch (Exception storageError) {
                     sessionSaved = false;
@@ -2307,7 +2395,7 @@ public class MainActivity extends Activity {
     private void persistActiveSession(String reason) {
         if (loggedInUser == null || activePassword == null || activePassword.isEmpty()) return;
         try {
-            SessionStore.save(this, loggedInUser, activePassword);
+            SessionStore.save(this, loggedInUser, activePassword, apiToken);
             hasRememberedSession = true;
             Log.i("FlingSession", "Remembered session committed during " + reason);
         } catch (Exception error) {
@@ -2447,28 +2535,49 @@ public class MainActivity extends Activity {
         return "http://127.0.0.1:8081";
     }
 
-    /** Authenticates the account on HTTPS, mirrors it to the native server, and loads its catalog. */
+    /** Restores a saved API bearer token first, then falls back to the encrypted password. */
     private void syncRobadApiSession(String username, String password) {
-        syncRobadApiSession(username, password, false);
+        syncRobadApiSession(username, password, false, null);
     }
 
     private void syncRobadApiSession(String username, String password, boolean createAccount) {
+        syncRobadApiSession(username, password, createAccount, null);
+    }
+
+    private void syncRobadApiSession(String username, String password, boolean createAccount, String reusableToken) {
         if (username == null || password == null || apiSyncInFlight || apiBase == null) return;
         apiSyncInFlight = true;
         final long syncGeneration = ++apiSyncGeneration;
         final String base = apiBase;
+        final String restoreToken = createAccount ? null
+                : (reusableToken != null ? reusableToken : rememberedApiToken);
         apiReady = false;
         updateAuthControls();
 
         io.execute(() -> {
             try {
-                JSONObject body = new JSONObject();
-                body.put("username", username);
-                body.put("password", password);
+                String token = null;
+                if (restoreToken != null && restoreToken.matches("[a-fA-F0-9]{64}")) {
+                    try {
+                        JSONObject restored = RobadApiClient.request(base, "/api/me", "GET", null, restoreToken);
+                        JSONObject restoredUser = restored.optJSONObject("user");
+                        String authenticatedName = restoredUser == null ? "" : restoredUser.optString("username", "");
+                        if (username.equalsIgnoreCase(authenticatedName)) token = restoreToken;
+                    } catch (RobadApiClient.ApiException invalidToken) {
+                        if (invalidToken.statusCode != 401) throw invalidToken;
+                        // Expired/revoked token: transparently re-authenticate with the
+                        // encrypted password saved on this device.
+                    }
+                }
 
-                JSONObject result = RobadApiClient.request(base,
-                        createAccount ? "/api/register" : "/api/login", "POST", body, null);
-                String token = result.optString("token", "");
+                if (token == null) {
+                    JSONObject body = new JSONObject();
+                    body.put("username", username);
+                    body.put("password", password);
+                    JSONObject result = RobadApiClient.request(base,
+                            createAccount ? "/api/register" : "/api/login", "POST", body, null);
+                    token = result.optString("token", "");
+                }
                 if (!token.matches("[a-fA-F0-9]{64}")) {
                     throw new java.io.IOException("Robad no devolvió un token de sesión válido.");
                 }
@@ -2501,24 +2610,26 @@ public class MainActivity extends Activity {
                 int balance = wallet.optInt("balance", 0);
                 if (syncGeneration != apiSyncGeneration || isFinishing()) return;
 
+                final String validToken = token;
                 runOnUiThread(() -> {
                     if (syncGeneration != apiSyncGeneration || isFinishing()) return;
                     apiSyncInFlight = false;
                     rememberedLoginInFlight = false;
                     friendPresenceConsecutiveFailures = 0;
-                    apiToken = token;
+                    apiToken = validToken;
                     apiBase = base;
                     loggedInUser = username;
                     activePassword = password;
                     pendingPassword = null;
                     rememberedUsername = null;
                     rememberedPassword = null;
+                    rememberedApiToken = null;
                     hasRememberedSession = true;
                     connected = true;
                     socketAuthenticated = true;
                     apiReady = true;
                     try {
-                        SessionStore.save(this, loggedInUser, activePassword);
+                        SessionStore.save(this, loggedInUser, activePassword, apiToken);
                     } catch (Exception storageError) {
                         Log.e("FlingSession", "Could not persist encrypted login", storageError);
                         setStatus("Sesión iniciada, pero Android no pudo guardar el acceso en este dispositivo.", true);
@@ -2544,25 +2655,35 @@ public class MainActivity extends Activity {
                 });
             } catch (Exception error) {
                 if (syncGeneration != apiSyncGeneration) return;
+                final boolean wasRememberedRestore = rememberedLoginInFlight;
                 boolean retryable = !createAccount &&
                         (!(error instanceof RobadApiClient.ApiException)
                                 || ((RobadApiClient.ApiException) error).statusCode >= 500);
+                final boolean shouldRetry = retryable;
+                final String failureMessage = error.getMessage() == null ? "error de conexión." : error.getMessage();
                 runOnUiThread(() -> {
                     if (syncGeneration != apiSyncGeneration || isFinishing()) return;
                     apiSyncInFlight = false;
                     rememberedLoginInFlight = false;
                     apiReady = false;
                     apiToken = null;
-                    socketAuthenticated = false;
-                    if (retryable) {
+                    if (shouldRetry) {
                         rememberedUsername = username;
                         rememberedPassword = password;
+                        rememberedApiToken = restoreToken;
                         handler.removeCallbacks(apiSyncRetry);
                         handler.postDelayed(apiSyncRetry, 10_000L);
+                    } else if (wasRememberedRestore) {
+                        rememberedApiToken = null;
                     }
                     if (walletBalanceText != null) walletBalanceText.setText("Saldo Robad no disponible");
-                    setStatus((createAccount ? "No se pudo crear la cuenta: " : "No se pudo iniciar sesión: ")
-                            + (error.getMessage() == null ? "error de conexión." : error.getMessage()), true);
+                    if (wasRememberedRestore && !shouldRetry) {
+                        showAuthScreen();
+                        setStatus("No se pudo restaurar la sesión guardada. Inicia sesión para volver a conectar tu cuenta. " + failureMessage, true);
+                    } else {
+                        setStatus((createAccount ? "No se pudo crear la cuenta: " : "No se pudo iniciar sesión: ")
+                                + failureMessage, true);
+                    }
                     updateAuthControls();
                 });
             }
