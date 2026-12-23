@@ -554,6 +554,11 @@ end</textarea>
           <input id="authUsername" name="username" autocomplete="username" maxlength="16" required placeholder="Usuario">
           <label class="field-label" for="authPassword">Contraseña</label>
           <input id="authPassword" name="password" type="password" autocomplete="current-password" minlength="6" required placeholder="10 caracteres al crear cuenta">
+          <div id="authAgeField" class="hidden">
+            <label class="field-label" for="authAge">Edad en años (no introduzcas tu fecha de nacimiento)</label>
+            <input id="authAge" name="age" type="number" min="1" max="120" step="1" inputmode="numeric" autocomplete="off" placeholder="Edad">
+            <p class="small-note">Robad solo guarda el grupo de edad. Las cuentas menores de 13 no pueden registrarse hasta que exista consentimiento parental verificable.</p>
+          </div>
           <div id="ownerKeyField" class="hidden">
             <label class="field-label" for="authOwnerKey">Clave de registro de la cuenta oficial</label>
             <input id="authOwnerKey" type="password" autocomplete="off" placeholder="Clave configurada en el servidor">
