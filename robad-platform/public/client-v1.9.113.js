@@ -71,7 +71,7 @@ let currentGameTitle = 'Robad Baseplate';
 let localAvatar = null;
 let localRagdollHead = null;
 let localUser = null;
-let systemServices = { maintenance: false, games: true, avatar: true, profile: true };
+let systemServices = { maintenance: false, games: true, avatar: true, profile: true, catalog: true };
 let authToken = localStorage.getItem('aemarcos_token') || '';
 let friendData = [];
 let activeDmUsername = '';
@@ -418,7 +418,8 @@ async function refreshSystemServices() {
       maintenance: data.maintenance === true,
       games: data.games !== false,
       avatar: data.avatar !== false,
-      profile: data.profile !== false
+      profile: data.profile !== false,
+      catalog: data.catalog !== false
     };
   } catch (error) {
     console.warn('[Robad] No se pudo consultar el estado de los servicios.', error);
@@ -431,6 +432,7 @@ function setAdminSystemServiceControls(services) {
   $('serviceGamesToggle').checked = services.games !== false;
   $('serviceAvatarToggle').checked = services.avatar !== false;
   $('serviceProfileToggle').checked = services.profile !== false;
+  $('serviceCatalogToggle').checked = services.catalog !== false;
 }
 
 async function openSystemServicesAdmin() {
@@ -456,7 +458,8 @@ async function saveSystemServicesAdmin() {
     maintenance: $('serviceMaintenanceToggle').checked,
     games: $('serviceGamesToggle').checked,
     avatar: $('serviceAvatarToggle').checked,
-    profile: $('serviceProfileToggle').checked
+    profile: $('serviceProfileToggle').checked,
+    catalog: $('serviceCatalogToggle').checked
   };
   try {
     const result = await api('/api/admin/system-services', {
@@ -982,20 +985,27 @@ function buildRobadCustomAvatarRig(model) {
     }
     return null;
   };
+  const upperTorso = allBones.find((entry) => entry.role === 'upperTorso') || null;
+  const lowerTorso = allBones.find((entry) => entry.role === 'lowerTorso') || null;
   const torsoCandidates = allBones.filter((entry) => entry.role === 'torso');
-  const torso = torsoCandidates.sort((a, b) => {
+  const torsoFallback = torsoCandidates.sort((a, b) => {
     const score = (entry) => /spine/.test(String(entry.name).toLowerCase()) ? 0
       : /chest/.test(String(entry.name).toLowerCase()) ? 1
         : /torso/.test(String(entry.name).toLowerCase()) ? 2 : 3;
     return score(a) - score(b);
   })[0] || null;
+  const torso = upperTorso || torsoFallback;
   const head = allBones.find((entry) => entry.role === 'head') || null;
   const selected = [
-    ['torso', torso], ['head', head],
+    ['torso', torso], ['lowerTorso', upperTorso ? lowerTorso : null], ['head', head],
     ['leftArm', choose('left', ['upperArm', 'shoulder'])],
+    ['leftLowerArm', choose('left', ['lowerArm'])], ['leftHand', choose('left', ['hand'])],
     ['rightArm', choose('right', ['upperArm', 'shoulder'])],
+    ['rightLowerArm', choose('right', ['lowerArm'])], ['rightHand', choose('right', ['hand'])],
     ['leftLeg', choose('left', ['upperLeg', 'leg'])],
-    ['rightLeg', choose('right', ['upperLeg', 'leg'])]
+    ['leftLowerLeg', choose('left', ['lowerLeg'])], ['leftFoot', choose('left', ['foot'])],
+    ['rightLeg', choose('right', ['upperLeg', 'leg'])],
+    ['rightLowerLeg', choose('right', ['lowerLeg'])], ['rightFoot', choose('right', ['foot'])]
   ].filter(([, entry]) => Boolean(entry));
 
   const isDescendantOf = (candidate, ancestor) => {
@@ -1013,7 +1023,7 @@ function buildRobadCustomAvatarRig(model) {
     const parent = bone.parent || model;
     const baseQuaternion = bone.quaternion.clone();
     const restCorrection = new THREE.Quaternion();
-    if (role.endsWith('Arm')) {
+    if (role === 'leftArm' || role === 'rightArm') {
       const side = role.startsWith('left') ? 'left' : 'right';
       const lower = allBones
         .filter((candidate) => candidate.side === side && ['lowerArm', 'hand'].includes(candidate.role) && isDescendantOf(candidate.bone, bone))
@@ -1038,10 +1048,12 @@ function buildRobadCustomAvatarRig(model) {
   }).sort((a, b) => a.depth - b.depth);
 
   const mappedRoles = new Set(entries.map((entry) => entry.role));
+  const r15Roles = ['lowerTorso', 'torso', 'head', 'leftArm', 'leftLowerArm', 'leftHand', 'rightArm', 'rightLowerArm', 'rightHand', 'leftLeg', 'leftLowerLeg', 'leftFoot', 'rightLeg', 'rightLowerLeg', 'rightFoot'];
   return {
     entries,
     mappedCount: entries.length,
     hasFullLimbRig: ['leftArm', 'rightArm', 'leftLeg', 'rightLeg'].every((role) => mappedRoles.has(role)),
+    hasR15Rig: r15Roles.every((role) => mappedRoles.has(role)),
     names: entries.map((entry) => `${entry.role}:${entry.bone.name}`)
   };
 }
@@ -1058,7 +1070,16 @@ function applyRobadClassicPoseToCustomAvatar(avatar) {
     leftArm: avatar.armPivots?.[0],
     rightArm: avatar.armPivots?.[1],
     leftLeg: avatar.legPivots?.[0],
-    rightLeg: avatar.legPivots?.[1]
+    rightLeg: avatar.legPivots?.[1],
+    leftLowerArm: avatar.armPivots?.[0],
+    rightLowerArm: avatar.armPivots?.[1],
+    leftHand: avatar.armPivots?.[0],
+    rightHand: avatar.armPivots?.[1],
+    leftLowerLeg: avatar.legPivots?.[0],
+    rightLowerLeg: avatar.legPivots?.[1],
+    leftFoot: avatar.legPivots?.[0],
+    rightFoot: avatar.legPivots?.[1],
+    lowerTorso: avatar.torso
   };
 
   // Reuse the exact same R6 pivot rotations generated by Robad's animation and
@@ -1069,10 +1090,20 @@ function applyRobadClassicPoseToCustomAvatar(avatar) {
     if (!pivot || !entry.bone.parent) continue;
     const parentWorldQuaternion = entry.bone.parent.getWorldQuaternion(new THREE.Quaternion());
     const parentFromModel = parentWorldQuaternion.clone().invert().multiply(modelWorldQuaternion);
+    const hasRole = (role) => rig.entries.some((candidate) => candidate.role === role);
+    let weight = 1;
+    if (entry.role === 'torso' && hasRole('lowerTorso')) weight = 0.75;
+    else if (entry.role === 'lowerTorso') weight = 0.25;
+    else if (entry.role === 'leftArm' || entry.role === 'rightArm') weight = hasRole(entry.role === 'leftArm' ? 'leftLowerArm' : 'rightLowerArm') ? 0.68 : 1;
+    else if (entry.role === 'leftLowerArm' || entry.role === 'rightLowerArm') weight = hasRole(entry.role === 'leftLowerArm' ? 'leftHand' : 'rightHand') ? 0.27 : 0.32;
+    else if (entry.role === 'leftHand' || entry.role === 'rightHand') weight = 0.05;
+    else if (entry.role === 'leftLeg' || entry.role === 'rightLeg') weight = hasRole(entry.role === 'leftLeg' ? 'leftLowerLeg' : 'rightLowerLeg') ? 0.72 : 1;
+    else if (entry.role === 'leftLowerLeg' || entry.role === 'rightLowerLeg') weight = hasRole(entry.role === 'leftLowerLeg' ? 'leftFoot' : 'rightFoot') ? 0.23 : 0.28;
+    else if (entry.role === 'leftFoot' || entry.role === 'rightFoot') weight = 0.05;
     const pivotRotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(
-      pivot.rotation.x || 0,
-      pivot.rotation.y || 0,
-      pivot.rotation.z || 0,
+      (pivot.rotation.x || 0) * weight,
+      (pivot.rotation.y || 0) * weight,
+      (pivot.rotation.z || 0) * weight,
       'XYZ'
     ));
     const deltaParent = parentFromModel.clone()

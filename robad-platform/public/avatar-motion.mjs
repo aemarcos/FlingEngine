@@ -16,8 +16,11 @@ export function classifyRobadHumanoidBoneName(value) {
   const right = words.includes('right') || compact.includes('right') || words.includes('r') || /^r(?:upper|lower|up|arm|leg|hand|foot|shoulder)/.test(compact) || /(?:upperarm|lowerarm|arm|upperleg|lowerleg|upleg|leg|hand|foot|shoulder)r$/.test(compact);
   const side = left === right ? '' : (left ? 'left' : 'right');
 
+  if (/humanoidrootpart|root(?:bone|joint)?$/.test(compact)) return { role: 'root', side: '' };
   if (/head(?:end)?$/.test(compact)) return { role: 'head', side: '' };
   if (/neck/.test(compact)) return { role: 'neck', side: '' };
+  if (/lowertorso/.test(compact)) return { role: 'lowerTorso', side: '' };
+  if (/uppertorso/.test(compact)) return { role: 'upperTorso', side: '' };
   if (/spine|chest|torso|hips|pelvis/.test(compact)) return { role: 'torso', side: '' };
   if (!side) return null;
   if (/lowerarm|forearm|elbow/.test(compact)) return { role: 'lowerArm', side };
@@ -29,6 +32,31 @@ export function classifyRobadHumanoidBoneName(value) {
   if (/leg/.test(compact)) return { role: 'leg', side };
   if (/shoulder|clavicle/.test(compact)) return { role: 'shoulder', side };
   return null;
+}
+
+export function selectRobadHumanoidR15Bones(names) {
+  const classified = (Array.isArray(names) ? names : [])
+    .map((name, index) => ({ name: String(name || ''), index, ...classifyRobadHumanoidBoneName(name) }))
+    .filter((item) => item.role);
+  const pick = (side, role) => classified.find((item) => item.side === side && item.role === role) || null;
+  const bones = {
+    root: classified.find((item) => item.role === 'root') || null,
+    lowerTorso: classified.find((item) => item.role === 'lowerTorso') || null,
+    upperTorso: classified.find((item) => item.role === 'upperTorso') || null,
+    neck: classified.find((item) => item.role === 'neck') || null,
+    head: classified.find((item) => item.role === 'head') || null,
+    leftUpperArm: pick('left', 'upperArm'), leftLowerArm: pick('left', 'lowerArm'), leftHand: pick('left', 'hand'),
+    rightUpperArm: pick('right', 'upperArm'), rightLowerArm: pick('right', 'lowerArm'), rightHand: pick('right', 'hand'),
+    leftUpperLeg: pick('left', 'upperLeg'), leftLowerLeg: pick('left', 'lowerLeg'), leftFoot: pick('left', 'foot'),
+    rightUpperLeg: pick('right', 'upperLeg'), rightLowerLeg: pick('right', 'lowerLeg'), rightFoot: pick('right', 'foot')
+  };
+  const completeRoles = [
+    'lowerTorso', 'upperTorso', 'head',
+    'leftUpperArm', 'leftLowerArm', 'leftHand', 'rightUpperArm', 'rightLowerArm', 'rightHand',
+    'leftUpperLeg', 'leftLowerLeg', 'leftFoot', 'rightUpperLeg', 'rightLowerLeg', 'rightFoot'
+  ];
+  const result = Object.fromEntries(Object.entries(bones).filter(([, bone]) => bone));
+  return { ...result, mappedCount: Object.keys(result).length, hasCompleteRig: completeRoles.every((role) => Boolean(bones[role])) };
 }
 
 export function selectRobadHumanoidBones(names) {

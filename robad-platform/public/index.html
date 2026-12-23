@@ -18,7 +18,7 @@
   </script>
   <script src="/socket.io/socket.io.js"></script>
   <script src="/pwa.js" defer></script>
-  <script type="module" src="/client-v1.9.113.js?v=1.9.113-default-avatar-balance-jump"></script>
+  <script type="module" src="/client-v1.9.113.js?v=1.9.113-r15-robservice-catalog"></script>
 </head>
 <body>
   <div id="game-root">
@@ -33,7 +33,7 @@
         <canvas id="profileMiniCanvas" data-system-service="avatar profile" class="profile-mini-avatar" width="52" height="52" aria-label="Avatar 3D"></canvas>
         <span id="userLabel" data-system-service="profile">Invitado</span>
         <span id="coinBalance" class="coin-balance" hidden>0 ACoins</span>
-        <button class="small-button" id="systemServicesAdminButton" type="button" hidden>Servicios</button>
+        <button class="small-button" id="systemServicesAdminButton" type="button" hidden>RobService</button>
         <button class="small-button admin-moderation" id="moderationAdminButton" hidden>IA Moderación</button>
         <button class="small-button admin-restart" id="restartServerButton" hidden>↻ Reiniciar servidor</button>
         <button class="small-button quick-add-friends" id="quickAddFriendButton" type="button" hidden>＋ AGREGAR AMIGOS</button>
@@ -45,7 +45,7 @@
       <button class="rail-button active" data-system-service="games" data-view="games"><span class="rail-icon">▦</span><span>Juegos</span></button>
       <button class="rail-button" data-system-service="avatar" data-view="avatar"><span class="rail-icon">☺</span><span>Avatar</span></button>
       <button class="rail-button" data-view="create"><span class="rail-icon">▧</span><span>Studio</span></button>
-      <button class="rail-button" data-view="catalog"><span class="rail-icon">▤</span><span>Catálogo</span></button>
+      <button class="rail-button" data-system-service="catalog" data-view="catalog"><span class="rail-icon">▤</span><span>Catálogo</span></button>
       <button class="rail-button" data-view="friends"><span class="rail-icon">♧</span><span>Amigos</span></button>
       <button class="rail-button" data-view="groups"><span class="rail-icon">▣</span><span>Grupos</span></button>
       <button class="rail-button" data-view="achievements"><span class="rail-icon">🏆</span><span>Logros</span></button>
@@ -107,7 +107,7 @@
           <div id="faceCatalogList" class="face-catalog-list"><div class="loading-card">Cargando caras...</div></div>
         </section>
       </section>
-      <section id="catalogView" class="panel-view hidden">
+      <section id="catalogView" data-system-service="catalog" class="panel-view hidden">
         <p class="panel-copy">Avatares, accesorios y paquetes 3D publicados por la comunidad. Los artículos de pago cuestan como mínimo 140 Robad Coins.</p>
         <div class="catalog-wallet">Tu saldo: <b id="catalogCoins">0</b> Robad Coins · Saldo de creador: <b id="catalogCreatorCoins">0</b> ACoins · Ganancias acumuladas: <b id="catalogSalesCoins">0</b> ACoins</div>
         <section class="creator-payout-notice"><b>CANJE A DINERO REAL: NO DISPONIBLE TODAVÍA</b><p>Los ACoins son un saldo virtual de Robad. Esta versión registra las ventas, pero no procesa pagos ni retiros de dinero real. Para habilitarlos en el futuro habrá que integrar un proveedor de pagos y verificar que el creador cumpla sus requisitos legales y de edad.</p></section>
@@ -163,7 +163,7 @@
           <label>Nombre del avatar<input id="catalogAvatarName" maxlength="32" placeholder="Mi personaje 3D"></label>
           <label>Personaje completo en GLB (máximo 8 MB)<input id="catalogAvatarFile" type="file" accept="model/gltf-binary,.glb"></label>
           <label>Precio (Robad Coins)<input id="catalogAvatarPrice" type="number" min="0" max="100000" step="1" value="140"></label>
-          <p class="small-note">Sube un GLB de cuerpo completo, riggeado y con esqueleto (JOINTS_0 / WEIGHTS_0). Para copiar los movimientos clásicos usa huesos humanoides Mixamo, VRM/J_Bip o R6. Robad ajustará los brazos al reposo y aplicará caminar, correr, saltar, caer, trepar y sentarse. Debe mirar hacia +Z y tener los pies cerca del suelo. 0 = gratis; los artículos de pago cuestan al menos 140 Robad Coins.</p>
+          <p class="small-note">Sube un GLB de cuerpo completo, riggeado y con esqueleto (JOINTS_0 / WEIGHTS_0). Para copiar los movimientos clásicos usa huesos humanoides Mixamo, VRM/J_Bip, R6 o R15. Robad ajustará los brazos al reposo y aplicará caminar, correr, saltar, caer, trepar y sentarse. Debe mirar hacia +Z y tener los pies cerca del suelo. 0 = gratis; los artículos de pago cuestan al menos 140 Robad Coins.</p>
           <button type="button" class="classic-action wide" id="publishCatalogAvatar">PUBLICAR AVATAR 3D</button>
           <div id="catalogAvatarPublishMessage" class="form-message" aria-live="polite"></div>
         </section>
@@ -506,12 +506,13 @@ end</textarea>
 
     <div id="systemServicesAdminOverlay" class="modal-overlay hidden" role="dialog" aria-modal="true" aria-labelledby="systemServicesAdminTitle">
       <section class="social-modal system-services-modal">
-        <div class="overlay-heading"><b id="systemServicesAdminTitle">ADMINISTRACIÓN DE SERVICIOS</b><button type="button" id="closeSystemServicesAdminButton" aria-label="Cerrar administración">×</button></div>
+        <div class="overlay-heading"><b id="systemServicesAdminTitle">ROBSERVICE · ADMINISTRACIÓN DE SERVICIOS</b><button type="button" id="closeSystemServicesAdminButton" aria-label="Cerrar administración">×</button></div>
         <p class="small-note">Solo la cuenta oficial verificada AEmarcos puede cambiar estos controles. Los cambios se guardan en el servidor.</p>
         <label class="system-service-toggle"><input type="checkbox" id="serviceMaintenanceToggle"><span><b>Mantenimiento de Robad</b><small>Muestra “Estamos haciendo algo. Vuelve pronto” a los visitantes. AEmarcos conserva acceso para administrar.</small></span></label>
         <label class="system-service-toggle"><input type="checkbox" id="serviceGamesToggle"><span><b>Servicio de juegos</b><small>Oculta la lista de juegos y bloquea la consulta/entrada a experiencias.</small></span></label>
         <label class="system-service-toggle"><input type="checkbox" id="serviceAvatarToggle"><span><b>Servicio de avatares</b><small>Oculta el área de avatar y desactiva el catálogo de caras.</small></span></label>
         <label class="system-service-toggle"><input type="checkbox" id="serviceProfileToggle"><span><b>Servicio de perfil</b><small>Oculta el avatar mini y la etiqueta del perfil en la cabecera.</small></span></label>
+        <label class="system-service-toggle"><input type="checkbox" id="serviceCatalogToggle"><span><b>Catálogo y creadores</b><small>Desactiva la consulta, publicación, descarga y compra de artículos. No borra los objetos ni los saldos.</small></span></label>
         <button type="button" id="saveSystemServicesButton" class="classic-action wide">GUARDAR SERVICIOS</button>
         <p id="systemServicesAdminStatus" class="form-message" role="status" aria-live="polite"></p>
       </section>

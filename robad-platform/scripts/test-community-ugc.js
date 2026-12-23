@@ -144,6 +144,11 @@ const html = fs.readFileSync('public/index.html', 'utf8');
 const css = fs.readFileSync('public/style.css', 'utf8');
 const pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
 check('release version is 1.9.104', () => assert.equal(pkg.version, '1.9.104'));
+check('RobService can disable catalog reads, publishing, downloads and purchases server-side', () => {
+  assert.ok(server.includes('function catalogServiceEnabled(res)'));
+  assert.equal((server.match(/if \(!catalogServiceEnabled\(res\)\) return;/g) || []).length, 8);
+  assert.ok(html.includes('id="serviceCatalogToggle"') && html.includes('data-system-service="catalog"'));
+});
 check('server exposes model publication and export endpoints', () => {
   assert.ok(server.includes("app.post('/api/catalog/models'") && server.includes("app.get('/api/catalog/models/:id/file'"));
   assert.ok(server.includes('decodeGlbDataUrl') && server.includes('modelFilename'));

@@ -3892,7 +3892,14 @@ app.post('/api/logout', (req, res) => {
   res.json({ ok: true });
 });
 
+function catalogServiceEnabled(res) {
+  if (systemServices.catalog !== false) return true;
+  res.status(503).json({ error: 'RobService: el catálogo y las herramientas de creadores están temporalmente desactivados.' });
+  return false;
+}
+
 app.get('/api/catalog', (req, res) => {
+  if (!catalogServiceEnabled(res)) return;
   const session = accountFromRequest(req);
   const record = accountRecord(session);
   const normalized = record ? normalizeAccount(record) : null;
@@ -3900,6 +3907,7 @@ app.get('/api/catalog', (req, res) => {
 });
 
 app.post('/api/catalog/emotes', (req, res) => {
+  if (!catalogServiceEnabled(res)) return;
   const session = accountFromRequest(req);
   if (!session) return res.status(401).json({ error: 'Inicia sesión para publicar emotes.' });
   const name = cleanText(req.body?.name, 32);
@@ -3927,6 +3935,7 @@ app.post('/api/catalog/emotes', (req, res) => {
 });
 
 app.post('/api/catalog/models', (req, res) => {
+  if (!catalogServiceEnabled(res)) return;
   const session = accountFromRequest(req);
   if (!session) return res.status(401).json({ error: 'Inicia sesión para publicar modelos 3D.' });
   const name = cleanText(req.body?.name, 32);
@@ -3957,6 +3966,7 @@ app.post('/api/catalog/models', (req, res) => {
 });
 
 app.post('/api/catalog/avatars', (req, res) => {
+  if (!catalogServiceEnabled(res)) return;
   const session = accountFromRequest(req);
   if (!session) return res.status(401).json({ error: 'Inicia sesión para publicar tu avatar 3D.' });
   const name = cleanText(req.body?.name, 32);
@@ -3983,6 +3993,7 @@ app.post('/api/catalog/avatars', (req, res) => {
 });
 
 app.post('/api/catalog/animations', (req, res) => {
+  if (!catalogServiceEnabled(res)) return;
   const session = accountFromRequest(req);
   if (!session) return res.status(401).json({ error: 'Inicia sesión para publicar un paquete de animación.' });
   const name = cleanText(req.body?.name, 32);
@@ -4009,6 +4020,7 @@ app.post('/api/catalog/animations', (req, res) => {
 });
 
 app.get('/api/catalog/models/:id/file', (req, res) => {
+  if (!catalogServiceEnabled(res)) return;
   const item = catalogItems.find((entry) => entry.id === req.params.id && entry.modelFilename);
   if (!item) return res.sendStatus(404);
   const filePath = path.join(CATALOG_MODEL_DIR, path.basename(item.modelFilename));
@@ -4315,6 +4327,7 @@ app.post('/api/profile/face/clear', (req, res) => {
 });
 
 app.post('/api/catalog', (req, res) => {
+  if (!catalogServiceEnabled(res)) return;
   const session = accountFromRequest(req);
   if (!session) return res.status(401).json({ error: 'Inicia sesión para publicar modelos.' });
   const name = cleanText(req.body?.name, 32);
@@ -4337,6 +4350,7 @@ app.post('/api/catalog', (req, res) => {
 });
 
 app.post('/api/catalog/:id/buy', (req, res) => {
+  if (!catalogServiceEnabled(res)) return;
   const session = accountFromRequest(req);
   if (!session) return res.status(401).json({ error: 'Inicia sesión para comprar modelos.' });
   const item = catalogItems.find((entry) => entry.id === req.params.id);

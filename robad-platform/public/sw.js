@@ -1,4 +1,4 @@
-const CACHE_NAME = 'robad-shell-v122-1-9-113-default-avatar-balance-jump';
+const CACHE_NAME = 'robad-shell-v123-1-9-113-r15-robservice-catalog';
 const APP_SHELL = [
   '/',
   '/index.html',
