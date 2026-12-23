@@ -1458,7 +1458,7 @@ public class MainActivity extends Activity {
         lanModeSelected = false;
         selectedLanHost = null;
         selectedLanPort = DEFAULT_PORT;
-        if (gameIndex < 0 || gameIndex >= games.size())
+        if (gameIndex < 0 || gameIndex >= games.size()) {
             Toast.makeText(this, "Selecciona un juego primero.", Toast.LENGTH_SHORT).show();
             return;
         }
