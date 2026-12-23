@@ -19,7 +19,7 @@ concurrency:
 
 jobs:
   build-android:
-    name: Compile Robad 0.5.49 Android APK (Java + C++ NDK)
+    name: Compile Robad 0.5.50 Android APK (Java + C++ NDK)
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -194,5 +194,5 @@ jobs:
           if ! gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.50 · Corrección de sesión al entrar a partidas" --notes-file "$NOTES" --prerelease || gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null
           fi
-          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.49 · Sesión persistente" --notes-file "$NOTES" --prerelease
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --title "Robad 0.5.50 · Corrección de sesión al entrar a partidas" --notes-file "$NOTES" --prerelease
           gh release upload "$TAG" "$APK_ASSET" --repo "$GITHUB_REPOSITORY" --clobber
