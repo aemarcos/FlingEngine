@@ -10,7 +10,7 @@ import { AEmarcosCppRenderer } from './native-renderer/renderer.js';
 import { OldSpringRigSolver } from './native-physics/old-spring.js';
 
 // Unique client bundle version: the HTML never reuses an old /client.js cache entry.
-const AEMARCOS_CLIENT_BUILD = '1.9.113-default-avatar-balance-jump';
+const AEMARCOS_CLIENT_BUILD = '1.9.117-child-safety-guest-restrictions';
 const oldSpringRigSolver = new OldSpringRigSolver();
 oldSpringRigSolver.readyPromise.catch((error) => console.error('[AEmarcos] No se pudo iniciar el solver Spring C++:', error));
 document.documentElement.dataset.aemarcosClientBuild = AEMARCOS_CLIENT_BUILD;
