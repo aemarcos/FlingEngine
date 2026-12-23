@@ -19,11 +19,11 @@ const checks = [
   ['session load does not clear stored ciphertext on decrypt failure', /preserving stored data[\s\S]*?return null;/.test(session) && !/catch \(Exception ex\) \{\s*clear\(context\)/.test(session)],
   ['Keystore key is not deleted on a read-only load failure', /if \(!rotateIfUnreadableForFreshSave\) throw keyError;/.test(session)],
   ['stored session can be detected without decrypting it', /hasStoredSession\(Context context\)/.test(session)],
-  ['active credentials persist when the home activity pauses', /onPause\(\) \{\s*persistActiveSession\("onPause"\)/.test(activity)],
-  ['active credentials persist when the home activity stops', /onStop\(\) \{\s*persistActiveSession\("onStop"\)/.test(activity)],
+  ['active credentials persist when the home activity pauses', /onPause\(\) \{[\s\S]{0,180}persistActiveSession\("onPause"\)/.test(activity)],
+  ['active credentials persist when the home activity stops', /onStop\(\) \{[\s\S]{0,180}persistActiveSession\("onStop"\)/.test(activity)],
   ['active credentials persist before starting a game', /persistActiveSession\("launchGame"\)/.test(activity)],
   ['remembered session is retried after reconnect', /startRememberedLoginIfNeeded\(\)/.test(activity) && /nextReconnectAtMs/.test(activity)],
-  ['each new TCP socket is authenticated independently', /socketAuthenticated/.test(activity) && /if \(!connected \|\| socketAuthenticated \|\| rememberedLoginInFlight\) return;/.test(activity)],
+  ['session restoration is guarded against duplicate login requests', /socketAuthenticated/.test(activity) && /if \(!connected \|\| socketAuthenticated \|\| rememberedLoginInFlight \|\| apiSyncInFlight\) return;/.test(activity)],
   ['successful authentication marks the current socket authenticated', /socketAuthenticated = true;[\s\S]{0,180}activePassword = pendingPassword/.test(activity)],
   ['native account database migrates from 0.5.2 without overwriting', /FlingEngine_v0\.5\.2\/server\/accounts\.txt/.test(start) && /! -s \"\$GAME\/accounts\.txt\"/.test(start)],
   ['Termux physics build invokes clang++ directly', /clang\+\+ -std=c\+\+17/.test(physicsBuild) && !/node native-physics\/build\.js/.test(physicsBuild)],
@@ -37,7 +37,15 @@ const checks = [
   ['game face decal bridge failure is non-fatal', /Optional face texture bridge unavailable/.test(game)],
   ['mobile shader no longer uses inverse(mat3)', !/inverse\s*\(\s*mat3/.test(renderer)],
   ['native renderer runs with a conservative 30 FPS cap', /microseconds\(33333\)/.test(main)],
-  ['native startup stages are logged for device diagnostics', /android_main entered/.test(main) && /APP_CMD_INIT_WINDOW: initializing EGL\/GLES renderer/.test(main)]
+  ['native startup stages are logged for device diagnostics', /android_main entered/.test(main) && /APP_CMD_INIT_WINDOW: initializing EGL\\/GLES renderer/.test(main)],
+  ['API bearer token is encrypted with the device Keystore key', /API_TOKEN_KEY = "api_token_gcm"/.test(session) && /encrypt\\(apiToken, key\\)/.test(session) && /decrypt\\(encodedToken, key\\)/.test(session)],
+  ['old saved sessions remain compatible when no API token exists', /static synchronized void save\\(Context context, String username, String password\\)/.test(session) && /encodedToken != null && !encodedToken\\.isEmpty\\(\\)/.test(session)],
+  ['a saved account opens a restore screen instead of the account creation form', /setContentView\\(remembered != null \\? buildSessionRestoreUi\\(\\) : buildAuthUi\\(\\)\\)/.test(activity) && /Restaurando tu sesión/.test(activity)],
+  ['the saved bearer token is validated against the current account', /RobadApiClient\\.request\\(base, "\\/api\\/me", "GET", null, restoreToken\\)/.test(activity) && /username\\.equalsIgnoreCase\\(authenticatedName\\)/.test(activity)],
+  ['an expired bearer token falls back to password login', /if \\(token == null\\)[\\s\\S]*?createAccount \\? "\\/api\\/register" : "\\/api\\/login"/.test(activity)],
+  ['the refreshed bearer token is encrypted and saved with the account', /SessionStore\\.save\\(this, loggedInUser, activePassword, apiToken\\)/.test(activity)],
+  ['a saved private Wi-Fi API address is reused after activity recreation', /apiBase != null && isRememberedApiBase\\(apiBase\\)/.test(activity) && /ip\\[0\\] == 192 && ip\\[1\\] == 168/.test(activity)],
+  ['public plain-HTTP API addresses are rejected during session restore', /if \\(!"http"\\.equalsIgnoreCase\\(parsed\\.getScheme\\(\\)\\)[\\s\\S]*?return ip\\[0\\] == 10/.test(activity)]
 ];
 for (const [name, ok] of checks) {
   assert.equal(ok, true, name);
