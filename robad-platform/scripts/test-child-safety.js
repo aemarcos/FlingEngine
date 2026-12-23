@@ -13,6 +13,8 @@ const read = (relative) => fs.readFileSync(path.join(root, relative), 'utf8');
 
 assert.equal(classifyModerationText('TE VOY A MATAR', { type: 'game-chat' })?.id, 'targeted-threat');
 assert.equal(classifyModerationText('Pásame tu Discord', { type: 'private-chat' })?.id, 'off-platform-contact');
+assert.equal(classifyModerationText('Envíame tu correo', { type: 'private-chat' })?.id, 'off-platform-contact');
+assert.equal(classifyModerationText('Mándame tu contraseña', { type: 'private-chat' })?.id, 'credential-phishing');
 assert.equal(classifyModerationText('Mándame una foto privada', { type: 'private-chat' })?.id, 'sexual-solicitation');
 assert.equal(classifyModerationText('No publiques contenido sexual explícito con menores', { type: 'game-chat' }), null,
   'preventive safety messages must not be classified as misconduct');
