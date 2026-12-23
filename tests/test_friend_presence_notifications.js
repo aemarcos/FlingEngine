@@ -90,10 +90,13 @@ assert.match(activity, /activePassword != null && apiReady && selectedGameIndex 
   'Play button must wait until the REST session is ready');
 assert.match(activity, /pendingDeepLinkGameId == null \|\| !connected \|\| !socketAuthenticated \|\| !apiReady/,
   'Notification auto-join must wait for the authenticated Robad API session');
-const walletReadyIndex = activity.indexOf('"/api/wallet"');
+const sessionSaveIndex = activity.indexOf('SessionStore.save(this, username, password, validToken)');
+const nativeBridgeIndex = activity.indexOf('"/api/native-bridge/register"');
 const apiReadyIndex = activity.indexOf('apiReady = true;');
-assert.ok(walletReadyIndex >= 0 && apiReadyIndex > walletReadyIndex,
-  'REST session must not be marked ready before the wallet request completes');
+assert.ok(sessionSaveIndex >= 0 && nativeBridgeIndex > sessionSaveIndex,
+  'The verified web session must be saved before the optional native bridge is attempted');
+assert.ok(apiReadyIndex > sessionSaveIndex && apiReadyIndex < nativeBridgeIndex,
+  'A verified web session must become ready without waiting for the optional native bridge or wallet');
 assert.match(activity, /handler\.post\(friendPresencePoll\);\s*tryAutoLaunchPendingGame\(\);/,
   'Pending friend joins must resume after REST authentication completes');
 
