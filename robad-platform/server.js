@@ -309,7 +309,8 @@ function areFriends(first, second) {
 
 function accountAgeBand(username) {
   const account = accounts[String(username || '').toLowerCase()];
-  return account?.ageBand === 'adult' ? 'adult' : 'teen';
+  if (account?.ageBand === 'adult' && account.adultAgeVerifiedAt) return 'adult';
+  return account?.ageBand === 'adult-pending' ? 'adult-pending' : 'teen';
 }
 
 function areUsersBlocked(first, second) {
@@ -1127,7 +1128,9 @@ function normalizeAccount(account) {
   if (typeof account.verified !== 'boolean') account.verified = false;
   if (typeof account.systemAccount !== 'boolean') account.systemAccount = false;
   // Keep only an age band; never persist a full date of birth.
-  if (account.ageBand !== 'adult') account.ageBand = 'teen';
+  if (!['teen', 'adult-pending', 'adult'].includes(account.ageBand)) account.ageBand = 'teen';
+  // A user-declared age of 18+ is isolated pending trusted age assurance.
+  if (account.ageBand === 'adult' && !account.adultAgeVerifiedAt) account.ageBand = 'adult-pending';
   if (!Array.isArray(account.blockedUsers)) account.blockedUsers = [];
   account.blockedUsers = [...new Set(account.blockedUsers.map((name) => String(name || '').toLowerCase()).filter((name) => /^[a-z0-9_]{3,16}$/.test(name) && name !== String(account.username || '').toLowerCase()))].slice(0, 500);
   if (typeof account.displayName !== 'string') account.displayName = String(account.username || '');
@@ -3616,7 +3619,7 @@ app.post('/api/register', (req, res) => {
     if (!ownerKeyValid) return res.status(403).json({ error: 'El nombre AEmarcos está reservado. Configura AEMARCOS_OWNER_REGISTER_KEY para crear la cuenta oficial.' });
   }
   const salt = crypto.randomBytes(16).toString('hex');
-  accounts[key] = { username, salt, hash: createPasswordHash(password, salt), createdAt: new Date().toISOString(), ageBand: declaredAge >= 18 ? 'adult' : 'teen', blockedUsers: [], coins: 250, ownedItems: [], salesCoins: 0, shirtColor: '#416e9c', avatarScale: 1, avatarHistory: [], verified: isOwnerName };
+  accounts[key] = { username, salt, hash: createPasswordHash(password, salt), createdAt: new Date().toISOString(), ageBand: declaredAge >= 18 ? 'adult-pending' : 'teen', blockedUsers: [], coins: 250, ownedItems: [], salesCoins: 0, shirtColor: '#416e9c', avatarScale: 1, avatarHistory: [], verified: isOwnerName };
   writeJson(ACCOUNTS_FILE, accounts);
   const token = crypto.randomBytes(32).toString('hex');
   storeSessionToken(token, createSessionRecord(req, username, Date.now() + 30 * 24 * 60 * 60 * 1000));
@@ -4036,7 +4039,7 @@ app.get('/api/safety/settings', (req, res) => {
   if (!session) return res.status(401).json({ error: 'Inicia sesión para revisar la seguridad de tu cuenta.' });
   const account = normalizeAccount(accountRecord(session));
   res.set('Cache-Control', 'no-store');
-  res.json({ ageBand: account.ageBand, blockedUsers: account.blockedUsers, voiceAllowed: account.ageBand === 'adult' });
+  res.json({ ageBand: accountAgeBand(session.username), blockedUsers: account.blockedUsers, voiceAllowed: accountAgeBand(session.username) === 'adult' });
 });
 
 app.post('/api/users/block', (req, res) => {
