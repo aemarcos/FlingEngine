@@ -44,6 +44,14 @@ assert.match(server, /function disconnectBlockedVoiceSessions\(first, second\)/)
 assert.match(server, /areUsersBlocked\(username, target\.data\.socialUsername/);
 assert.match(server, /disconnectBlockedVoiceSessions\(session\.username, target\.username\)/);
 assert.match(server, /recipientBand !== senderBand/);
+assert.match(server, /socket\.emit\('account:required'/, 'Online sockets must reject guest sessions without an age declaration');
+assert.match(web, /function continueAsGuest\(\) \{\s+openAuthModal\(\);[\s\S]*?multijugador online requiere una cuenta con edad declarada/);
+assert.match(html, /id="guestButton" hidden/);
+assert.match(web, /AEMARCOS_CLIENT_BUILD = '1\.9\.117-child-safety-guest-restrictions'/);
+assert.equal(web, versionedWeb, 'Versioned PWA bundle must match the guest restrictions');
+assert.match(html, /client-v1\.9\.113\.js\?v=1\.9\.117-child-safety-guest-restrictions/);
+assert.match(serviceWorker, /robad-shell-v126-1-9-117-child-safety-guest-restrictions/);
+assert.match(serviceWorker, /client-v1\.9\.113\.js\?v=1\.9\.117-child-safety-guest-restrictions/);
 assert.match(native, /ageField = editField\("Edad en años/);
 assert.match(native, /body\.put\("age", pendingRegistrationAge\)/);
 assert.match(web, /\$\('authAgeField'\)\.classList\.toggle\('hidden', !registering\)/);
