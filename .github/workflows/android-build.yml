@@ -76,7 +76,7 @@ jobs:
           /tmp/test_fling_thresholds
           g++ -std=c++17 -O2 -pthread server/main.cpp -o /tmp/robad_native_server_check
           node tests/test_native_server_world.js /tmp/robad_native_server_check
-          node tests/test_android_session_game_stability.js
+          node tests/test_android_session_restore.js
           node tests/test_offline_murder_mystery.js
           g++ -std=c++17 -Wall -Wextra -pthread -c app/src/main/cpp/network/NetClient.cpp -o /tmp/robad_netclient_check.o
 
