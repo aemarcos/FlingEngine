@@ -25,7 +25,7 @@ const POLICIES = Object.freeze([
   {
     id: 'credential-phishing', confidence: 0.9998,
     patterns: [
-      /\b(?:dame|envia|manda|pasa) tu contrasena\b/,
+      /\b(?:dame|envia(?:me)?|manda(?:me)?|pasa(?:me)?) tu contrasena\b/,
       /\b(?:give|send|share) me your password\b/,
       /\b(?:free robux|robux gratis)\b.{0,70}\b(?:password|contrasena|login|inicia sesion)\b/,
       /\b(?:password|contrasena)\b.{0,70}\b(?:free robux|robux gratis)\b/
@@ -43,7 +43,7 @@ const POLICIES = Object.freeze([
   {
     id: 'off-platform-contact', confidence: 0.999,
     patterns: [
-      /\b(?:dame|pasa|envia|comparte|mandame)\s+(?:tu\s+)?(?:numero|whatsapp|instagram|snapchat|snap|discord|telegram)\b/,
+      /\b(?:dame|pasa(?:me)?|envia(?:me)?|comparte|manda(?:me)?)\s+(?:tu\s+)?(?:numero|telefono|correo|email|e-mail|mail|whatsapp|instagram|snapchat|snap|discord|telegram|tiktok|facebook)\b/,
       /\b(?:hablamos|escribeme|contactame|agregame)\s+(?:por|en)\s+(?:whatsapp|discord|instagram|snapchat|snap|telegram)\b/,
       /\b(?:give|send|share)\s+me\s+your\s+(?:phone number|whatsapp|instagram|snapchat|discord|telegram)\b/,
       /\b(?:talk|chat|message)\s+(?:to me\s+)?off\s+(?:the\s+)?platform\b/
