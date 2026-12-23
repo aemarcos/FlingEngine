@@ -83,7 +83,8 @@ public class MainActivity extends Activity {
     private final List<String[]> games = new ArrayList<>();
     private final Map<String, Bitmap> serverAvatarFaceCache = new HashMap<>();
 
-    private EditText hostField, portField, userField, passField;
+    private EditText hostField, portField, userField, passField, ageField;
+    private int pendingRegistrationAge = -1;
     private TextView statusText, accountText, gamesEmptyText, walletBalanceText;
     private Button coinsButton, friendsButton, supportButton, inviteButton;
     private LinearLayout gamesContainer;
@@ -293,6 +294,14 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams passwordParams = new LinearLayout.LayoutParams(-1, dp(52));
         passwordParams.topMargin = dp(9);
         accountCard.addView(passField, passwordParams);
+
+        ageField = editField("Edad en años (solo al crear cuenta)", InputType.TYPE_CLASS_NUMBER);
+        LinearLayout.LayoutParams ageParams = new LinearLayout.LayoutParams(-1, dp(52));
+        ageParams.topMargin = dp(9);
+        accountCard.addView(ageField, ageParams);
+        TextView childSafetyNotice = label("Seguridad infantil: Robad guarda solo el grupo de edad. No se admiten cuentas menores de 13 años hasta disponer de consentimiento parental verificable.", 11, Color.rgb(181, 190, 207), false);
+        childSafetyNotice.setPadding(dp(2), dp(8), dp(2), 0);
+        accountCard.addView(childSafetyNotice);
 
         LinearLayout actions = new LinearLayout(this);
         actions.setGravity(Gravity.CENTER);
@@ -1289,6 +1298,23 @@ public class MainActivity extends Activity {
         if (password.length() > 72 || (register && password.length() < 10)) {
             setStatus("La contraseña nueva debe tener entre 10 y 72 caracteres.", true);
             return;
+        }
+        if (register) {
+            String ageText = ageField == null ? "" : ageField.getText().toString().trim();
+            try {
+                pendingRegistrationAge = Integer.parseInt(ageText);
+            } catch (NumberFormatException invalidAge) {
+                setStatus("Indica tu edad en años para crear la cuenta.", true);
+                return;
+            }
+            if (pendingRegistrationAge < 13) {
+                setStatus("Robad no puede crear cuentas para menores de 13 años hasta disponer de consentimiento parental verificable. No uses la edad de otra persona.", true);
+                return;
+            }
+            if (pendingRegistrationAge > 120) {
+                setStatus("La edad indicada no es válida.", true);
+                return;
+            }
         }
         if (!connected || apiBase == null) {
             setStatus("Primero conecta con el servidor oficial de Robad.", true);
@@ -2576,6 +2602,7 @@ public class MainActivity extends Activity {
                     JSONObject body = new JSONObject();
                     body.put("username", username);
                     body.put("password", password);
+                    if (createAccount) body.put("age", pendingRegistrationAge);
                     JSONObject result = RobadApiClient.request(base,
                             createAccount ? "/api/register" : "/api/login", "POST", body, null);
                     token = result.optString("token", "");
