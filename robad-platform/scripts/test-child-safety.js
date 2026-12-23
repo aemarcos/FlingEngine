@@ -1,0 +1,50 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const {
+  classifyModerationText,
+  containsPersonalContactDetails
+} = require('./moderation-policy');
+
+const root = path.resolve(__dirname, '../..');
+const read = (relative) => fs.readFileSync(path.join(root, relative), 'utf8');
+
+assert.equal(classifyModerationText('TE VOY A MATAR', { type: 'game-chat' })?.id, 'targeted-threat');
+assert.equal(classifyModerationText('Pásame tu Discord', { type: 'private-chat' })?.id, 'off-platform-contact');
+assert.equal(classifyModerationText('Mándame una foto privada', { type: 'private-chat' })?.id, 'sexual-solicitation');
+assert.equal(classifyModerationText('No publiques contenido sexual explícito con menores', { type: 'game-chat' }), null,
+  'preventive safety messages must not be classified as misconduct');
+assert.equal(classifyModerationText('mi numero es 809-555-1234', { type: 'private-chat' })?.id, 'personal-contact-information');
+assert.equal(classifyModerationText('escríbeme a kid@example.com', { type: 'game-chat' })?.id, 'personal-contact-information');
+assert.equal(classifyModerationText('Mira https://example.com', { type: 'public-group-chat' })?.id, 'personal-contact-information');
+assert.equal(containsPersonalContactDetails('correo: user@example.com'), true);
+assert.equal(classifyModerationText('Vamos a construir una casa y jugar juntos', { type: 'game-chat' }), null);
+assert.equal(classifyModerationText('video de vacaciones', { type: 'shorts', mediaType: 'video' }), null);
+
+const server = read('robad-platform/server.js');
+const native = read('app/src/main/java/com/flingengine/game/MainActivity.java');
+const web = read('robad-platform/public/client.js');
+const html = read('robad-platform/public/index.html');
+const friends = read('app/src/main/java/com/flingengine/game/FriendsActivity.java');
+
+assert.match(server, /const declaredAge = Number\(req\.body\?\.age\)/);
+assert.match(server, /if \(declaredAge < 13\)/);
+assert.match(server, /ageBand: declaredAge >= 18 \? 'adult-pending' : 'teen'/);
+assert.match(server, /account\?\.ageBand === 'adult' && account\.adultAgeVerifiedAt/);
+assert.match(server, /function canDirectMessage\(first, second\)/);
+assert.match(server, /app\.post\('\/api\/users\/block'/);
+assert.match(server, /app\.post\('\/api\/users\/report'/);
+assert.match(server, /app\.get\('\/api\/admin\/safety\/reports'/);
+assert.match(server, /El chat de voz está desactivado para cuentas de adolescentes y jugadores invitados/);
+assert.match(server, /recipientBand !== senderBand/);
+assert.match(native, /ageField = editField\("Edad en años/);
+assert.match(native, /body\.put\("age", pendingRegistrationAge\)/);
+assert.match(web, /\$\('authAgeField'\)\.classList\.toggle\('hidden', !registering\)/);
+assert.match(web, /category: categories\[choice - 1\]/);
+assert.match(html, /id="authAge" name="age" type="number"/);
+assert.match(friends, /\/api\/users\/block/);
+assert.match(friends, /\/api\/users\/report/);
+
+console.log('Robad child-safety age gates, chat boundaries, moderation, reporting and blocking checks passed.');
