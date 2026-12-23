@@ -38,6 +38,8 @@ assert.match(server, /isPrivateLanAddress/);
 assert.match(server, /other\.lanPeer/);
 assert.match(server, /LanServerListResponse/);
 assert.match(engine, /"lan_mode"/);
+assert.match(engine, /"server_instance_id"/);
+assert.match(engine, /SelectServerInstance/);
 assert.match(engine, /onLanServerDisconnected/);
 assert.match(manifest, /CHANGE_WIFI_MULTICAST_STATE/);
 

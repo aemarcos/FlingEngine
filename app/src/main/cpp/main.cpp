@@ -134,6 +134,7 @@ struct GameState {
     float networkSendTimer = 0.f;
     AnimState previousAnimState = AnimState::Normal;
     std::string gameId;
+    std::string serverInstanceId = "default";
     Vec3 spawnPosition{0.f, 0.90f, 0.f};
 };
 
@@ -148,6 +149,7 @@ struct IntentExtras {
     std::string serverHost = "127.0.0.1";
     std::string playerName;
     std::string playerPassword;
+    std::string serverInstanceId = "default";
     int serverPort = 7777;
     int graphicsQuality = 0;
     bool offlineMode = false;
@@ -295,10 +297,14 @@ IntentExtras readIntentExtras(android_app* app) {
             const std::string host = readString("server_host");
             const std::string playerName = readString("player_name");
             const std::string playerPassword = readString("player_password");
+            const std::string serverInstanceId = readString("server_instance_id");
             if (!gameId.empty()) extras.gameId = gameId;
             if (!host.empty()) extras.serverHost = host;
             if (!playerName.empty()) extras.playerName = playerName;
             if (!playerPassword.empty()) extras.playerPassword = playerPassword;
+            if (!serverInstanceId.empty() && serverInstanceId.size() <= 100) {
+                extras.serverInstanceId = serverInstanceId;
+            }
             if (getIntExtraMethod) {
                 jstring key = env->NewStringUTF("server_port");
                 if (key) {
@@ -1806,6 +1812,10 @@ void handleNetMessages(GameState& gs, android_app* app) {
                 gs.loginRequestPending = false;
                 LOGI("game socket authenticated as %s", msg.payload.c_str());
                 gs.net.send({proto::MsgType::GameListRequest, ""});
+                if (gs.lanMode && !gs.gameId.empty()) {
+                    gs.net.send({proto::MsgType::SelectServerInstance,
+                                 gs.gameId + "|" + gs.serverInstanceId});
+                }
                 if (!gs.gameId.empty()) {
                     callActivityString(app, "onGameLoadingStatus", "Solicitando el mundo del juego...");
                     gs.net.send({proto::MsgType::GameWorldRequest, gs.gameId});
@@ -2168,6 +2178,7 @@ void android_main(struct android_app* app) {
 
     IntentExtras extras = readIntentExtras(app);
     gs.gameId = extras.gameId;
+    gs.serverInstanceId = extras.serverInstanceId;
     gs.offlineMode = extras.offlineMode;
     gs.lanMode = extras.lanMode;
     setOfflineGameChatMode(gs.offlineMode && gs.gameId == "murder-mystery");

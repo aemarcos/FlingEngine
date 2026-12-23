@@ -25,7 +25,9 @@ assert.match(html, /id="joinProgressBar"/, 'Web loader must retain its progress 
 assert.match(css, /@keyframes robad-loading-square-spin/, 'Web square must have a rotation animation');
 assert.match(css, /animation:\s*robad-loading-square-spin/, 'Web square must run its rotation animation');
 assert.match(client, /Uniéndote a \$\{gameName\}/, 'Web loader must name the selected experience');
-assert.match(native, /joiningOverlay\.setBackgroundColor\(0xFF0C111A\)/, 'Native loader must use the dark full-screen reference style');
+assert.match(native, /joiningOverlay\.setBackgroundColor\(Color\.BLACK\)/, 'Native loader must use the original cropped black panel as its background');
+assert.match(native, /setImageResource\(R\.drawable\.robad_join_black_panel\)/, 'Native loader must use the uploaded black panel image');
+assert.match(native, /setImageResource\(R\.drawable\.robad_lan_spinner\)/, 'Native loader must use the uploaded blue ring image');
 assert.match(native, /View backCard = new View\(this\)/, 'Native loader must create a layered thumbnail stack');
 assert.match(native, /View middleCard = new View\(this\)/, 'Native loader must create a second outlined thumbnail layer');
 assert.match(native, /joiningThumbnail\.setRotation\(-9f\)/, 'Game thumbnail must start with the tilted card pose');
