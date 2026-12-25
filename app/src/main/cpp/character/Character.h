@@ -208,7 +208,8 @@ public:
 
         // Apply after local collision resolution too, so offline contacts cannot
         // leave a normally standing avatar tilted. Fling/get-up states are untouched.
-        applyUprightStabilizer(dt, offlineMode, world);
+        applyUprightStabilizer(dt, offlineMode, world,
+                              flingSystem.hasRecentSupportContact());
 
         if (anim.state() == AnimState::Normal && std::fabs(body.orientation.angleRad) < 0.015f) {
             body.orientation.angleRad = 0.f;
@@ -371,7 +372,8 @@ public:
     float facingYaw = 0.f;
 
 private:
-    void applyUprightStabilizer(float dt, bool offlineMode, const PhysicsWorld& world) {
+    void applyUprightStabilizer(float dt, bool offlineMode, const PhysicsWorld& world,
+                                bool recentPartSupport) {
         const AnimState state = anim.state();
         if (dt <= 0.f || state == AnimState::Ragdoll) return;
 
@@ -394,10 +396,10 @@ private:
         if (state == AnimState::Flinging) {
             float supportTop = 0.f;
             const float feetY = body.position.y - body.height * 0.5f;
-            const bool nearSupport =
-                world.findSupportHeightBelow(body.position.x, body.position.z,
+            const bool nearSupport = recentPartSupport ||
+                (world.findSupportHeightBelow(body.position.x, body.position.z,
                     body.radius, feetY, supportTop, nullptr, 0.18f) &&
-                std::fabs(feetY - supportTop) <= 0.28f;
+                 std::fabs(feetY - supportTop) <= 0.28f);
             const float uprightAlignment = std::clamp(
                 Vec3::dot(currentUp, worldUp), -1.f, 1.f);
             const float tiltAngle = std::acos(uprightAlignment);
