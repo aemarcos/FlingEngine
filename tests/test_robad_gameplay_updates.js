@@ -140,7 +140,12 @@ assert.match(nativeMain, /resolveCharacterContacts\(gs, dt\)/);
 assert.match(nativeMain, /resolveCharacterContact\(gs\.player, first/);
 assert.match(nativeMain, /resolveCharacterContact\(first, second/);
 assert.match(fling, /triggerCharacterImpact/);
-assert.match(fling, /maxLinearSpeed = 48\.f/);
+assert.match(fling, /maxLinearSpeed = 90\.f/);
+assert.match(fling, /std::min\(32\.f, impactSpeed \* 0\.55f\)/);
+assert.match(fling, /hit\.blockCenterAtImpact/);
+assert.match(fling, /float frameDt = 0\.f/);
+assert.match(read('app/src/main/cpp/physics/PhysicsWorld.h'), /kMovingBlockSweepTimePrecisionSeconds = 0\.0008f/);
+assert.match(fling, /collider\.id, frameDt/);
 assert.match(fling, /cornerImpactMultiplier = 1\.18f/);
 
 const character = read('app/src/main/cpp/character/Character.h');
