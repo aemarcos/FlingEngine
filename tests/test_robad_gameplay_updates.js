@@ -145,6 +145,7 @@ assert.match(fling, /std::min\(32\.f, impactSpeed \* 0\.55f\)/);
 assert.match(fling, /hit\.blockCenterAtImpact/);
 assert.match(fling, /float frameDt = 0\.f/);
 assert.match(read('app/src/main/cpp/physics/PhysicsWorld.h'), /kMovingBlockSweepTimePrecisionSeconds = 0\.0008f/);
+assert.match(read('app/src/main/cpp/physics/PhysicsWorld.h'), /kMaximumMovingBlockSweepSamples = 4096/);
 assert.match(fling, /collider\.id, frameDt/);
 assert.match(fling, /cornerImpactMultiplier = 1\.18f/);
 
