@@ -266,13 +266,29 @@ public class GameNativeActivity extends NativeActivity {
 
         BitmapFactory.Options faceOptions = new BitmapFactory.Options();
         faceOptions.inPreferredConfig = Bitmap.Config.ARGB_8888;
-        Bitmap face = BitmapFactory.decodeResource(getResources(), R.drawable.noob_face_2d, faceOptions);
+        Bitmap face = null;
+        try (InputStream input = getAssets().open("robad-classic-face.png.b64");
+             ByteArrayOutputStream encoded = new ByteArrayOutputStream()) {
+            byte[] buffer = new byte[2048];
+            int count;
+            while ((count = input.read(buffer)) != -1) encoded.write(buffer, 0, count);
+            byte[] pngBytes = Base64.decode(encoded.toByteArray(), Base64.DEFAULT);
+            face = BitmapFactory.decodeByteArray(pngBytes, 0, pngBytes.length, faceOptions);
+            if (face == null || !face.hasAlpha()) {
+                if (face != null && !face.isRecycled()) face.recycle();
+                face = null;
+                throw new IllegalStateException("La textura PNG no conserva el fondo transparente.");
+            }
+        } catch (Exception assetError) {
+            Log.e("FlingGame", "No se pudo cargar la cara clásica 2D; se usará la textura de respaldo.",
+                    assetError);
+            face = BitmapFactory.decodeResource(getResources(), R.drawable.noob_face_2d, faceOptions);
+        }
         if (face != null) {
             try {
                 nativeSetFaceBitmap(face);
             } catch (UnsatisfiedLinkError | RuntimeException nativeError) {
-                // The renderer also has a procedural classic face fallback.
-                // Do not terminate the entire game because an optional decal failed.
+                // Keep the game alive even if the optional 2D face bridge is unavailable.
                 Log.e("FlingGame", "Optional face texture bridge unavailable", nativeError);
             } finally {
                 if (!face.isRecycled()) face.recycle();
