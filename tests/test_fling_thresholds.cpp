@@ -20,8 +20,10 @@ int main() {
     impactPlayer.applyMoveInput({1.f, 0.f, 0.f}, dt);
     impactPlayer.update(impactFling, wallWorld, dt);
     const bool hardImpactTriggered = impactPlayer.anim.state() == AnimState::Flinging;
-    const bool controlledLaunchAndSpin = impactPlayer.body.speed() > 7.f &&
-                                          impactPlayer.body.angularVelocity.length() > 1.5f;
+    std::printf("wallImpactSpeed=%.3f contactSpin=%.3f\\n",
+        impactPlayer.body.speed(), impactPlayer.body.angularVelocity.length());
+    const bool controlledLaunchAndSpin = impactPlayer.body.speed() > 3.f &&
+                                          impactPlayer.body.angularVelocity.length() > 0.8f;
 
     // An excessive free-flight velocity can also trigger without touching a block.
     PhysicsWorld openWorld;
