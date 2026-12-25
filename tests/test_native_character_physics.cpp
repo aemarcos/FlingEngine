@@ -142,6 +142,46 @@ int main() {
     assert(finalToppleAngle > initialToppleAngle + 0.12f);
     assert(toppleAvatar.body.angularVelocity.length() > 0.25f);
 
+    // World-space impulses must respect the avatar's current orientation.
+    RigidBody uprightInertia;
+    uprightInertia.mass = 70.f;
+    uprightInertia.radius = 0.34f;
+    uprightInertia.height = 1.8f;
+    uprightInertia.applyAngularImpulse({0.f, 1.f, 0.f}, {});
+    RigidBody rolledInertia;
+    rolledInertia.mass = 70.f;
+    rolledInertia.radius = 0.34f;
+    rolledInertia.height = 1.8f;
+    rolledInertia.orientation.axis = {0.f, 0.f, 1.f};
+    rolledInertia.orientation.angleRad = 1.57079632679f;
+    rolledInertia.applyAngularImpulse({0.f, 1.f, 0.f}, {});
+    assert(rolledInertia.angularVelocity.y < uprightInertia.angularVelocity.y * 0.25f);
+
+    // A rotating point has its own surface velocity, even when the root is still.
+    RigidBody pointVelocityBody;
+    pointVelocityBody.angularVelocity = {0.f, 0.f, 2.f};
+    const Vec3 rotatingPointVelocity = pointVelocityBody.pointVelocity({0.f, -0.5f, 0.f});
+    assert(std::fabs(rotatingPointVelocity.x - 1.f) < 0.001f);
+    assert(std::fabs(rotatingPointVelocity.y) < 0.001f);
+    assert(pointVelocityBody.inverseEffectiveMass({0.f, -0.5f, 0.f},
+            {0.f, 1.f, 0.f}) > 0.f);
+
+    // Remote characters must use the same rotating part contacts as the local avatar.
+    Character remoteTopple;
+    remoteTopple.resetToSpawn({0.f, 0.90f, 0.f});
+    remoteTopple.anim.triggerFling();
+    remoteTopple.body.orientation.axis = {1.f, 0.f, 0.f};
+    remoteTopple.body.orientation.angleRad = 0.38f;
+    remoteTopple.body.velocity = {};
+    remoteTopple.body.angularVelocity = {};
+    for (int i = 0; i < 30; ++i) {
+        remoteTopple.updateRemoteVisual(1.f / 60.f, toppleWorld);
+    }
+    const Vec3 remoteToppleUp =
+            remoteTopple.body.orientation.rotateVector({0.f, 1.f, 0.f}).normalized();
+    const float remoteToppleAngle = std::acos(std::clamp(remoteToppleUp.y, -1.f, 1.f));
+    assert(remoteToppleAngle > 0.50f);
+
     // A pure vertical fall does not start a random Fling in the air.
     Character verticalFall;
     verticalFall.resetToSpawn({0.f, 20.f, 0.f});
