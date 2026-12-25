@@ -71,10 +71,11 @@ int main() {
         cornerDrop.update(cornerFling, cornerWorld, 0.05f);
     }
     assert(cornerDrop.anim.state() == AnimState::Flinging);
-    assert(cornerDrop.body.speed() > 20.f);
-    assert(cornerDrop.body.velocity.x > 10.f);
-    assert(cornerDrop.body.velocity.y > 10.f);
-    assert(cornerDrop.body.angularVelocity.length() > 5.f);
+    // Fling should be clearly physical without the old rocket-like launch.
+    assert(cornerDrop.body.speed() > 8.f);
+    assert(cornerDrop.body.velocity.x > 3.f);
+    assert(cornerDrop.body.velocity.y > -4.f);
+    assert(cornerDrop.body.angularVelocity.length() > 2.f);
 
     // Repeated floor contacts consume bounce energy until the body settles.
     PhysicsWorld bounceWorld;
@@ -122,6 +123,49 @@ int main() {
     assert(secondBounceSpeed < firstBounceSpeed);
     assert(settled);
 
-    std::cout << "Native gait, corner Fling, bounce-energy and void tests passed.\n";
+    // Constant angular velocity must preserve a true, stable rotation axis.
+    Orientation stableAxis;
+    for (int i = 0; i < 60; ++i) stableAxis.integrate({1.f, 0.f, 0.f}, 1.f / 60.f);
+    assert(stableAxis.axis.x > 0.999f);
+    assert(std::fabs(stableAxis.axis.y) < 0.001f);
+    assert(std::fabs(stableAxis.axis.z) < 0.001f);
+
+    // Off-centre impulse must create angular velocity about the physical torque axis.
+    RigidBody torqueBody;
+    torqueBody.applyImpulse({10.f, 0.f, 0.f}, {0.f, 0.5f, 0.f});
+    assert(torqueBody.angularVelocity.z < -0.01f);
+    assert(std::fabs(torqueBody.angularVelocity.x) < 0.001f);
+    assert(std::fabs(torqueBody.angularVelocity.y) < 0.001f);
+
+    // A network player contact separates capsules and activates the firm stabilizer.
+    Character contactPlayer;
+    Character otherPlayer;
+    contactPlayer.resetToSpawn({0.f, 0.90f, 0.f});
+    otherPlayer.resetToSpawn({0.50f, 0.90f, 0.f});
+    contactPlayer.body.angularVelocity = {8.f, 0.f, 0.f};
+    contactPlayer.body.orientation.integrate({0.f, 0.f, 2.f}, 0.2f);
+    const float initialSpin = contactPlayer.body.angularVelocity.length();
+    const float initialTilt = contactPlayer.body.orientation.angleRad;
+    assert(contactPlayer.resolvePlayerContact(otherPlayer, 1.f / 60.f));
+    assert(contactPlayer.body.position.x < 0.f);
+    assert(contactPlayer.body.angularVelocity.length() < initialSpin);
+    PhysicsWorld contactFloor;
+    Block contactPlatform;
+    contactPlatform.center = {0.f, -0.25f, 0.f};
+    contactPlatform.halfExtents = {10.f, 0.25f, 10.f};
+    contactFloor.addBlock(contactPlatform);
+    FlingSystem contactFling;
+    for (int i = 0; i < 12; ++i) contactPlayer.update(contactFling, contactFloor, 1.f / 60.f);
+    assert(contactPlayer.body.orientation.angleRad < initialTilt);
+
+    // Recovery phase now completes in about 0.45s after the existing stiff phase.
+    AnimationController recovery;
+    recovery.triggerFling();
+    recovery.update(3.0f);
+    assert(recovery.state() == AnimState::GettingUp);
+    recovery.update(0.46f);
+    assert(recovery.state() == AnimState::Normal);
+
+    std::cout << "Native gait, stable quaternion axis, contact stabilizer, get-up, fling and bounce tests passed.\n";
     return 0;
 }
