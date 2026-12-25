@@ -429,8 +429,11 @@ int main() {
              part < sizeof(bouncePartRadii) / sizeof(bouncePartRadii[0]); ++part) {
             const Vec3 center = bouncingBody.position +
                     bouncingBody.orientation.rotateVector(bouncePartOffsets[part]);
+            // A 2 cm contact skin accepts the solver's small separation
+            // slop without treating a genuinely airborne body as supported.
             const CollisionHit support = bounceWorld.testSphereCollision(
-                    center, bouncePartRadii[part], static_cast<int>(part + 1));
+                    center, bouncePartRadii[part] + 0.02f,
+                    static_cast<int>(part + 1));
             if (support.hit && support.contactNormal.y > 0.35f) return true;
         }
         return false;
