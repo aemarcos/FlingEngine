@@ -1250,6 +1250,36 @@ public class MainActivity extends Activity {
                 || (ip[0] == 127);
     }
 
+    /** Returns the private Wi-Fi host when the REST API was discovered on the LAN. */
+    private static String privateLanHostForApiBase(String value) {
+        if (value == null) return null;
+        Uri parsed = Uri.parse(value);
+        if (!"http".equalsIgnoreCase(parsed.getScheme()) || parsed.getHost() == null
+                || parsed.getUserInfo() != null) return null;
+
+        String host = parsed.getHost();
+        String normalized = host.toLowerCase(Locale.ROOT);
+        if ("localhost".equals(normalized) || normalized.startsWith("127.")) return null;
+        if (normalized.endsWith(".local")) return host;
+
+        String[] octets = normalized.split("\\.");
+        if (octets.length != 4) return null;
+        int[] ip = new int[4];
+        try {
+            for (int i = 0; i < 4; i++) {
+                ip[i] = Integer.parseInt(octets[i]);
+                if (ip[i] < 0 || ip[i] > 255) return null;
+            }
+        } catch (NumberFormatException invalidIp) {
+            return null;
+        }
+
+        boolean privateIpv4 = ip[0] == 10
+                || (ip[0] == 192 && ip[1] == 168)
+                || (ip[0] == 172 && ip[1] >= 16 && ip[1] <= 31);
+        return privateIpv4 ? host : null;
+    }
+
     private static void verifyRobadServer(String base) throws java.io.IOException {
         JSONObject status = RobadApiClient.request(base, "/api/status", "GET", null, null);
         if (status.optBoolean("shuttingDown", false)) {
@@ -2300,14 +2330,21 @@ public class MainActivity extends Activity {
                 : (selectedServerInstanceId == null ? "default" : selectedServerInstanceId));
         intent.putExtra("game_title", selectedGame.length > 1 ? selectedGame[1] : "Partida FlingEngine");
         intent.putExtra("game_thumbnail_res", gameThumbnail(selectedGame));
-        if (lanModeSelected && (selectedLanHost == null || selectedLanHost.trim().isEmpty()
-                || selectedLanPort < 1 || selectedLanPort > 65535)) {
+        // A private-LAN API address means this phone discovered the Termux host
+        // over Wi-Fi. In that mode, the native game client must connect directly
+        // to the same host on TCP 7777 instead of trying the HTTPS/WSS relay.
+        String lanApiHost = offlineMode ? null : privateLanHostForApiBase(apiBase);
+        boolean useLanConnection = lanModeSelected || lanApiHost != null;
+        String lanHost = lanModeSelected ? selectedLanHost : lanApiHost;
+        int lanPort = lanModeSelected ? selectedLanPort : DEFAULT_PORT;
+        if (useLanConnection && (lanHost == null || lanHost.trim().isEmpty()
+                || lanPort < 1 || lanPort > 65535)) {
             setStatus("El servidor Wi-Fi seleccionado ya no es válido. Vuelve a buscarlo.", true);
             return;
         }
-        intent.putExtra("server_host", lanModeSelected ? selectedLanHost : "127.0.0.1");
-        intent.putExtra("server_port", lanModeSelected ? selectedLanPort : DEFAULT_PORT);
-        intent.putExtra("lan_mode", lanModeSelected);
+        intent.putExtra("server_host", useLanConnection ? lanHost : "127.0.0.1");
+        intent.putExtra("server_port", useLanConnection ? lanPort : DEFAULT_PORT);
+        intent.putExtra("lan_mode", useLanConnection);
         intent.putExtra("offline_mode", offlineMode);
         intent.putExtra("graphics_quality", graphicsQuality);
         intent.putExtra("player_name", offlineMode ? "Invitado" : loggedInUser);
