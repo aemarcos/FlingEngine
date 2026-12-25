@@ -451,6 +451,20 @@ int main() {
             break;
         }
     }
+    const Vec3 finalBounceUp =
+            bouncingBody.orientation.rotateVector({0.f, 1.f, 0.f}).normalized();
+    std::cerr << "BOUNCE_DIAGNOSTIC first=" << firstBounceSpeed
+              << " maxSpin=" << maximumSpin
+              << " finalSpeed=" << bouncingBody.speed()
+              << " finalAngular=" << bouncingBody.angularVelocity.x << ","
+              << bouncingBody.angularVelocity.y << "," << bouncingBody.angularVelocity.z
+              << " finalPosition=" << bouncingBody.position.x << ","
+              << bouncingBody.position.y << "," << bouncingBody.position.z
+              << " finalUp=" << finalBounceUp.x << "," << finalBounceUp.y << ","
+              << finalBounceUp.z
+              << " bounceEnergy=" << bounceFling.remainingBounceEnergy()
+              << " supported=" << hasArticulatedFloorSupport()
+              << " settled=" << settled << std::endl;
     assert(firstBounceSpeed > 0.f);
     assert(maximumSpin > 0.25f);
     assert(bounceFling.remainingBounceEnergy() < 1.f);
