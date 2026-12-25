@@ -14,7 +14,7 @@ struct RigidBody {
 
     float mass = 70.f;
     float restitution = 0.58f;
-    float angularDamping = 0.9975f;
+    float angularDamping = 0.98f;
     float linearDamping = 0.995f;
 
     float radius = 0.35f;
