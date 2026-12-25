@@ -30,7 +30,7 @@ public:
     float impactImpulseScale = 1.38f;
     float minimumImpactKick = 0.8f;
     float cornerImpactMultiplier = 1.18f;
-    float maxLinearSpeed = 48.f;
+    float maxLinearSpeed = 90.f;
     float maxAngularSpeed = 21.f;
     float launchBlockGraceTime = 0.12f;
     float impactTangentRetention = 0.84f;
@@ -72,7 +72,7 @@ public:
 
         if (stateAtStart == AnimState::Normal) {
             CollisionHit hit = firstBodyContact(world, previousPosition, body.position,
-                    body, previousOrientation, body.orientation, facingYaw, true, true);
+                    body, previousOrientation, body.orientation, facingYaw, true, true, false, dt);
 
             Vec3 measuredVelocity = body.velocity;
             if (dt > 0.0001f) {
@@ -83,7 +83,7 @@ public:
             }
 
             const Vec3 objectVelocity = hit.hit && hit.block
-                ? hit.block->pointVelocity(hit.contactPoint) : Vec3{};
+                ? hit.block->pointVelocity(hit.contactPoint, hit.blockCenterAtImpact) : Vec3{};
             const Vec3 relativeVelocity = body.velocity - objectVelocity;
             const Vec3 relativeMeasuredVelocity = measuredVelocity - objectVelocity;
             const float currentNormalSpeed = hit.hit
@@ -212,7 +212,7 @@ public:
             // Get-up remains a physical contact phase, but movement input is
             // applied by Character before this resolver runs.
             CollisionHit hit = firstBodyContact(world, previousPosition, body.position,
-                    body, previousOrientation, body.orientation, facingYaw, true, true, true);
+                    body, previousOrientation, body.orientation, facingYaw, true, true, true, dt);
             if (hit.hit) resolveContact(body, hit, true);
             launchedFromBlock_ = nullptr;
             graceTimer_ = 0.f;
@@ -277,7 +277,8 @@ private:
                                   const Orientation& endOrientation, float facingYaw,
                                   bool includePartHitboxes,
                                   bool allowCapsuleSupportFallback,
-                                  bool preferUpwardSupport = false) const {
+                                  bool preferUpwardSupport = false,
+                                  float frameDt = 0.f) const {
         if (!includePartHitboxes) {
             return world.testCharacterSweep(start, end, body.radius, body.height);
         }
@@ -292,7 +293,7 @@ private:
             const Vec3 partEnd = end +
                 transformPartOffset(collider.localCenter, endOrientation, facingYaw);
             CollisionHit partHit = world.testSphereSweep(
-                partStart, partEnd, collider.radius, collider.id);
+                partStart, partEnd, collider.radius, collider.id, frameDt);
             if (!partHit.hit) continue;
             // The sphere center is only for contact detection; the body root
             // stays at the interpolated root position for the correction.
@@ -315,7 +316,7 @@ private:
         }
         if (!best.hit) {
             const CollisionHit capsuleHit = world.testCharacterSweep(
-                start, end, body.radius, body.height);
+                start, end, body.radius, body.height, frameDt);
             // The capsule is upright by definition. During Fling it may report
             // a fake floor contact while the rotated feet are still in the air,
             // pinning a tilted avatar at capsule height. Keep capsule fallback
@@ -335,11 +336,17 @@ private:
             ? (outwardNormal + Vec3{0.f, 0.92f, 0.f}).normalized()
             : (outwardNormal * 1.05f + Vec3{0.f, 0.34f, 0.f}).normalized();
 
-        const float launchSpeed = std::min(maxLinearSpeed,
+        float launchSpeed = std::min(maxLinearSpeed,
             std::max(minimumImpactKick, impactSpeed * impactImpulseScale + minimumImpactKick)) *
             (cornerImpact ? cornerImpactMultiplier : 1.f);
+        if (hit.block) {
+            // A fast moving block contributes its own travel speed and an
+            // additional outward launch boost, so it can send the noob far away.
+            launchSpeed = std::min(maxLinearSpeed,
+                    launchSpeed + std::min(32.f, impactSpeed * 0.55f));
+        }
         const Vec3 surfaceVelocity = hit.block
-            ? hit.block->pointVelocity(hit.contactPoint) : Vec3{};
+            ? hit.block->pointVelocity(hit.contactPoint, hit.blockCenterAtImpact) : Vec3{};
         const Vec3 desiredVelocity = surfaceVelocity + launchDirection * launchSpeed;
         const Vec3 impulse = (desiredVelocity - body.velocity) * body.mass;
         const Vec3 contactOffset = hit.contactPoint - hit.centerPosition;
@@ -381,7 +388,7 @@ private:
 
         const Vec3 contactOffset = hit.contactPoint - body.position;
         const Vec3 surfaceVelocity = hit.block
-            ? hit.block->pointVelocity(hit.contactPoint) : Vec3{};
+            ? hit.block->pointVelocity(hit.contactPoint, hit.blockCenterAtImpact) : Vec3{};
         // Contact velocity includes omega x r. Ignoring it was allowing a
         // rotating avatar to slide through a block without transferring spin.
         const Vec3 relativeContactVelocity = body.pointVelocity(contactOffset) - surfaceVelocity;
