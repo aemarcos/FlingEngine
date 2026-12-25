@@ -332,15 +332,33 @@ public:
     }
 
     void updateRemoteVisual(float dt, const PhysicsWorld& world) {
+        dt = std::max(0.f, std::min(dt, 0.05f));
         if (anim.state() == AnimState::Normal) {
             updateRemoteVisual(dt);
             return;
         }
+
         // Remote avatars use the same rigid-body, part hitboxes, contact solver
-        // and get-up phase as the local player. The old duplicate capsule-only
-        // path snapped tilted remote bodies upright and erased their spin.
+        // and get-up balance phase as the local player. The old duplicate
+        // capsule-only path snapped tilted bodies upright and erased their spin.
+        const bool physicsDrivenAtStart = anim.isPhysicsDriven();
         const Vec3 previous = body.position;
+        if (!physicsDrivenAtStart) {
+            // GettingUp is no longer Fling-driven, but it still has gravity and
+            // physical motion just like the local Character::update path.
+            body.velocity.y -= world.gravity * dt;
+            body.position += body.velocity * dt;
+        }
         remoteFlingSystem_.update(body, anim, world, dt, previous, facingYaw);
+
+        // FlingSystem integrates orientation while physics-driven. During
+        // GettingUp, mirror the local character's single orientation step and
+        // restoring torque without double-integrating the Fling frame.
+        if (!physicsDrivenAtStart) {
+            body.orientation.integrate(body.angularVelocity, dt);
+            applyUprightStabilizer(dt, false, world,
+                    remoteFlingSystem_.hasRecentSupportContact());
+        }
     }
 
     void updateRemoteVisual(float dt) {
