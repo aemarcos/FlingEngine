@@ -81,7 +81,9 @@ private:
     void drawDefaultAvatarTool(const Mat4& root, const Character& character);
     void uploadAvatarAccessoryMesh();
     void drawAvatarAccessory(const Mat4& root, const Vec3& headCenter);
-    void drawFaceDecal(const Mat4& root, const Vec3& headCenter);
+    void drawFaceDecal(const Mat4& root, const Vec3& headCenter,
+                       float surfaceZ = 0.266f,
+                       const Vec3& decalScale = Vec3{0.34f, 0.34f, 1.f});
     void drawLimb(const Mat4& root, const Vec3& pivot, const Vec3& size,
                   float swingRadians, const Vec3& color, float twistRadians = 0.f);
     void drawSheriffBeam(const Vec3& from, const Vec3& to, float intensity);
