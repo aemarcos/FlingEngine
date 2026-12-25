@@ -18,7 +18,7 @@ public:
         launchedFromBlock_ = nullptr;
         graceTimer_ = 0.f;
         bounceEnergyScale_ = 1.f;
-        getUpTorsoLiftApplied_ = false;
+        getUpSupportLiftApplied_ = false;
         observedState_ = AnimState::Normal;
     }
 
@@ -33,7 +33,7 @@ public:
     float maxAngularSpeed = 21.f;
     float launchBlockGraceTime = 0.12f;
     float impactTangentRetention = 0.84f;
-    float impactSpinRetention = 0.82f;
+    float impactSpinRetention = 0.96f;
     float bounceEnergyRetention = 0.70f;
 
     // Character-to-character contacts use the same physical launch path as
@@ -58,8 +58,8 @@ public:
         dt = std::max(0.f, std::min(dt, 0.05f));
         const AnimState stateAtStart = anim.state();
         if (stateAtStart != observedState_) {
-            if (stateAtStart == AnimState::GettingUp) getUpTorsoLiftApplied_ = false;
-            if (stateAtStart == AnimState::Normal) getUpTorsoLiftApplied_ = false;
+            if (stateAtStart == AnimState::GettingUp) getUpSupportLiftApplied_ = false;
+            if (stateAtStart == AnimState::Normal) getUpSupportLiftApplied_ = false;
             observedState_ = stateAtStart;
         }
 
@@ -374,38 +374,53 @@ private:
     }
 
     void resolveContact(RigidBody& body, const CollisionHit& hit, bool gettingUp) {
-        body.position = hit.centerPosition +
-                        hit.contactNormal * (hit.penetration + 0.004f);
+        const Vec3 normal = hit.contactNormal.normalized();
+        body.position = hit.centerPosition + normal * (hit.penetration + 0.004f);
 
+        const Vec3 contactOffset = hit.contactPoint - body.position;
         const Vec3 surfaceVelocity = hit.block
             ? hit.block->pointVelocity(hit.contactPoint) : Vec3{};
-        const Vec3 relativeVelocity = body.velocity - surfaceVelocity;
-        const float normalVelocity = Vec3::dot(relativeVelocity, hit.contactNormal);
+        // Contact velocity includes omega x r. Ignoring it was allowing a
+        // rotating avatar to slide through a block without transferring spin.
+        const Vec3 relativeContactVelocity = body.pointVelocity(contactOffset) - surfaceVelocity;
+        const float normalVelocity = Vec3::dot(relativeContactVelocity, normal);
         if (normalVelocity < 0.f) {
-            const Vec3 normalPart = hit.contactNormal * normalVelocity;
-            const Vec3 tangentPart = relativeVelocity - normalPart;
+            const float inverseNormalMass = body.inverseEffectiveMass(contactOffset, normal);
             const float restitution = std::max(0.10f,
                 std::min(gettingUp ? 0.20f : 0.38f,
                          body.restitution * bounceEnergyScale_));
-            const Vec3 newRelativeVelocity =
-                tangentPart * impactTangentRetention -
-                hit.contactNormal * (normalVelocity * restitution);
-            const Vec3 velocityDelta = newRelativeVelocity - relativeVelocity;
-            body.velocity = surfaceVelocity + newRelativeVelocity;
-            body.applyAngularImpulse(velocityDelta * body.mass,
-                                     hit.contactPoint - body.position);
+            const float normalImpulseMagnitude =
+                -(1.f + restitution) * normalVelocity / inverseNormalMass;
+            body.applyImpulse(normal * normalImpulseMagnitude, contactOffset);
+
+            // Coulomb friction is solved at the same contact point, including
+            // the rotational part of its velocity and the body's world inertia.
+            const Vec3 afterNormalVelocity = body.pointVelocity(contactOffset) - surfaceVelocity;
+            const Vec3 tangentVelocity = afterNormalVelocity -
+                normal * Vec3::dot(afterNormalVelocity, normal);
+            const float tangentSpeed = tangentVelocity.length();
+            if (tangentSpeed > 1e-4f) {
+                const Vec3 tangent = tangentVelocity * (1.f / tangentSpeed);
+                const float inverseTangentMass =
+                    body.inverseEffectiveMass(contactOffset, tangent);
+                const float requestedFrictionImpulse = -tangentSpeed / inverseTangentMass;
+                const float maximumFrictionImpulse = normalImpulseMagnitude * 0.42f;
+                const float frictionImpulseMagnitude = std::clamp(
+                    requestedFrictionImpulse, -maximumFrictionImpulse, maximumFrictionImpulse);
+                body.applyImpulse(tangent * frictionImpulseMagnitude, contactOffset);
+            }
             body.angularVelocity *= impactSpinRetention;
             bounceEnergyScale_ *= bounceEnergyRetention;
         }
 
-        // A real torso/floor contact gives the welded avatar its get-up lift.
-        if (gettingUp && hit.colliderId == 1 && !getUpTorsoLiftApplied_ &&
-            hit.contactNormal.y > 0.30f) {
+        // Any real articulated support contact can lift the welded avatar.
+        // Requiring only the torso collider failed when a leg reached the floor first.
+        if (gettingUp && hit.colliderId > 0 && !getUpSupportLiftApplied_ &&
+            normal.y > 0.30f) {
             const Vec3 liftDirection =
-                (hit.contactNormal * 0.35f + Vec3{0.f, 1.f, 0.f} * 0.85f).normalized();
-            body.applyImpulse(liftDirection * (body.mass * 2.6f),
-                              hit.contactPoint - body.position);
-            getUpTorsoLiftApplied_ = true;
+                (normal * 0.35f + Vec3{0.f, 1.f, 0.f} * 0.85f).normalized();
+            body.applyImpulse(liftDirection * (body.mass * 2.6f), contactOffset);
+            getUpSupportLiftApplied_ = true;
         }
 
         clampSpeeds(body);
@@ -423,7 +438,7 @@ private:
     const Block* launchedFromBlock_ = nullptr;
     float graceTimer_ = 0.f;
     float bounceEnergyScale_ = 1.f;
-    bool getUpTorsoLiftApplied_ = false;
+    bool getUpSupportLiftApplied_ = false;
     AnimState observedState_ = AnimState::Normal;
 };
 
