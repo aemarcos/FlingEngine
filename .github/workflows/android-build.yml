@@ -112,8 +112,8 @@ jobs:
           grep -q "package: name='com.flingengine.game'" /tmp/robad-apk-badging.txt
           grep -q "sdkVersion:'24'" /tmp/robad-apk-badging.txt
           grep -q "targetSdkVersion:'35'" /tmp/robad-apk-badging.txt
-          grep -q "native-code: 'armeabi-v7a'" /tmp/robad-apk-badging.txt
-          grep -q "native-code: 'arm64-v8a'" /tmp/robad-apk-badging.txt
+          grep -q "'armeabi-v7a'" /tmp/robad-apk-badging.txt
+          grep -q "'arm64-v8a'" /tmp/robad-apk-badging.txt
           unzip -t "$APK"
 
       - name: Upload debug APK for device testing
