@@ -178,11 +178,17 @@ private:
         if (offset.length() < 0.05f) offset = {0.16f, 0.18f, 0.12f};
         body.applyImpulse(impulse, offset);
 
-        // Three-axis tumble makes the stiff R6 avatar spin visibly even when
-        // the contact point is close to its center.
-        const float spin = std::min(22.f, 7.f + impactSpeed * 0.65f) *
-                           (cornerImpact ? 1.22f : 1.0f);
-        body.angularVelocity += Vec3{spin * 0.72f, spin * 0.94f, -spin * 0.58f};
+        // Keep the visible tumble on the actual off-centre impact axis.
+        // Do not inject an unrelated three-axis spin that makes the avatar
+        // appear to rotate around a different axis from the collision.
+        Vec3 spinAxis = Vec3::cross(offset, impulse).normalized();
+        if (spinAxis.length() < 0.001f) {
+            spinAxis = Vec3::cross(outwardNormal, Vec3{0.f, 1.f, 0.f}).normalized();
+        }
+        if (spinAxis.length() < 0.001f) spinAxis = {0.f, 0.f, 1.f};
+        const float spin = std::min(18.f, 5.5f + impactSpeed * 0.52f) *
+                           (cornerImpact ? 1.12f : 1.0f);
+        body.angularVelocity += spinAxis * spin;
 
         clampSpeeds(body);
         launchedFromBlock_ = hit.block;
@@ -199,8 +205,14 @@ private:
         body.applyImpulse(launchDirection * (body.mass * extraSpeed),
                           Vec3{0.14f, 0.20f, -0.10f});
 
-        const float spin = std::min(18.f, 6.f + body.speed() * 0.45f);
-        body.angularVelocity += Vec3{spin * 0.70f, spin, -spin * 0.55f};
+        Vec3 spinAxis = Vec3::cross(Vec3{0.14f, 0.20f, -0.10f},
+                                    launchDirection * (body.mass * extraSpeed)).normalized();
+        if (spinAxis.length() < 0.001f) {
+            spinAxis = Vec3::cross(direction, Vec3{0.f, 1.f, 0.f}).normalized();
+        }
+        if (spinAxis.length() < 0.001f) spinAxis = {0.f, 0.f, 1.f};
+        const float spin = std::min(14.f, 4.5f + body.speed() * 0.34f);
+        body.angularVelocity += spinAxis * spin;
         clampSpeeds(body);
         launchedFromBlock_ = nullptr;
         graceTimer_ = 0.f;
