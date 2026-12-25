@@ -154,7 +154,7 @@ public:
             const bool usePartHitboxes = anim.isPhysicsDriven();
             CollisionHit hit = firstBodyContact(world, physicsStart, body.position,
                     body, physicsOrientationStart, body.orientation, facingYaw, usePartHitboxes,
-                    !anim.isPhysicsDriven(), true);
+                    !anim.isPhysicsDriven(), true, dt);
             const bool isDebouncedBlock = graceTimer_ > 0.f &&
                                           hit.block == launchedFromBlock_;
             if (hit.hit && !isDebouncedBlock) {
@@ -280,7 +280,7 @@ private:
                                   bool preferUpwardSupport = false,
                                   float frameDt = 0.f) const {
         if (!includePartHitboxes) {
-            return world.testCharacterSweep(start, end, body.radius, body.height);
+            return world.testCharacterSweep(start, end, body.radius, body.height, frameDt);
         }
         // While the avatar is physics-driven, its rotated body-part hitboxes
         // define contact. The upright capsule is only a fallback when no part
