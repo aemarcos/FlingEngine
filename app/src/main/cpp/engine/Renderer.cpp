@@ -858,20 +858,7 @@ void Renderer::drawAvatar(const Character& character, bool localPlayer) {
     // The exact generated 2D transparent PNG is mapped as a flat face decal.
     drawFaceDecal(root, headCenter);
     if (localPlayer) drawAvatarAccessory(root, headCenter);
-    if (!faceTexture_) {
-        const float faceZ = headRadius + 0.006f;
-        drawSphere(root, {-0.086f, headCenter.y + 0.048f, faceZ - 0.008f},
-                   {0.026f, 0.043f, 0.006f}, character.faceColor);
-        drawSphere(root, { 0.086f, headCenter.y + 0.048f, faceZ - 0.008f},
-                   {0.026f, 0.043f, 0.006f}, character.faceColor);
-        for (int i = 0; i <= 12; ++i) {
-            const float x = -0.108f + 0.018f * static_cast<float>(i);
-            const float nx = x / 0.108f;
-            const float y = headCenter.y - 0.112f + 0.056f * nx * nx;
-            const float z = std::sqrt(std::max(0.001f, headRadius * headRadius - x * x)) + 0.006f;
-            drawSphere(root, {x, y, z}, {0.012f, 0.014f, 0.005f}, character.faceColor);
-        }
-    }
+    // Eyes and smile are intentionally image-only: no 3D eye or mouth primitives.
 
 }
 
