@@ -153,7 +153,7 @@ public:
             const bool usePartHitboxes = anim.isPhysicsDriven();
             CollisionHit hit = firstBodyContact(world, physicsStart, body.position,
                     body, physicsOrientationStart, body.orientation, facingYaw, usePartHitboxes,
-                    !anim.isPhysicsDriven());
+                    !anim.isPhysicsDriven(), true);
             const bool isDebouncedBlock = graceTimer_ > 0.f &&
                                           hit.block == launchedFromBlock_;
             if (hit.hit && !isDebouncedBlock) {
@@ -211,7 +211,7 @@ public:
             // Get-up remains a physical contact phase, but movement input is
             // applied by Character before this resolver runs.
             CollisionHit hit = firstBodyContact(world, previousPosition, body.position,
-                    body, previousOrientation, body.orientation, facingYaw, true, true);
+                    body, previousOrientation, body.orientation, facingYaw, true, true, true);
             if (hit.hit) resolveContact(body, hit, true);
             launchedFromBlock_ = nullptr;
             graceTimer_ = 0.f;
@@ -275,7 +275,8 @@ private:
                                   const Orientation& startOrientation,
                                   const Orientation& endOrientation, float facingYaw,
                                   bool includePartHitboxes,
-                                  bool allowCapsuleSupportFallback) const {
+                                  bool allowCapsuleSupportFallback,
+                                  bool preferUpwardSupport = false) const {
         if (!includePartHitboxes) {
             return world.testCharacterSweep(start, end, body.radius, body.height);
         }
@@ -298,9 +299,16 @@ private:
             // Prefer an articulated body-part hit at the same swept time
             // over the enclosing capsule. This allows the torso to supply the
             // get-up lift while the capsule remains a fallback around the body.
+            const bool candidateSupport = partHit.contactNormal.y > 0.30f;
+            const bool bestSupport = best.contactNormal.y > 0.30f;
+            const bool preferCandidateSupport = preferUpwardSupport &&
+                    candidateSupport && !bestSupport;
+            const bool sameImpactTime =
+                    partHit.timeOfImpact <= best.timeOfImpact + 1e-4f;
             if (!best.hit || partHit.timeOfImpact < best.timeOfImpact - 1e-4f ||
-                (partHit.timeOfImpact <= best.timeOfImpact + 1e-4f &&
-                 (best.colliderId == 0 || partHit.penetration > best.penetration))) {
+                (sameImpactTime && (preferCandidateSupport ||
+                 ((!preferUpwardSupport || candidateSupport == bestSupport) &&
+                  (best.colliderId == 0 || partHit.penetration > best.penetration))))) {
                 best = partHit;
             }
         }
