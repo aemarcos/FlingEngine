@@ -1,5 +1,6 @@
 #pragma once
-#include <algorithm>\n#include <cmath>
+#include <algorithm>
+#include <cmath>
 
 namespace fling {
 
