@@ -1086,16 +1086,15 @@ void resolveCharacterContacts(GameState& gs, float dt) {
     // Online clients solve local avatar contacts against smoothed remote
     // avatars. The local player's Fling transition is then replicated through
     // the existing FlingEvent message.
-    FlingSystem remoteContactFling;
     for (size_t i = 0; i < gs.remotePlayers.size(); ++i) {
         Character& remote = gs.remotePlayers[i];
         resolveCharacterContact(gs.player, remote,
-                                gs.flingSystem, remoteContactFling, dt);
+                                gs.flingSystem, remote.remoteFlingPhysics(), dt);
         for (size_t j = i + 1; j < gs.remotePlayers.size(); ++j) {
-            FlingSystem firstRemoteContact;
-            FlingSystem secondRemoteContact;
-            resolveCharacterContact(remote, gs.remotePlayers[j],
-                                    firstRemoteContact, secondRemoteContact, dt);
+            Character& otherRemote = gs.remotePlayers[j];
+            resolveCharacterContact(remote, otherRemote,
+                                    remote.remoteFlingPhysics(),
+                                    otherRemote.remoteFlingPhysics(), dt);
         }
     }
 }
