@@ -23,7 +23,14 @@ struct RigidBody {
     void applyImpulse(const Vec3& impulse, const Vec3& contactPointOffset) {
         velocity += impulse * (1.f / mass);
         const Vec3 torque = Vec3::cross(contactPointOffset, impulse);
-        angularVelocity += torque * (1.f / mass);
+        // Approximate the R6 avatar as one rigid capsule. A scalar inertia keeps
+        // the angular response aligned with the real contact torque axis.
+        const float safeMass = std::max(0.01f, mass);
+        const float safeRadius = std::max(0.05f, radius);
+        const float safeHeight = std::max(height, safeRadius * 2.f);
+        const float inertia = std::max(0.01f,
+            safeMass * (safeHeight * safeHeight + 3.f * safeRadius * safeRadius) / 12.f);
+        angularVelocity += torque * (1.f / inertia);
     }
 
     void integrate(float dt, float gravity) {
