@@ -8,6 +8,8 @@
 
 namespace fling {
 
+constexpr float kMovingBlockSweepTimePrecisionSeconds = 0.0008f;
+
 enum class PrimitiveShape { Box, Sphere, Cylinder };
 
 struct Block {
@@ -23,8 +25,12 @@ struct Block {
     Vec3 angularVelocity{};
     Vec3 previousCenter{};
 
+    Vec3 pointVelocity(const Vec3& worldPoint, const Vec3& referenceCenter) const {
+        return linearVelocity + Vec3::cross(angularVelocity, worldPoint - referenceCenter);
+    }
+
     Vec3 pointVelocity(const Vec3& worldPoint) const {
-        return linearVelocity + Vec3::cross(angularVelocity, worldPoint - center);
+        return pointVelocity(worldPoint, center);
     }
 };
 
@@ -35,6 +41,7 @@ struct CollisionHit {
     Vec3 contactNormal{0.f, 1.f, 0.f};
     float penetration = 0.f;
     float timeOfImpact = 1.f;
+    Vec3 blockCenterAtImpact{};
     int colliderId = 0;
     const Block* block = nullptr;
 };
@@ -224,12 +231,14 @@ public:
         return best;
     }
 
-    // Sweep the sphere relative to each block's motion. A moving block can no
-    // longer teleport through the avatar between the old and new block poses.
+    // Sweep the sphere relative to each block's motion. First locate the
+    // contact spatially, then refine time-of-impact to at most 0.8 ms.
     CollisionHit testSphereSweep(const Vec3& start, const Vec3& end,
-                                 float radius, int colliderId = 0) const {
+                                 float radius, int colliderId = 0,
+                                 float frameDt = 0.f) const {
         CollisionHit best;
         const float stepLength = std::max(0.025f, std::max(0.02f, radius * 0.35f));
+        const float safeFrameDt = std::max(0.f, frameDt);
         for (const auto& block : blocks_) {
             if (!block.collidable) continue;
             const Vec3 relativeStart = start - block.previousCenter;
@@ -237,17 +246,46 @@ public:
             const Vec3 relativeTravel = relativeEnd - relativeStart;
             const int steps = std::max(1, std::min(256,
                     static_cast<int>(std::ceil(relativeTravel.length() / stepLength))));
+            float previousT = 0.f;
             for (int i = 0; i <= steps; ++i) {
-                const float t = static_cast<float>(i) / static_cast<float>(steps);
+                float t = static_cast<float>(i) / static_cast<float>(steps);
                 CollisionHit hit = sphereCollisionAgainstBlock(
                         relativeStart + relativeTravel * t, radius, colliderId,
                         block, Vec3{});
-                if (!hit.hit) continue;
+                if (!hit.hit) {
+                    previousT = t;
+                    continue;
+                }
+
+                if (safeFrameDt > 0.f && i > 0) {
+                    float low = previousT;
+                    float high = t;
+                    while ((high - low) * safeFrameDt >
+                           kMovingBlockSweepTimePrecisionSeconds) {
+                        const float middle = (low + high) * 0.5f;
+                        CollisionHit middleHit = sphereCollisionAgainstBlock(
+                                relativeStart + relativeTravel * middle, radius,
+                                colliderId, block, Vec3{});
+                        if (middleHit.hit) {
+                            high = middle;
+                            hit = middleHit;
+                        } else {
+                            low = middle;
+                        }
+                    }
+                    t = high;
+                    hit = sphereCollisionAgainstBlock(
+                            relativeStart + relativeTravel * t, radius,
+                            colliderId, block, Vec3{});
+                    if (!hit.hit) continue;
+                }
+
                 const Vec3 blockCenterAtImpact =
                         Vec3::lerp(block.previousCenter, block.center, t);
                 hit.contactPoint += blockCenterAtImpact;
                 hit.centerPosition = Vec3::lerp(start, end, t);
                 hit.timeOfImpact = t;
+                hit.blockCenterAtImpact = blockCenterAtImpact;
                 if (!best.hit || t < best.timeOfImpact) best = hit;
                 break;
             }
@@ -269,12 +307,14 @@ public:
         return best;
     }
 
-    // Sweep against each block in its moving reference frame. Both ordinary
-    // capsules and articulated Fling-part spheres therefore see fast movers.
+    // Sweep the upright capsule in each block's moving reference frame and
+    // refine the first time of impact to at most 0.8 ms.
     CollisionHit testCharacterSweep(const Vec3& start, const Vec3& end,
-                                    float charRadius, float charHeight = 0.f) const {
+                                    float charRadius, float charHeight = 0.f,
+                                    float frameDt = 0.f) const {
         CollisionHit best;
         const float stepLength = std::max(0.035f, charRadius * 0.40f);
+        const float safeFrameDt = std::max(0.f, frameDt);
         for (const auto& block : blocks_) {
             if (!block.collidable) continue;
             const Vec3 relativeStart = start - block.previousCenter;
@@ -282,17 +322,46 @@ public:
             const Vec3 relativeTravel = relativeEnd - relativeStart;
             const int steps = std::max(1, std::min(256,
                     static_cast<int>(std::ceil(relativeTravel.length() / stepLength))));
+            float previousT = 0.f;
             for (int i = 0; i <= steps; ++i) {
-                const float t = static_cast<float>(i) / static_cast<float>(steps);
+                float t = static_cast<float>(i) / static_cast<float>(steps);
                 CollisionHit hit = characterCollisionAgainstBlock(
                         relativeStart + relativeTravel * t, charRadius,
                         charHeight, block, Vec3{});
-                if (!hit.hit) continue;
+                if (!hit.hit) {
+                    previousT = t;
+                    continue;
+                }
+
+                if (safeFrameDt > 0.f && i > 0) {
+                    float low = previousT;
+                    float high = t;
+                    while ((high - low) * safeFrameDt >
+                           kMovingBlockSweepTimePrecisionSeconds) {
+                        const float middle = (low + high) * 0.5f;
+                        CollisionHit middleHit = characterCollisionAgainstBlock(
+                                relativeStart + relativeTravel * middle, charRadius,
+                                charHeight, block, Vec3{});
+                        if (middleHit.hit) {
+                            high = middle;
+                            hit = middleHit;
+                        } else {
+                            low = middle;
+                        }
+                    }
+                    t = high;
+                    hit = characterCollisionAgainstBlock(
+                            relativeStart + relativeTravel * t, charRadius,
+                            charHeight, block, Vec3{});
+                    if (!hit.hit) continue;
+                }
+
                 const Vec3 blockCenterAtImpact =
                         Vec3::lerp(block.previousCenter, block.center, t);
                 hit.contactPoint += blockCenterAtImpact;
                 hit.centerPosition = Vec3::lerp(start, end, t);
                 hit.timeOfImpact = t;
+                hit.blockCenterAtImpact = blockCenterAtImpact;
                 if (!best.hit || t < best.timeOfImpact) best = hit;
                 break;
             }
@@ -346,6 +415,7 @@ private:
         hit.contactNormal = normal;
         hit.penetration = penetration;
         hit.colliderId = colliderId;
+        hit.blockCenterAtImpact = blockCenter;
         hit.block = &block;
         return hit;
     }
@@ -393,6 +463,7 @@ private:
         hit.centerPosition = charPos;
         hit.contactNormal = distance > 1e-5f ? diff * (1.f / distance) : Vec3{0.f, 1.f, 0.f};
         hit.penetration = charRadius - distance;
+        hit.blockCenterAtImpact = blockCenter;
         hit.block = &block;
         return hit;
     }
