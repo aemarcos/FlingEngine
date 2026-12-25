@@ -410,6 +410,23 @@ private:
 
         const Vec3 worldUp{0.f, 1.f, 0.f};
         Vec3 currentUp = body.orientation.rotateVector(worldUp).normalized();
+
+        // Airborne Fling keeps its gentle righting spring. Once a tilted body
+        // has real block support, stop fighting the contact torque: the avatar
+        // should topple naturally instead of freezing at a small forward lean.
+        if (state == AnimState::Flinging) {
+            float supportTop = 0.f;
+            const float feetY = body.position.y - body.height * 0.5f;
+            const bool nearSupport =
+                world.findSupportHeightBelow(body.position.x, body.position.z,
+                    body.radius, feetY, supportTop, nullptr, 0.18f) &&
+                std::fabs(feetY - supportTop) <= 0.28f;
+            const float uprightAlignment = std::clamp(
+                Vec3::dot(currentUp, worldUp), -1.f, 1.f);
+            const float tiltAngle = std::acos(uprightAlignment);
+            if (nearSupport && tiltAngle >= kFlingToppleAngleRadians) return;
+        }
+
         Vec3 restoringAxis = Vec3::cross(currentUp, worldUp);
         if (restoringAxis.length() < 1e-4f && Vec3::dot(currentUp, worldUp) < 0.f) {
             // Exactly upside down has no unique shortest correction axis.
