@@ -40,6 +40,9 @@ assert.match(activity, /nativeSetAvatarAccessory\(mesh\.vertices, mesh\.indices,
 assert.match(renderer, /void Renderer::drawDefaultAvatar\(/);
 assert.match(renderer, /drawDefaultAvatar\(staticRoot\)/);
 assert.match(renderer, /drawFaceDecal\(staticRoot/);
+assert.match(renderer, /void Renderer::drawFaceDecal/);
+assert.doesNotMatch(renderer, /if \(!faceTexture_\)/);
+assert.doesNotMatch(renderer, /drawSphere\(root, \{-0\.086f/);
 assert.match(renderer, /glDisable\(GL_CULL_FACE\)/);
 assert.match(renderer, /drawAvatarAccessory\(staticRoot, \{0\.f, 0\.91f, 0\.f\}\)/);
 assert.match(renderer, /character\.rigidWorldMatrix\(\)/);
