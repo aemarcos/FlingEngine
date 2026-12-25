@@ -6,7 +6,7 @@ namespace fling {
 enum class AnimState {
     Normal,     // idle/walk/run, driven by player input as usual
     Flinging,   // STIFF — body is a single rigid piece tumbling through the air/ground
-    GettingUp,  // short recovery animation, no player control yet
+    GettingUp,  // faster recovery animation, no player control yet
 };
 
 // Drives which animation clip plays and how long the character stays "tiesa" (stiff)
@@ -15,7 +15,7 @@ enum class AnimState {
 class AnimationController {
 public:
     explicit AnimationController(float stiffDurationSeconds = 3.0f,
-                                  float getUpDurationSeconds = 0.8f)
+                                  float getUpDurationSeconds = 0.55f)
         : stiffDuration_(stiffDurationSeconds), getUpDuration_(getUpDurationSeconds) {}
 
     void triggerFling() {

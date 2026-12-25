@@ -37,16 +37,17 @@ const impactPhysics = client.slice(impactStart, impactEnd);
 assert.match(impactPhysics, /calculateHeadPressurePose\(impact\)/);
 assert.match(impactPhysics, /avatar\.bodyPivot\.rotation\.set\(/);
 assert.match(impactPhysics, /avatar\.bodyPivot\.position\.set\(impact\.offsetX, 1\.9 \+ impact\.offsetY, impact\.offsetZ\)/);
-assert.match(impactPhysics, /translationStiffness = holdingWallPose \? 7\.5 : 25/);
+assert.match(impactPhysics, /translationStiffness = holdingWallPose \? 10 : 32/);
 
 const helperStart = client.indexOf('function applyWholeAvatarPressureImpulse(');
 const helperEnd = client.indexOf('function updateHeadImpactPhysics(', helperStart);
 assert.ok(helperStart >= 0 && helperEnd > helperStart, 'shared impulse helper exists');
 const pressureHelper = client.slice(helperStart, helperEnd);
-assert.match(pressureHelper, /state\.vx = THREE\.MathUtils\.clamp\(state\.vx \+ pitch \* springScale \* 1\.08/);
+assert.match(pressureHelper, /state\.vx = THREE\.MathUtils\.clamp\(state\.vx \+ pitch \* springScale \* 1\.08 \* stabilizerScale/);
 assert.match(pressureHelper, /avatar\.contactVelocity\.x/);
 assert.match(pressureHelper, /avatar\.contactVelocity\.z/);
 assert.match(pressureHelper, /state\.offsetVX/);
+assert.match(pressureHelper, /stabilizerScale/);
 
 const collisionStart = client.indexOf('function applyOldSpringCollisionImpulse(');
 const collisionEnd = client.indexOf('function resolveBlockVelocityImpact(', collisionStart);
@@ -59,6 +60,15 @@ assert.match(collision, /bodyTorque\.x \* 2\.35/);
 assert.match(collision, /bodyTorque\.z \* 2\.35/);
 assert.match(collision, /recoilY: normalWorld\.y \* magnitude \* 0\.58/);
 assert.match(collision, /applyWholeAvatarPressureImpulse\(avatar/);
+
+const playerContactStart = client.indexOf('function resolveLocalPlayerContacts(');
+const playerContactEnd = client.indexOf('// A standing avatar can use another upright avatar', playerContactStart);
+assert.ok(playerContactStart >= 0 && playerContactEnd > playerContactStart, 'player contact stabilizer exists');
+const playerContact = client.slice(playerContactStart, playerContactEnd);
+assert.match(playerContact, /playerContactCooldowns/);
+assert.match(playerContact, /applyWholeAvatarPressureImpulse\(avatar/);
+assert.match(playerContact, /applyWholeAvatarPressureImpulse\(other/);
+assert.match(playerContact, /stabilizerScale: 0\.52/);
 
 const handlerStart = client.indexOf("target.on('player:head-bump', (impact = {}) => {");
 const handlerEnd = client.indexOf("target.on('player:body-pressure'", handlerStart);

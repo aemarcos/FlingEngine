@@ -1,4 +1,5 @@
 #pragma once
+#include <algorithm>
 #include <cmath>
 
 namespace fling {
@@ -42,20 +43,57 @@ struct Vec3 {
     }
 };
 
-// Axis-angle rotation state used for the character's "no-joints" rigid orientation.
-// Because the character has no articulated bones, its whole body is represented
-// by a single rotating rigid frame (quaternion-lite: axis + angle in radians).
+// Axis-angle view of a rigid orientation. Each step composes quaternions,
+// so changing angular velocity cannot make the spin axis drift by linear blending.
 struct Orientation {
     Vec3 axis{0.f, 1.f, 0.f};
     float angleRad = 0.f;
 
     void integrate(const Vec3& angularVelocity, float dt) {
-        float omega = angularVelocity.length();
-        if (omega < 1e-5f) return;
-        // Blend the current spin axis toward the new one and accumulate angle.
-        Vec3 newAxis = angularVelocity.normalized();
-        axis = Vec3::lerp(axis, newAxis, 0.5f).normalized();
-        angleRad += omega * dt;
+        const float omega = angularVelocity.length();
+        const float safeDt = std::max(0.f, dt);
+        if (omega < 1e-5f || safeDt <= 0.f) return;
+
+        const Vec3 currentAxis = axis.normalized();
+        const float currentHalf = angleRad * 0.5f;
+        const float currentSin = std::sin(currentHalf);
+        const float cx = currentAxis.x * currentSin;
+        const float cy = currentAxis.y * currentSin;
+        const float cz = currentAxis.z * currentSin;
+        const float cw = std::cos(currentHalf);
+
+        const Vec3 deltaAxis = angularVelocity * (1.f / omega);
+        const float deltaHalf = omega * safeDt * 0.5f;
+        const float deltaSin = std::sin(deltaHalf);
+        const float dx = deltaAxis.x * deltaSin;
+        const float dy = deltaAxis.y * deltaSin;
+        const float dz = deltaAxis.z * deltaSin;
+        const float dw = std::cos(deltaHalf);
+
+        // World-space angular velocity: delta quaternion is left-multiplied.
+        const float nx = dw * cx + dx * cw + dy * cz - dz * cy;
+        const float ny = dw * cy - dx * cz + dy * cw + dz * cx;
+        const float nz = dw * cz + dx * cy - dy * cx + dz * cw;
+        const float nw = dw * cw - dx * cx - dy * cy - dz * cz;
+        const float qLength = std::sqrt(nx * nx + ny * ny + nz * nz + nw * nw);
+        if (qLength < 1e-6f) {
+            axis = deltaAxis;
+            angleRad = 0.f;
+            return;
+        }
+
+        const float qx = nx / qLength;
+        const float qy = ny / qLength;
+        const float qz = nz / qLength;
+        const float qw = std::max(-1.f, std::min(1.f, nw / qLength));
+        const float sinHalf = std::sqrt(std::max(0.f, 1.f - qw * qw));
+        if (sinHalf < 1e-6f) {
+            axis = deltaAxis;
+            angleRad = 0.f;
+            return;
+        }
+        axis = Vec3{qx / sinHalf, qy / sinHalf, qz / sinHalf}.normalized();
+        angleRad = 2.f * std::acos(qw);
     }
 };
 

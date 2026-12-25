@@ -4544,8 +4544,10 @@ function updateAvatarBalance(avatar, dt) {
   state.lastVelocity.copy(localVelocity);
   const targetPitch = THREE.MathUtils.clamp(-localVelocity.z * 0.012 - acceleration.z * 0.0012, -0.20, 0.20);
   const targetRoll = THREE.MathUtils.clamp(localVelocity.x * 0.010 + acceleration.x * 0.0012, -0.18, 0.18);
-  const stiffness = avatar.grounded ? 42 : 25;
-  const damping = avatar.grounded ? 10.5 : 7.5;
+  // A firmer, near-critically-damped spring resists unwanted rotation
+  // on player contact and returns the avatar upright sooner.
+  const stiffness = avatar.grounded ? 64 : 36;
+  const damping = avatar.grounded ? 15.5 : 11.5;
   state.pitchVelocity += ((targetPitch - state.pitch) * stiffness - state.pitchVelocity * damping) * step;
   state.rollVelocity += ((targetRoll - state.roll) * stiffness - state.rollVelocity * damping) * step;
   state.pitch = THREE.MathUtils.clamp(state.pitch + state.pitchVelocity * step, -0.22, 0.22);
@@ -5077,6 +5079,7 @@ function applyWholeAvatarPressureImpulse(avatar, impact = {}) {
   const pressureLoad = THREE.MathUtils.clamp(read(impact.pressureLoad, avatar.headImpact?.pressureLoad || 0), 0, 1.5);
   const pressureFactor = THREE.MathUtils.clamp(read(impact.pressureFactor, 1 + pressureLoad * 0.30), 1, 1.45);
   const springScale = THREE.MathUtils.clamp(factor * pressureFactor, 0.7, 2.8);
+  const stabilizerScale = THREE.MathUtils.clamp(read(impact.stabilizerScale, 1), 0.35, 1);
   const pitch = THREE.MathUtils.clamp(read(impact.pitchImpulse), -8.5, 8.5);
   const roll = THREE.MathUtils.clamp(read(impact.rollImpulse), -8.5, 8.5);
   const yaw = THREE.MathUtils.clamp(read(impact.yawImpulse), -8.5, 8.5);
@@ -5104,9 +5107,9 @@ function applyWholeAvatarPressureImpulse(avatar, impact = {}) {
   // A contact changes the angular velocity of the complete R6 assembly.
   // The gain is deliberately stronger than the small local joint flex below:
   // torso, head, arms and legs must visibly react as one connected character.
-  state.vx = THREE.MathUtils.clamp(state.vx + pitch * springScale * 1.08, -15, 15);
-  state.vz = THREE.MathUtils.clamp(state.vz + roll * springScale * 1.08, -14, 14);
-  state.vyaw = THREE.MathUtils.clamp(state.vyaw + yaw * springScale * 0.82, -12, 12);
+  state.vx = THREE.MathUtils.clamp(state.vx + pitch * springScale * 1.08 * stabilizerScale, -15, 15);
+  state.vz = THREE.MathUtils.clamp(state.vz + roll * springScale * 1.08 * stabilizerScale, -14, 14);
+  state.vyaw = THREE.MathUtils.clamp(state.vyaw + yaw * springScale * 0.82 * stabilizerScale, -12, 12);
 
   // Translate the shared assembly as well as rotating it. Convert the world
   // recoil to the avatar's local yaw frame for the centre-of-mass spring.
@@ -5165,9 +5168,9 @@ function updateHeadImpactPhysics(dt) {
       impact.vz *= damping;
       impact.vyaw *= damping;
     } else {
-      impact.vx += (-impact.x * 22 - impact.vx * 4.4) * step;
-      impact.vz += (-impact.z * 22 - impact.vz * 4.4) * step;
-      impact.vyaw += (-impact.yaw * 7.5 - impact.vyaw * 2.8) * step;
+      impact.vx += (-impact.x * 30 - impact.vx * 8.0) * step;
+      impact.vz += (-impact.z * 30 - impact.vz * 8.0) * step;
+      impact.vyaw += (-impact.yaw * 10 - impact.vyaw * 5.0) * step;
     }
     const maxPitch = impact.maxPitch || 0.82;
     const maxRoll = impact.maxRoll || 0.72;
@@ -5181,8 +5184,8 @@ function updateHeadImpactPhysics(dt) {
     // character centre of mass while the network/physics root stays at the feet.
     // During sustained wall contact keep the centre-of-mass displacement
     // loaded instead of instantly springing the body back to its old position.
-    const translationStiffness = holdingWallPose ? 7.5 : 25;
-    const translationDamping = holdingWallPose ? 3.8 : 7.4;
+    const translationStiffness = holdingWallPose ? 10 : 32;
+    const translationDamping = holdingWallPose ? 4.8 : 9.0;
     impact.offsetVX += (-impact.offsetX * translationStiffness - impact.offsetVX * translationDamping) * step;
     impact.offsetVY += (-impact.offsetY * (translationStiffness + 3) - impact.offsetVY * (translationDamping + 0.5)) * step;
     impact.offsetVZ += (-impact.offsetZ * translationStiffness - impact.offsetVZ * translationDamping) * step;
@@ -5250,6 +5253,7 @@ function resolveLocalPlayerContacts(avatar, fromX, fromZ, nextX, nextZ, dt) {
   let z = nextZ;
   let contacted = false;
   const ownScale = avatar.scale || 1;
+  const now = performance.now();
   for (let pass = 0; pass < 2; pass += 1) {
     for (const other of remotePlayers.values()) {
       if (!other || other.knockedDown || other.activeFling) continue;
@@ -5282,6 +5286,70 @@ function resolveLocalPlayerContacts(avatar, fromX, fromZ, nextX, nextZ, dt) {
       const nx = dx / distance;
       const nz = dz / distance;
       const previousDistance = Math.hypot(fromX - otherPosition.x, fromZ - otherPosition.z);
+      const penetration = Math.max(0, radius - distance);
+
+      // Apply one bounded spring impulse per pair cooldown, not once per frame.
+      // Both avatars react around their centre of mass, while the stronger
+      // balance spring prevents a normal bump from spinning either character.
+      avatar.playerContactCooldowns ||= new Map();
+      const contactKey = String(other.id || 'remote-player');
+      const lastContact = avatar.playerContactCooldowns.get(contactKey) || 0;
+      if (now - lastContact >= 190) {
+        const otherVelocity = other.velocity?.clone?.() || new THREE.Vector3();
+        const relativeVelocity = (avatar.velocity?.clone?.() || new THREE.Vector3()).sub(otherVelocity);
+        const closingSpeed = THREE.MathUtils.clamp(
+          -(relativeVelocity.x * nx + relativeVelocity.z * nz), 0, 12
+        );
+        if (closingSpeed >= 0.30 || penetration >= 0.055) {
+          avatar.playerContactCooldowns.set(contactKey, now);
+          if (avatar.playerContactCooldowns.size > 48) {
+            for (const [key, at] of avatar.playerContactCooldowns) {
+              if (now - at > 1800) avatar.playerContactCooldowns.delete(key);
+            }
+          }
+          const strength = THREE.MathUtils.clamp(0.28 + closingSpeed * 0.13 + penetration * 0.42, 0.28, 1.25);
+          const localLever = new THREE.Vector3(0, 0.46 * ownScale, 0);
+          const remoteLever = new THREE.Vector3(0, 0.46 * otherScale, 0);
+          const localForce = new THREE.Vector3(nx, 0, nz).multiplyScalar(strength);
+          const remoteForce = localForce.clone().negate();
+          const localTorque = new THREE.Vector3().crossVectors(localLever, localForce);
+          const remoteTorque = new THREE.Vector3().crossVectors(remoteLever, remoteForce);
+          applyWholeAvatarPressureImpulse(avatar, {
+            pitchImpulse: THREE.MathUtils.clamp(localTorque.x * 0.72, -2.4, 2.4),
+            rollImpulse: THREE.MathUtils.clamp(localTorque.z * 0.72, -2.4, 2.4),
+            yawImpulse: THREE.MathUtils.clamp(localTorque.y * 0.42, -1.4, 1.4),
+            recoilX: nx * strength * 0.12,
+            recoilZ: nz * strength * 0.12,
+            impactFactor: 0.78,
+            pressureLoad: 0.12,
+            pressureFactor: 1,
+            stabilizerScale: 0.52,
+            holdMs: 160
+          });
+          applyWholeAvatarPressureImpulse(other, {
+            pitchImpulse: THREE.MathUtils.clamp(remoteTorque.x * 0.72, -2.4, 2.4),
+            rollImpulse: THREE.MathUtils.clamp(remoteTorque.z * 0.72, -2.4, 2.4),
+            yawImpulse: THREE.MathUtils.clamp(remoteTorque.y * 0.42, -1.4, 1.4),
+            recoilX: -nx * strength * 0.12,
+            recoilZ: -nz * strength * 0.12,
+            impactFactor: 0.78,
+            pressureLoad: 0.12,
+            pressureFactor: 1,
+            stabilizerScale: 0.52,
+            holdMs: 160
+          });
+          if (avatar.headImpact) {
+            avatar.headImpact.vx *= 0.78;
+            avatar.headImpact.vz *= 0.78;
+            avatar.headImpact.vyaw *= 0.82;
+          }
+          if (other.headImpact) {
+            other.headImpact.vx *= 0.78;
+            other.headImpact.vz *= 0.78;
+            other.headImpact.vyaw *= 0.82;
+          }
+        }
+      }
 
       if (previousDistance >= radius - 0.015) {
         // Swept contact: project the attempted step to the avatar boundary,

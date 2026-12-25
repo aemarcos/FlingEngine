@@ -76,6 +76,23 @@ int main() {
     assert(cornerDrop.body.velocity.y > 10.f);
     assert(cornerDrop.body.angularVelocity.length() > 5.f);
 
+    // Constant angular velocity must preserve its physical axis over time.
+    Orientation orientation;
+    const Vec3 expectedAxis = Vec3{1.f, 2.f, 3.f}.normalized();
+    for (int i = 0; i < 120; ++i) orientation.integrate(expectedAxis * 1.0f, 1.f / 120.f);
+    assert(Vec3::dot(orientation.axis, expectedAxis) > 0.999f);
+    assert(std::fabs(orientation.angleRad - 1.f) < 0.01f);
+
+    // Recovery is shorter than the previous 0.8-second get-up window.
+    AnimationController recovery;
+    recovery.triggerFling();
+    recovery.update(3.0f);
+    assert(recovery.state() == AnimState::GettingUp);
+    recovery.update(0.54f);
+    assert(recovery.state() == AnimState::GettingUp);
+    recovery.update(0.02f);
+    assert(recovery.state() == AnimState::Normal);
+
     // Repeated floor contacts consume bounce energy until the body settles.
     PhysicsWorld bounceWorld;
     Block bounceFloor;
