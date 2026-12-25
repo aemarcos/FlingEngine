@@ -791,7 +791,10 @@ void android_main(struct android_app* app) {
             gs.previousAnimState = AnimState::Normal;
         }
 
-        for (Character& remote : gs.remotePlayers) remote.updateRemoteVisual(dt);
+        for (Character& remote : gs.remotePlayers) {
+            remote.updateRemoteVisual(dt);
+            gs.player.resolvePlayerContact(remote, dt);
+        }
 
         if (gs.player.anim.state() == AnimState::Flinging && gs.previousAnimState != AnimState::Flinging && gs.net.isConnected()) {
             gs.net.send({proto::MsgType::FlingEvent, gs.player.playerName});
