@@ -60,6 +60,12 @@ struct Orientation {
                safeAxis * (Vec3::dot(safeAxis, value) * (1.f - cosine));
     }
 
+    Vec3 inverseRotateVector(const Vec3& value) const {
+        Orientation inverse = *this;
+        inverse.angleRad = -inverse.angleRad;
+        return inverse.rotateVector(value);
+    }
+
     // Integrate world-space angular velocity by quaternion composition, then
     // store the result as axis-angle for the existing renderer API.
     void integrate(const Vec3& angularVelocity, float dt) {
