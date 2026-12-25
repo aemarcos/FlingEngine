@@ -20,18 +20,43 @@ struct RigidBody {
     float radius = 0.35f;
     float height = 1.7f;
 
-    void applyAngularImpulse(const Vec3& impulse, const Vec3& contactPointOffset) {
+    Vec3 inverseInertiaWorld(const Vec3& worldTorque) const {
         const float safeMass = std::max(0.01f, mass);
         const float safeRadius = std::max(0.01f, radius);
         const float safeHeight = std::max(height, safeRadius * 2.f);
+        // Capsule-like R6 body inertia in its own local frame.
         const float transverseInertia = std::max(0.01f,
                 safeMass * (3.f * safeRadius * safeRadius + safeHeight * safeHeight) / 12.f);
         const float verticalInertia = std::max(0.01f,
                 0.5f * safeMass * safeRadius * safeRadius);
+        const Vec3 localTorque = orientation.inverseRotateVector(worldTorque);
+        const Vec3 localAngularChange{
+            localTorque.x / transverseInertia,
+            localTorque.y / verticalInertia,
+            localTorque.z / transverseInertia
+        };
+        return orientation.rotateVector(localAngularChange);
+    }
+
+    Vec3 pointVelocity(const Vec3& contactPointOffset) const {
+        return velocity + Vec3::cross(angularVelocity, contactPointOffset);
+    }
+
+    float inverseEffectiveMass(const Vec3& contactPointOffset,
+                               const Vec3& worldDirection) const {
+        const Vec3 direction = worldDirection.normalized();
+        if (direction.length() < 1e-6f) return 0.f;
+        const Vec3 angularChange = inverseInertiaWorld(
+                Vec3::cross(contactPointOffset, direction));
+        const Vec3 pointVelocityChange = Vec3::cross(angularChange, contactPointOffset);
+        const float inverseLinearMass = 1.f / std::max(0.01f, mass);
+        return std::max(0.0001f,
+                inverseLinearMass + Vec3::dot(direction, pointVelocityChange));
+    }
+
+    void applyAngularImpulse(const Vec3& impulse, const Vec3& contactPointOffset) {
         const Vec3 angularImpulse = Vec3::cross(contactPointOffset, impulse);
-        angularVelocity.x += angularImpulse.x / transverseInertia;
-        angularVelocity.y += angularImpulse.y / verticalInertia;
-        angularVelocity.z += angularImpulse.z / transverseInertia;
+        angularVelocity += inverseInertiaWorld(angularImpulse);
     }
 
     void applyImpulse(const Vec3& impulse, const Vec3& contactPointOffset) {

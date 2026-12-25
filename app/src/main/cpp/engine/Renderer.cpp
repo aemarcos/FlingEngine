@@ -677,10 +677,12 @@ void Renderer::drawAvatarAccessory(const Mat4& root, const Vec3& headCenter) {
     glBindVertexArray(0);
 }
 
-void Renderer::drawFaceDecal(const Mat4& root, const Vec3& headCenter) {
+void Renderer::drawFaceDecal(const Mat4& root, const Vec3& headCenter,
+                             float surfaceZ, const Vec3& decalScale) {
     if (!faceTexture_ || faceProgram_ == 0 || faceVao_ == 0) return;
-    Mat4 model = Mat4::multiply(root, Mat4::translation({headCenter.x, headCenter.y, 0.266f}));
-    model = Mat4::multiply(model, scaleMatrix({0.34f, 0.34f, 1.f}));
+    Mat4 model = Mat4::multiply(root,
+            Mat4::translation({headCenter.x, headCenter.y, surfaceZ}));
+    model = Mat4::multiply(model, scaleMatrix(decalScale));
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glUseProgram(faceProgram_);
@@ -731,6 +733,10 @@ void Renderer::drawAvatar(const Character& character, bool localPlayer) {
     if (defaultAvatarVao_ && defaultAvatarIndexCount_ > 0) {
         const Mat4 staticRoot = character.rigidWorldMatrix();
         drawDefaultAvatar(staticRoot);
+        // The default mesh is geometry-only; keep its classic face as the
+        // generated transparent 2D image mapped flat onto the front of the head.
+        drawFaceDecal(staticRoot, {0.f, 0.91f, 0.f}, 0.337f,
+                      {0.32f, 0.30f, 1.f});
         drawDefaultAvatarTool(staticRoot, character);
         if (localPlayer) drawAvatarAccessory(staticRoot, {0.f, 0.91f, 0.f});
         return;
@@ -852,20 +858,7 @@ void Renderer::drawAvatar(const Character& character, bool localPlayer) {
     // The exact generated 2D transparent PNG is mapped as a flat face decal.
     drawFaceDecal(root, headCenter);
     if (localPlayer) drawAvatarAccessory(root, headCenter);
-    if (!faceTexture_) {
-        const float faceZ = headRadius + 0.006f;
-        drawSphere(root, {-0.086f, headCenter.y + 0.048f, faceZ - 0.008f},
-                   {0.026f, 0.043f, 0.006f}, character.faceColor);
-        drawSphere(root, { 0.086f, headCenter.y + 0.048f, faceZ - 0.008f},
-                   {0.026f, 0.043f, 0.006f}, character.faceColor);
-        for (int i = 0; i <= 12; ++i) {
-            const float x = -0.108f + 0.018f * static_cast<float>(i);
-            const float nx = x / 0.108f;
-            const float y = headCenter.y - 0.112f + 0.056f * nx * nx;
-            const float z = std::sqrt(std::max(0.001f, headRadius * headRadius - x * x)) + 0.006f;
-            drawSphere(root, {x, y, z}, {0.012f, 0.014f, 0.005f}, character.faceColor);
-        }
-    }
+    // Eyes and smile are intentionally image-only: no 3D eye or mouth primitives.
 
 }
 

@@ -57,46 +57,60 @@ inline CharacterContactResult resolveCharacterContact(
     }
     const Vec3 normal = separation * (1.f / distance); // from second character toward first
 
-    const float invMassFirst = 1.f / std::max(0.01f, first.body.mass);
-    const float invMassSecond = 1.f / std::max(0.01f, second.body.mass);
-    const float invMassSum = invMassFirst + invMassSecond;
-
     // Correct most of the overlap without a visible snap; leave a tiny slop
     // to stop numerical jitter when several characters are packed together.
+    const float inverseLinearMassFirst = 1.f / std::max(0.01f, first.body.mass);
+    const float inverseLinearMassSecond = 1.f / std::max(0.01f, second.body.mass);
+    const float inverseLinearMassSum = inverseLinearMassFirst + inverseLinearMassSecond;
     const float correction = std::max(0.f, penetration - 0.006f) * 0.82f;
-    first.body.position += normal * (correction * invMassFirst / invMassSum);
-    second.body.position -= normal * (correction * invMassSecond / invMassSum);
-
-    Vec3 relativeVelocity = first.body.velocity - second.body.velocity;
-    const float normalVelocity = Vec3::dot(relativeVelocity, normal);
-    const float closingSpeed = std::max(0.f, -normalVelocity);
-    result.closingSpeed = closingSpeed;
+    first.body.position += normal * (correction * inverseLinearMassFirst / inverseLinearMassSum);
+    second.body.position -= normal * (correction * inverseLinearMassSecond / inverseLinearMassSum);
 
     const Vec3 contactPoint{
         (first.body.position.x + second.body.position.x) * 0.5f,
         (first.body.position.y + second.body.position.y) * 0.5f,
         (first.body.position.z + second.body.position.z) * 0.5f
     };
+    const Vec3 firstOffset = contactPoint - first.body.position;
+    const Vec3 secondOffset = contactPoint - second.body.position;
+    Vec3 relativeVelocity = first.body.pointVelocity(firstOffset) -
+                            second.body.pointVelocity(secondOffset);
+    const float normalVelocity = Vec3::dot(relativeVelocity, normal);
+    const float closingSpeed = std::max(0.f, -normalVelocity);
+    result.closingSpeed = closingSpeed;
 
     float normalImpulseMagnitude = 0.f;
     if (normalVelocity < 0.f) {
         constexpr float RESTITUTION = 0.14f;
-        normalImpulseMagnitude = -(1.f + RESTITUTION) * normalVelocity / invMassSum;
+        const float inverseNormalMass =
+                first.body.inverseEffectiveMass(firstOffset, normal) +
+                second.body.inverseEffectiveMass(secondOffset, normal);
+        normalImpulseMagnitude = -(1.f + RESTITUTION) * normalVelocity /
+                std::max(0.0001f, inverseNormalMass);
         const Vec3 normalImpulse = normal * normalImpulseMagnitude;
-        first.body.applyImpulse(normalImpulse, contactPoint - first.body.position);
-        second.body.applyImpulse(-normalImpulse, contactPoint - second.body.position);
+        first.body.applyImpulse(normalImpulse, firstOffset);
+        second.body.applyImpulse(-normalImpulse, secondOffset);
 
-        // Coulomb-style friction stops avatars skating through one another.
-        relativeVelocity = first.body.velocity - second.body.velocity;
-        const Vec3 tangentVelocity = relativeVelocity - normal * Vec3::dot(relativeVelocity, normal);
+        // Recompute surface speeds after the normal impulse, including each
+        // avatar's angular velocity at the actual point where the bodies touch.
+        relativeVelocity = first.body.pointVelocity(firstOffset) -
+                           second.body.pointVelocity(secondOffset);
+        const Vec3 tangentVelocity =
+                relativeVelocity - normal * Vec3::dot(relativeVelocity, normal);
         const float tangentSpeed = tangentVelocity.length();
         if (tangentSpeed > 1e-4f) {
             const Vec3 tangent = tangentVelocity * (1.f / tangentSpeed);
-            const float frictionMagnitude = std::min(
-                    tangentSpeed / invMassSum, normalImpulseMagnitude * 0.34f);
-            const Vec3 frictionImpulse = -tangent * frictionMagnitude;
-            first.body.applyImpulse(frictionImpulse, contactPoint - first.body.position);
-            second.body.applyImpulse(-frictionImpulse, contactPoint - second.body.position);
+            const float inverseTangentMass =
+                    first.body.inverseEffectiveMass(firstOffset, tangent) +
+                    second.body.inverseEffectiveMass(secondOffset, tangent);
+            const float requestedFriction = -tangentSpeed /
+                    std::max(0.0001f, inverseTangentMass);
+            const float maxFriction = normalImpulseMagnitude * 0.34f;
+            const float frictionMagnitude = std::clamp(
+                    requestedFriction, -maxFriction, maxFriction);
+            const Vec3 frictionImpulse = tangent * frictionMagnitude;
+            first.body.applyImpulse(frictionImpulse, firstOffset);
+            second.body.applyImpulse(-frictionImpulse, secondOffset);
         }
     }
 

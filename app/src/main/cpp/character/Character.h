@@ -87,6 +87,7 @@ public:
     }
 
     void setFlingControlEnabled(bool enabled) { flingControlEnabled_ = enabled; }
+    FlingSystem& remoteFlingPhysics() { return remoteFlingSystem_; }
 
     void update(FlingSystem& flingSystem, const PhysicsWorld& world, float dt, bool offlineMode = false) {
         dt = std::max(0.f, std::min(dt, 0.05f));
@@ -207,7 +208,8 @@ public:
 
         // Apply after local collision resolution too, so offline contacts cannot
         // leave a normally standing avatar tilted. Fling/get-up states are untouched.
-        applyUprightStabilizer(dt, offlineMode, world);
+        applyUprightStabilizer(dt, offlineMode, world,
+                              flingSystem.hasRecentSupportContact());
 
         if (anim.state() == AnimState::Normal && std::fabs(body.orientation.angleRad) < 0.015f) {
             body.orientation.angleRad = 0.f;
@@ -280,6 +282,7 @@ public:
     }
 
     void resetToSpawn(const Vec3& spawnPosition) {
+        remoteFlingSystem_.reset();
         body = RigidBody{};
         body.height = 1.8f;
         body.radius = 0.34f;
@@ -310,6 +313,7 @@ public:
 
     void triggerRemoteFling() {
         if (anim.isPhysicsDriven()) return;
+        remoteFlingSystem_.reset();
         anim.triggerFling();
         const Vec3 forward{std::sin(facingYaw), 0.f, std::cos(facingYaw)};
         body.velocity = forward * 4.2f + Vec3{0.f, 4.6f, 0.f};
@@ -321,48 +325,40 @@ public:
         remoteTargetPosition_ = position;
         remoteInitialized_ = true;
         equippedTool = CharacterTool::None;
+        remoteFlingSystem_.reset();
         anim.triggerRagdoll();
         body.velocity = {0.35f, 1.7f, -0.25f};
         body.angularVelocity = {3.2f, 4.6f, -2.8f};
     }
 
     void updateRemoteVisual(float dt, const PhysicsWorld& world) {
-        if (!anim.isPhysicsDriven()) {
+        dt = std::max(0.f, std::min(dt, 0.05f));
+        if (anim.state() == AnimState::Normal) {
             updateRemoteVisual(dt);
             return;
         }
+
+        // Remote avatars use the same rigid-body, part hitboxes, contact solver
+        // and get-up balance phase as the local player. The old duplicate
+        // capsule-only path snapped tilted bodies upright and erased their spin.
+        const bool physicsDrivenAtStart = anim.isPhysicsDriven();
         const Vec3 previous = body.position;
-        body.integrate(dt, world.gravity);
-        const CollisionHit hit = world.testCharacterSweep(previous, body.position,
-                                                           body.radius, body.height);
-        if (hit.hit) {
-            body.position = hit.centerPosition +
-                    hit.contactNormal * (hit.penetration + 0.004f);
-            const float into = Vec3::dot(body.velocity, hit.contactNormal);
-            if (into < 0.f) {
-                body.velocity -= hit.contactNormal * (into * 0.38f);
-                body.velocity.x *= 0.82f;
-                body.velocity.z *= 0.82f;
-            }
-            body.angularVelocity *= 0.84f;
+        if (!physicsDrivenAtStart) {
+            // GettingUp is no longer Fling-driven, but it still has gravity and
+            // physical motion just like the local Character::update path.
+            body.velocity.y -= world.gravity * dt;
+            body.position += body.velocity * dt;
         }
-        float support = 0.f;
-        const float feet = body.position.y - body.height * 0.5f;
-        if (world.findSupportHeightBelow(body.position.x, body.position.z, body.radius,
-                                         feet, support, nullptr, 0.10f) &&
-                feet <= support + 0.06f && feet >= support - 0.22f &&
-                body.velocity.y <= 0.65f) {
-            body.position.y = support + body.height * 0.5f;
-            if (body.velocity.y < 0.f) body.velocity.y = 0.f;
-            body.velocity.x *= std::exp(-3.8f * dt);
-            body.velocity.z *= std::exp(-3.8f * dt);
-            body.angularVelocity *= std::exp(-2.8f * dt);
-            if (body.speed() < 0.58f && body.angularVelocity.length() < 0.72f) {
-                body.velocity = {};
-                body.angularVelocity = {};
-            }
+        remoteFlingSystem_.update(body, anim, world, dt, previous, facingYaw);
+
+        // FlingSystem integrates orientation while physics-driven. During
+        // GettingUp, mirror the local character's single orientation step and
+        // restoring torque without double-integrating the Fling frame.
+        if (!physicsDrivenAtStart) {
+            body.orientation.integrate(body.angularVelocity, dt);
+            applyUprightStabilizer(dt, false, world,
+                    remoteFlingSystem_.hasRecentSupportContact());
         }
-        anim.update(dt);
     }
 
     void updateRemoteVisual(float dt) {
@@ -394,7 +390,8 @@ public:
     float facingYaw = 0.f;
 
 private:
-    void applyUprightStabilizer(float dt, bool offlineMode, const PhysicsWorld& world) {
+    void applyUprightStabilizer(float dt, bool offlineMode, const PhysicsWorld& world,
+                                bool recentPartSupport) {
         const AnimState state = anim.state();
         if (dt <= 0.f || state == AnimState::Ragdoll) return;
 
@@ -410,6 +407,23 @@ private:
 
         const Vec3 worldUp{0.f, 1.f, 0.f};
         Vec3 currentUp = body.orientation.rotateVector(worldUp).normalized();
+
+        // Airborne Fling keeps its gentle righting spring. Once a tilted body
+        // has real block support, stop fighting the contact torque: the avatar
+        // should topple naturally instead of freezing at a small forward lean.
+        if (state == AnimState::Flinging) {
+            float supportTop = 0.f;
+            const float feetY = body.position.y - body.height * 0.5f;
+            const bool nearSupport = recentPartSupport ||
+                (world.findSupportHeightBelow(body.position.x, body.position.z,
+                    body.radius, feetY, supportTop, nullptr, 0.18f) &&
+                 std::fabs(feetY - supportTop) <= 0.28f);
+            const float uprightAlignment = std::clamp(
+                Vec3::dot(currentUp, worldUp), -1.f, 1.f);
+            const float tiltAngle = std::acos(uprightAlignment);
+            if (nearSupport && tiltAngle >= kFlingToppleAngleRadians) return;
+        }
+
         Vec3 restoringAxis = Vec3::cross(currentUp, worldUp);
         if (restoringAxis.length() < 1e-4f && Vec3::dot(currentUp, worldUp) < 0.f) {
             // Exactly upside down has no unique shortest correction axis.
@@ -487,6 +501,7 @@ private:
     float cameraFacingYaw_ = 0.f;
     bool flingControlEnabled_ = true;
     bool remoteInitialized_ = false;
+    FlingSystem remoteFlingSystem_;
     Vec3 remoteTargetPosition_{};
     float remoteTargetYaw_ = 0.f;
 };

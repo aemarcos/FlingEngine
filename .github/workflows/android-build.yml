@@ -126,6 +126,30 @@ jobs:
       - name: Compile Robad 0.5.51 debug APK, signed release APK and Play-ready Android App Bundle
         run: bash ./gradlew --no-daemon --stacktrace clean assembleDebug assembleRelease bundleRelease
 
+      - name: Verify current Robad package, version and WebRTC libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          APK_SOURCE="$(find app/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          test -n "$APK_SOURCE"
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          BADGING="$("$AAPT" dump badging "$APK_SOURCE")"
+          grep -Fq "package: name='com.flingengine.game' versionCode='57' versionName='0.5.51'" <<< "$BADGING"
+          APK_ENTRIES="$(unzip -Z1 "$APK_SOURCE")"
+          grep -Fqx "lib/arm64-v8a/libjingle_peerconnection_so.so" <<< "$APK_ENTRIES"
+          grep -Fqx "lib/x86_64/libjingle_peerconnection_so.so" <<< "$APK_ENTRIES"
+          echo "Verified Robad 0.5.51 / versionCode 57."
+          ls -lh "$APK_SOURCE"
+          sha256sum "$APK_SOURCE"
+
+      - name: Upload verified release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Robad-v0.5.51-code57-release-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Publish only the Android APK to the Robad GitHub Release
         if: github.event_name == 'push' && github.ref == 'refs/heads/feature/robad-public-cloudflare-wss'
         env:
