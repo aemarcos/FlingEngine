@@ -130,6 +130,14 @@ int main() {
             toppleAvatar.body.orientation.rotateVector({0.f, 1.f, 0.f}).normalized();
     const float finalToppleAngle =
             std::acos(std::clamp(finalToppleUp.y, -1.f, 1.f));
+    std::cerr << "TOPPLE_DIAGNOSTIC initialAngle=" << initialToppleAngle
+              << " finalAngle=" << finalToppleAngle
+              << " angularVelocity=" << toppleAvatar.body.angularVelocity.x << ","
+              << toppleAvatar.body.angularVelocity.y << ","
+              << toppleAvatar.body.angularVelocity.z
+              << " position=" << toppleAvatar.body.position.x << ","
+              << toppleAvatar.body.position.y << ","
+              << toppleAvatar.body.position.z << std::endl;
     assert(toppleAvatar.anim.state() == AnimState::Flinging);
     assert(finalToppleAngle > initialToppleAngle + 0.12f);
     assert(toppleAvatar.body.angularVelocity.length() > 0.25f);
