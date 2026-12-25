@@ -20,8 +20,8 @@ android {
         applicationId "com.flingengine.game"
         minSdk 24
         targetSdk 35
-        versionCode 25
-        versionName "0.5.18"
+        versionCode 26
+        versionName "0.5.19"
 
         externalNativeBuild {
             cmake {
@@ -31,7 +31,7 @@ android {
         }
         ndk {
             // Start with the common 64-bit targets; add others as needed.
-            abiFilters "arm64-v8a", "x86_64"
+            abiFilters "armeabi-v7a", "arm64-v8a", "x86_64"
         }
     }
 
