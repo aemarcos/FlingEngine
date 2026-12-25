@@ -88,6 +88,24 @@ int main() {
     assert(Vec3::cross(stabilizedUp, Vec3{0.f, 1.f, 0.f}).length() < 0.0081f);
     assert(offlineStabilized.body.angularVelocity.length() < 0.12f);
 
+    // The online balance spring must correct a moderate player-contact tilt
+    // quickly instead of allowing a standing avatar to stay leaned over.
+    Character onlineContactStabilized;
+    onlineContactStabilized.resetToSpawn({0.f, 0.90f, 0.f});
+    onlineContactStabilized.body.orientation.axis = {1.f, 0.f, 0.f};
+    onlineContactStabilized.body.orientation.angleRad = 0.85f;
+    onlineContactStabilized.body.angularVelocity = {2.5f, 0.f, -1.8f};
+    FlingSystem onlineContactStabilizerFling;
+    for (int i = 0; i < 90; ++i) {
+        onlineContactStabilized.update(onlineContactStabilizerFling, world, 1.f / 60.f, false);
+    }
+    const Vec3 onlineStabilizedUp =
+            onlineContactStabilized.body.orientation.rotateVector({0.f, 1.f, 0.f}).normalized();
+    const float onlineUprightError =
+            Vec3::cross(onlineStabilizedUp, Vec3{0.f, 1.f, 0.f}).length();
+    assert(onlineUprightError < 0.035f);
+    assert(onlineContactStabilized.body.angularVelocity.length() < 0.65f);
+
     // While Flinging, the whole rigid avatar is allowed to rotate first;
     // the balance spring then gradually brings its up-axis back toward world up.
     PhysicsWorld openAir;
@@ -130,7 +148,15 @@ int main() {
     getUpControl.anim.update(3.01f);
     assert(getUpControl.anim.state() == AnimState::GettingUp);
     assert(!getUpControl.anim.isControlLocked());
-    assert(std::fabs(getUpControl.anim.getUpDurationSeconds() - 0.8f) < 0.0001f);
+    assert(std::fabs(getUpControl.anim.getUpDurationSeconds() - 0.55f) < 0.0001f);
+
+    AnimationController quickRecovery;
+    quickRecovery.triggerFling();
+    quickRecovery.update(3.01f);
+    quickRecovery.update(0.54f);
+    assert(quickRecovery.state() == AnimState::GettingUp);
+    quickRecovery.update(0.02f);
+    assert(quickRecovery.state() == AnimState::Normal);
     getUpControl.applyMoveInput({1.f, 0.f, 0.f}, 1.f / 60.f);
     FlingSystem getUpControlFling;
     getUpControl.update(getUpControlFling, openAir, 1.f / 60.f, true);

@@ -205,8 +205,8 @@ public:
             }
         }
 
-        // Apply after local collision resolution too, so offline contacts cannot
-        // leave a normally standing avatar tilted. Fling/get-up states are untouched.
+        // Apply after local collision resolution so online and offline contacts do not
+        // leave a standing avatar tilted. Fling/get-up states use their own tuned response.
         applyUprightStabilizer(dt, offlineMode, world);
 
         if (anim.state() == AnimState::Normal && std::fabs(body.orientation.angleRad) < 0.015f) {
@@ -419,16 +419,16 @@ private:
             restoringAxis = restoringAxis.normalized();
         }
 
-        float springStrength = offlineMode ? 36.f : 24.f;
-        float tiltDamping = offlineMode ? 15.f : 11.f;
+        float springStrength = offlineMode ? 46.f : 38.f;
+        float tiltDamping = offlineMode ? 18.f : 15.f;
         float yawDamping = 2.2f;
         if (state == AnimState::Flinging) {
-            springStrength = offlineMode ? 10.5f : 8.5f;
-            tiltDamping = offlineMode ? 3.8f : 3.2f;
+            springStrength = offlineMode ? 13.f : 11.f;
+            tiltDamping = offlineMode ? 5.2f : 4.5f;
             yawDamping = 0.18f; // preserve natural spin around the vertical axis
         } else if (state == AnimState::GettingUp) {
-            springStrength = offlineMode ? 36.f : 31.f;
-            tiltDamping = offlineMode ? 15.f : 13.f;
+            springStrength = offlineMode ? 50.f : 42.f;
+            tiltDamping = offlineMode ? 20.f : 17.f;
             yawDamping = 1.8f;
         }
 

@@ -647,7 +647,7 @@ void publishFlingControlTutorialStep(GameState& gs, android_app* app, int step) 
         "Quédate en la plataforma azul. El impulsor naranja se acerca y su choque real iniciará el Fling. El joystick izquierdo controla tu movimiento.",
         "¡Ya estás en el aire! Mantén el joystick izquierdo hacia delante, en dirección a la pista verde. Izquierda y derecha corrigen el lado; adelante y atrás ajustan la profundidad respecto a la cámara.",
         "Haz correcciones pequeñas mientras vuelas. La pista verde queda justo delante de la plataforma azul. Guía el avatar hacia ella sin borrar el impulso del choque.",
-        "Al aterrizar empieza la recuperación de 0,8 segundos. Puedes volver a moverte durante ella; después podrás repetir la práctica.",
+        "Al aterrizar empieza la recuperación de 0,55 segundos. Puedes volver a moverte durante ella; después podrás repetir la práctica.",
         "Has practicado el control del Fling. Pulsa RESET para reiniciar el impulsor y volver a intentarlo."
     };
     const std::string payload = std::to_string(step) + "|" + titles[step] + "|" + instructions[step];
