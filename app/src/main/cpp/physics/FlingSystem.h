@@ -17,13 +17,13 @@ public:
 
     float impactSpeedThreshold = 8.5f;
     float freeFlightSpeedThreshold = 14.0f;
-    float baseImpulseStrength = 560.f;
-    float maxLinearSpeed = 58.f;
-    float maxAngularSpeed = 28.f;
+    float baseImpulseStrength = 315.f;
+    float maxLinearSpeed = 36.f;
+    float maxAngularSpeed = 20.f;
     float launchBlockGraceTime = 0.16f;
-    float impactTangentRetention = 0.74f;
-    float impactSpinRetention = 0.76f;
-    float bounceEnergyRetention = 0.78f;
+    float impactTangentRetention = 0.84f;
+    float impactSpinRetention = 0.72f;
+    float bounceEnergyRetention = 0.70f;
 
     void update(RigidBody& body, AnimationController& anim, const PhysicsWorld& world,
                 float dt, const Vec3& previousPosition) {
@@ -106,20 +106,24 @@ public:
 
                     // Each contact consumes bounce energy. Normal rebound,
                     // sideways slide and spin all shrink on successive hits.
-                    const float restitution = std::max(0.10f,
-                        std::min(0.58f, body.restitution * bounceEnergyScale_));
+                    const float restitution = std::max(0.08f,
+                        std::min(0.42f, body.restitution * bounceEnergyScale_));
                     body.velocity = tangentPart * impactTangentRetention -
                                     hit.contactNormal * (normalVelocity * restitution);
                     body.angularVelocity *= impactSpinRetention;
                     bounceEnergyScale_ *= bounceEnergyRetention;
 
-                    Vec3 rollAxis = Vec3::cross(hit.contactNormal, Vec3{0.f, 1.f, 0.f}).normalized();
+                    Vec3 rollAxis = Vec3::cross(hit.contactNormal, tangentPart).normalized();
+                    if (rollAxis.length() < 0.001f) {
+                        rollAxis = Vec3::cross(hit.contactNormal, Vec3{0.f, 1.f, 0.f}).normalized();
+                    }
                     if (rollAxis.length() < 0.001f) {
                         rollAxis = Vec3::cross(hit.contactNormal, Vec3{1.f, 0.f, 0.f}).normalized();
                     }
-                    if (rollAxis.length() < 0.001f) rollAxis = {0.f, 0.f, 1.f};
-                    body.angularVelocity += rollAxis *
-                        std::min(2.6f, std::fabs(normalVelocity) * 0.11f);
+                    if (rollAxis.length() > 0.001f) {
+                        body.applyAngularImpulse(rollAxis *
+                            std::min(24.f, std::fabs(normalVelocity) * 1.4f));
+                    }
                     clampSpeeds(body);
                 }
             }
@@ -166,23 +170,31 @@ private:
             ? edgeNormal.normalized() : hit.contactNormal.normalized();
 
         const Vec3 launchDirection = cornerImpact
-            ? (outwardNormal + Vec3{0.f, 1.25f, 0.f}).normalized()
-            : (outwardNormal * 1.15f + Vec3{0.f, 0.62f, 0.f}).normalized();
+            ? (outwardNormal + Vec3{0.f, 1.50f, 0.f}).normalized()
+            : (outwardNormal * 1.05f + Vec3{0.f, 0.52f, 0.f}).normalized();
 
-        const float speedFactor = 0.90f + std::max(0.f, impactSpeed) * 0.28f;
-        const float cornerMultiplier = cornerImpact ? 1.65f : 1.0f;
+        const float speedFactor = 0.90f + std::min(22.f, std::max(0.f, impactSpeed)) * 0.15f;
+        const float cornerMultiplier = cornerImpact ? 1.40f : 1.0f;
         const float strength = baseImpulseStrength * speedFactor * cornerMultiplier;
         const Vec3 impulse = launchDirection * strength;
 
         Vec3 offset = hit.contactPoint - body.position;
-        if (offset.length() < 0.05f) offset = {0.16f, 0.18f, 0.12f};
+        // If a face hit lands almost through the center of mass, use a small
+        // tangent lever arm. The resulting spin axis is still derived from this
+        // impact's normal and travel direction, never an unrelated XYZ kick.
+        if (Vec3::cross(offset, impulse).length() < impulse.length() * 0.04f) {
+            Vec3 tangent = body.velocity - outwardNormal *
+                           Vec3::dot(body.velocity, outwardNormal);
+            Vec3 lever = tangent.normalized();
+            if (lever.length() < 0.001f) {
+                lever = Vec3::cross(outwardNormal, Vec3{0.f, 1.f, 0.f}).normalized();
+            }
+            if (lever.length() < 0.001f) {
+                lever = Vec3::cross(outwardNormal, Vec3{1.f, 0.f, 0.f}).normalized();
+            }
+            if (lever.length() > 0.001f) offset += lever * (cornerImpact ? 0.20f : 0.15f);
+        }
         body.applyImpulse(impulse, offset);
-
-        // Three-axis tumble makes the stiff R6 avatar spin visibly even when
-        // the contact point is close to its center.
-        const float spin = std::min(22.f, 7.f + impactSpeed * 0.65f) *
-                           (cornerImpact ? 1.22f : 1.0f);
-        body.angularVelocity += Vec3{spin * 0.72f, spin * 0.94f, -spin * 0.58f};
 
         clampSpeeds(body);
         launchedFromBlock_ = hit.block;
@@ -195,12 +207,12 @@ private:
         Vec3 direction = body.velocity.normalized();
         if (direction.length() < 0.001f) direction = {0.f, 0.f, 1.f};
         const Vec3 launchDirection = (direction + Vec3{0.f, 0.34f, 0.f}).normalized();
-        const float extraSpeed = std::min(12.0f, std::max(4.0f, body.speed() * 0.32f));
-        body.applyImpulse(launchDirection * (body.mass * extraSpeed),
-                          Vec3{0.14f, 0.20f, -0.10f});
+        const float extraSpeed = std::min(8.0f, std::max(2.0f, body.speed() * 0.18f));
+        body.velocity += launchDirection * extraSpeed;
 
-        const float spin = std::min(18.f, 6.f + body.speed() * 0.45f);
-        body.angularVelocity += Vec3{spin * 0.70f, spin, -spin * 0.55f};
+        Vec3 spinAxis = Vec3::cross(direction, Vec3{0.f, 1.f, 0.f}).normalized();
+        if (spinAxis.length() < 0.001f) spinAxis = {1.f, 0.f, 0.f};
+        body.applyAngularImpulse(spinAxis * std::min(90.f, body.speed() * 4.0f));
         clampSpeeds(body);
         launchedFromBlock_ = nullptr;
         graceTimer_ = 0.f;

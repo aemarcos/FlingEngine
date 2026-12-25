@@ -20,8 +20,10 @@ int main() {
     impactPlayer.applyMoveInput({1.f, 0.f, 0.f}, dt);
     impactPlayer.update(impactFling, wallWorld, dt);
     const bool hardImpactTriggered = impactPlayer.anim.state() == AnimState::Flinging;
-    const bool rocketLaunchAndSpin = impactPlayer.body.speed() > 18.f &&
-                                     impactPlayer.body.angularVelocity.length() > 5.f;
+    std::printf("wallImpactSpeed=%.3f contactSpin=%.3f\\n",
+        impactPlayer.body.speed(), impactPlayer.body.angularVelocity.length());
+    const bool controlledLaunchAndSpin = impactPlayer.body.speed() > 3.f &&
+                                          impactPlayer.body.angularVelocity.length() > 0.8f;
 
     // An excessive free-flight velocity can also trigger without touching a block.
     PhysicsWorld openWorld;
@@ -50,11 +52,11 @@ int main() {
     noPadFling.update(slowBody, slowAnim, noPadWorld, dt, slowBody.position);
     const bool specialPadDoesNotTrigger = slowAnim.state() == AnimState::Normal;
 
-    std::printf("ordinaryHighSpeedCollision=%s rocketLaunchAndSpin=%s highSpeedMovement=%s legacyPadNoTrigger=%s\n",
+    std::printf("ordinaryHighSpeedCollision=%s controlledContactSpin=%s highSpeedMovement=%s legacyPadNoTrigger=%s\n",
         hardImpactTriggered ? "OK" : "FAIL",
-        rocketLaunchAndSpin ? "OK" : "FAIL",
+        controlledLaunchAndSpin ? "OK" : "FAIL",
         freeSpeedTriggered ? "OK" : "FAIL",
         specialPadDoesNotTrigger ? "OK" : "FAIL");
-    return hardImpactTriggered && rocketLaunchAndSpin &&
+    return hardImpactTriggered && controlledLaunchAndSpin &&
            freeSpeedTriggered && specialPadDoesNotTrigger ? 0 : 1;
 }
