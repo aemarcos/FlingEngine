@@ -8,6 +8,10 @@
 
 namespace fling {
 
+// A grounded Fling beyond this lean must topple from block contact,
+// not be frozen by the upright capsule's support/settle shortcut.
+constexpr float kFlingToppleAngleRadians = 0.30f;
+
 class FlingSystem {
 public:
     void reset() {
@@ -149,13 +153,39 @@ public:
                                           hit.block == launchedFromBlock_;
             if (hit.hit && !isDebouncedBlock) {
                 resolveContact(body, hit, false);
+
+                // A supporting block exerts an upward reaction away from the
+                // avatar's center of mass. Once a real body part is grounded
+                // and the avatar is tipped, that lever arm must keep the
+                // character rolling instead of letting the settle code zero it.
+                if (stateAtStart == AnimState::Flinging && hit.block &&
+                    hit.colliderId > 0 && hit.contactNormal.y > 0.35f) {
+                    const Vec3 avatarUp = body.orientation.rotateVector({0.f, 1.f, 0.f}).normalized();
+                    const float uprightAlignment = std::clamp(
+                        Vec3::dot(avatarUp, Vec3{0.f, 1.f, 0.f}), -1.f, 1.f);
+                    const float tiltAngle = std::acos(uprightAlignment);
+                    if (tiltAngle >= kFlingToppleAngleRadians) {
+                        const Vec3 supportImpulse{0.f, body.mass * world.gravity * dt, 0.f};
+                        body.applyAngularImpulse(supportImpulse, hit.contactPoint - body.position);
+                        clampSpeeds(body);
+                    }
+                }
             }
 
-            // Settle relative to the supporting object, so moving platforms can
-            // carry the avatar instead of the balance system fighting them.
+            // The old settle shortcut treated every Fling as an upright
+            // capsule. Only use it while the rigid avatar is still nearly
+            // upright; a tipped body must keep its real contact rotation.
+            const Vec3 avatarUp = body.orientation.rotateVector({0.f, 1.f, 0.f}).normalized();
+            const float uprightAlignment = std::clamp(
+                Vec3::dot(avatarUp, Vec3{0.f, 1.f, 0.f}), -1.f, 1.f);
+            const float tiltAngle = std::acos(uprightAlignment);
+            const bool tippedFling = stateAtStart == AnimState::Flinging &&
+                                     tiltAngle >= kFlingToppleAngleRadians;
+
             float supportTop = 0.f;
             const Block* supportBlock = nullptr;
-            if (world.findSupportHeight(body.position.x, body.position.z,
+            if (!tippedFling &&
+                world.findSupportHeight(body.position.x, body.position.z,
                                         body.radius, supportTop, &supportBlock)) {
                 const float feet = body.position.y - body.height * 0.5f;
                 const Vec3 supportVelocity = supportBlock
@@ -182,6 +212,7 @@ public:
                     }
                 }
             }
+
         } else if (anim.state() == AnimState::GettingUp) {
             // Get-up remains a physical contact phase, but movement input is
             // applied by Character before this resolver runs.
@@ -217,14 +248,20 @@ private:
         int id;
     };
 
-    static const std::array<PartCollider, 6>& partColliders() {
-        static const std::array<PartCollider, 6> colliders{{
+    static const std::array<PartCollider, 12>& partColliders() {
+        static const std::array<PartCollider, 12> colliders{{
             {{0.f, 0.10f, 0.f}, 0.32f, 1},   // torso
             {{0.f, 0.72f, 0.f}, 0.23f, 2},   // head
             {{-0.43f, 0.50f, 0.f}, 0.14f, 3},
             {{-0.43f, 0.18f, 0.f}, 0.14f, 3},
+            {{-0.43f,-0.16f, 0.f}, 0.15f, 3}, // lower left arm
             {{ 0.43f, 0.50f, 0.f}, 0.14f, 4},
-            {{ 0.43f, 0.18f, 0.f}, 0.14f, 4}
+            {{ 0.43f, 0.18f, 0.f}, 0.14f, 4},
+            {{ 0.43f,-0.16f, 0.f}, 0.15f, 4}, // lower right arm
+            {{-0.16f,-0.35f, 0.f}, 0.18f, 5}, // upper left leg
+            {{-0.16f,-0.70f, 0.f}, 0.20f, 5}, // left foot/lower leg
+            {{ 0.16f,-0.35f, 0.f}, 0.18f, 6}, // upper right leg
+            {{ 0.16f,-0.70f, 0.f}, 0.20f, 6}  // right foot/lower leg
         }};
         return colliders;
     }
@@ -244,8 +281,12 @@ private:
                                   const Orientation& startOrientation,
                                   const Orientation& endOrientation, float facingYaw,
                                   bool includePartHitboxes) const {
-        CollisionHit best = world.testCharacterSweep(start, end, body.radius, body.height);
-        if (!includePartHitboxes) return best;
+        if (!includePartHitboxes) {
+            return world.testCharacterSweep(start, end, body.radius, body.height);
+        }
+        // While the avatar is physics-driven, its rotated body-part hitboxes
+        // define contact. The upright capsule is only a fallback when no part
+        // hit is found; letting it win at t=0 would pin a tilted avatar upright.
 
         for (const PartCollider& collider : partColliders()) {
             const Vec3 partStart = start +
@@ -266,6 +307,9 @@ private:
                  (best.colliderId == 0 || partHit.penetration > best.penetration))) {
                 best = partHit;
             }
+        }
+        if (!best.hit) {
+            best = world.testCharacterSweep(start, end, body.radius, body.height);
         }
         return best;
     }
