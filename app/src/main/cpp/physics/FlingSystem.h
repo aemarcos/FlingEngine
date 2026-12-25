@@ -67,7 +67,7 @@ public:
 
         if (stateAtStart == AnimState::Normal) {
             CollisionHit hit = firstBodyContact(world, previousPosition, body.position,
-                    body, previousOrientation, body.orientation, facingYaw, true);
+                    body, previousOrientation, body.orientation, facingYaw, true, true);
 
             Vec3 measuredVelocity = body.velocity;
             if (dt > 0.0001f) {
@@ -148,7 +148,8 @@ public:
 
             const bool usePartHitboxes = anim.state() == AnimState::Flinging;
             CollisionHit hit = firstBodyContact(world, physicsStart, body.position,
-                    body, physicsOrientationStart, body.orientation, facingYaw, usePartHitboxes);
+                    body, physicsOrientationStart, body.orientation, facingYaw, usePartHitboxes,
+                    stateAtStart != AnimState::Flinging);
             const bool isDebouncedBlock = graceTimer_ > 0.f &&
                                           hit.block == launchedFromBlock_;
             if (hit.hit && !isDebouncedBlock) {
@@ -217,7 +218,7 @@ public:
             // Get-up remains a physical contact phase, but movement input is
             // applied by Character before this resolver runs.
             CollisionHit hit = firstBodyContact(world, previousPosition, body.position,
-                    body, previousOrientation, body.orientation, facingYaw, true);
+                    body, previousOrientation, body.orientation, facingYaw, true, true);
             if (hit.hit) resolveContact(body, hit, true);
             launchedFromBlock_ = nullptr;
             graceTimer_ = 0.f;
@@ -280,7 +281,8 @@ private:
                                   const Vec3& end, const RigidBody& body,
                                   const Orientation& startOrientation,
                                   const Orientation& endOrientation, float facingYaw,
-                                  bool includePartHitboxes) const {
+                                  bool includePartHitboxes,
+                                  bool allowCapsuleSupportFallback) const {
         if (!includePartHitboxes) {
             return world.testCharacterSweep(start, end, body.radius, body.height);
         }
@@ -310,7 +312,16 @@ private:
             }
         }
         if (!best.hit) {
-            best = world.testCharacterSweep(start, end, body.radius, body.height);
+            const CollisionHit capsuleHit = world.testCharacterSweep(
+                start, end, body.radius, body.height);
+            // The capsule is upright by definition. During Fling it may report
+            // a fake floor contact while the rotated feet are still in the air,
+            // pinning a tilted avatar at capsule height. Keep capsule fallback
+            // for walls, but never let it act as upward support during Fling.
+            if (capsuleHit.hit &&
+                (allowCapsuleSupportFallback || capsuleHit.contactNormal.y <= 0.35f)) {
+                best = capsuleHit;
+            }
         }
         return best;
     }
