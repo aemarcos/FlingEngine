@@ -287,6 +287,7 @@ private:
         // While the avatar is physics-driven, its rotated body-part hitboxes
         // define contact. The upright capsule is only a fallback when no part
         // hit is found; letting it win at t=0 would pin a tilted avatar upright.
+        CollisionHit best{};
 
         for (const PartCollider& collider : partColliders()) {
             const Vec3 partStart = start +
