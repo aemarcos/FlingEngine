@@ -9,6 +9,7 @@
 namespace fling {
 
 constexpr float kMovingBlockSweepTimePrecisionSeconds = 0.0008f;
+constexpr int kMaximumMovingBlockSweepSamples = 4096;
 
 enum class PrimitiveShape { Box, Sphere, Cylinder };
 
@@ -244,7 +245,7 @@ public:
             const Vec3 relativeStart = start - block.previousCenter;
             const Vec3 relativeEnd = end - block.center;
             const Vec3 relativeTravel = relativeEnd - relativeStart;
-            const int steps = std::max(1, std::min(256,
+            const int steps = std::max(1, std::min(kMaximumMovingBlockSweepSamples,
                     static_cast<int>(std::ceil(relativeTravel.length() / stepLength))));
             float previousT = 0.f;
             for (int i = 0; i <= steps; ++i) {
@@ -320,7 +321,7 @@ public:
             const Vec3 relativeStart = start - block.previousCenter;
             const Vec3 relativeEnd = end - block.center;
             const Vec3 relativeTravel = relativeEnd - relativeStart;
-            const int steps = std::max(1, std::min(256,
+            const int steps = std::max(1, std::min(kMaximumMovingBlockSweepSamples,
                     static_cast<int>(std::ceil(relativeTravel.length() / stepLength))));
             float previousT = 0.f;
             for (int i = 0; i <= steps; ++i) {
