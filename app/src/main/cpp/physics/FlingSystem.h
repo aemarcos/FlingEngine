@@ -19,6 +19,7 @@ public:
         graceTimer_ = 0.f;
         bounceEnergyScale_ = 1.f;
         getUpSupportLiftApplied_ = false;
+        recentSupportContactTimer_ = 0.f;
         observedState_ = AnimState::Normal;
     }
 
@@ -53,9 +54,12 @@ public:
         return true;
     }
 
+    bool hasRecentSupportContact() const { return recentSupportContactTimer_ > 0.f; }
+
     void update(RigidBody& body, AnimationController& anim, const PhysicsWorld& world,
                 float dt, const Vec3& previousPosition, float facingYaw) {
         dt = std::max(0.f, std::min(dt, 0.05f));
+        recentSupportContactTimer_ = std::max(0.f, recentSupportContactTimer_ - dt);
         const AnimState stateAtStart = anim.state();
         if (stateAtStart != observedState_) {
             if (stateAtStart == AnimState::GettingUp) getUpSupportLiftApplied_ = false;
@@ -146,30 +150,19 @@ public:
             body.integrate(dt, world.gravity);
             clampSpeeds(body);
 
-            const bool usePartHitboxes = anim.state() == AnimState::Flinging;
+            const bool usePartHitboxes = anim.isPhysicsDriven();
             CollisionHit hit = firstBodyContact(world, physicsStart, body.position,
                     body, physicsOrientationStart, body.orientation, facingYaw, usePartHitboxes,
-                    stateAtStart != AnimState::Flinging);
+                    !anim.isPhysicsDriven());
             const bool isDebouncedBlock = graceTimer_ > 0.f &&
                                           hit.block == launchedFromBlock_;
             if (hit.hit && !isDebouncedBlock) {
                 resolveContact(body, hit, false);
 
-                // A supporting block exerts an upward reaction away from the
-                // avatar's center of mass. Once a real body part is grounded
-                // and the avatar is tipped, that lever arm must keep the
-                // character rolling instead of letting the settle code zero it.
-                if (stateAtStart == AnimState::Flinging && hit.block &&
-                    hit.colliderId > 0 && hit.contactNormal.y > 0.35f) {
-                    const Vec3 avatarUp = body.orientation.rotateVector({0.f, 1.f, 0.f}).normalized();
-                    const float uprightAlignment = std::clamp(
-                        Vec3::dot(avatarUp, Vec3{0.f, 1.f, 0.f}), -1.f, 1.f);
-                    const float tiltAngle = std::acos(uprightAlignment);
-                    if (tiltAngle >= kFlingToppleAngleRadians) {
-                        const Vec3 supportImpulse{0.f, body.mass * world.gravity * dt, 0.f};
-                        body.applyAngularImpulse(supportImpulse, hit.contactPoint - body.position);
-                        clampSpeeds(body);
-                    }
+                // Remember actual articulated support briefly so the character
+                // balance spring does not fight a real foot/hand/torso contact.
+                if (hit.block && hit.colliderId > 0 && hit.contactNormal.y > 0.35f) {
+                    recentSupportContactTimer_ = 0.12f;
                 }
             }
 
@@ -180,12 +173,12 @@ public:
             const float uprightAlignment = std::clamp(
                 Vec3::dot(avatarUp, Vec3{0.f, 1.f, 0.f}), -1.f, 1.f);
             const float tiltAngle = std::acos(uprightAlignment);
-            const bool tippedFling = stateAtStart == AnimState::Flinging &&
+            const bool tippedPhysicsBody = anim.isPhysicsDriven() &&
                                      tiltAngle >= kFlingToppleAngleRadians;
 
             float supportTop = 0.f;
             const Block* supportBlock = nullptr;
-            if (!tippedFling &&
+            if (!tippedPhysicsBody &&
                 world.findSupportHeight(body.position.x, body.position.z,
                                         body.radius, supportTop, &supportBlock)) {
                 const float feet = body.position.y - body.height * 0.5f;
@@ -439,6 +432,7 @@ private:
     float graceTimer_ = 0.f;
     float bounceEnergyScale_ = 1.f;
     bool getUpSupportLiftApplied_ = false;
+    float recentSupportContactTimer_ = 0.f;
     AnimState observedState_ = AnimState::Normal;
 };
 
