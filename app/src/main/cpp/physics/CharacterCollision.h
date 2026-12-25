@@ -66,6 +66,11 @@ inline CharacterContactResult resolveCharacterContact(
     first.body.position += normal * (correction * inverseLinearMassFirst / inverseLinearMassSum);
     second.body.position -= normal * (correction * inverseLinearMassSecond / inverseLinearMassSum);
 
+    const Vec3 contactPoint{
+        (first.body.position.x + second.body.position.x) * 0.5f,
+        (first.body.position.y + second.body.position.y) * 0.5f,
+        (first.body.position.z + second.body.position.z) * 0.5f
+    };
     const Vec3 firstOffset = contactPoint - first.body.position;
     const Vec3 secondOffset = contactPoint - second.body.position;
     Vec3 relativeVelocity = first.body.pointVelocity(firstOffset) -
@@ -73,12 +78,6 @@ inline CharacterContactResult resolveCharacterContact(
     const float normalVelocity = Vec3::dot(relativeVelocity, normal);
     const float closingSpeed = std::max(0.f, -normalVelocity);
     result.closingSpeed = closingSpeed;
-
-    const Vec3 contactPoint{
-        (first.body.position.x + second.body.position.x) * 0.5f,
-        (first.body.position.y + second.body.position.y) * 0.5f,
-        (first.body.position.z + second.body.position.z) * 0.5f
-    };
 
     float normalImpulseMagnitude = 0.f;
     if (normalVelocity < 0.f) {
