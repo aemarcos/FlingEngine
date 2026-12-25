@@ -405,37 +405,55 @@ int main() {
     bouncingBody.radius = 0.34f;
     bouncingBody.position = {0.f, 3.f, 0.f};
     bouncingBody.velocity = {0.f, -12.f, 0.f};
-    bouncingBody.angularVelocity = {4.f, 5.f, 3.f};
+    bouncingBody.angularVelocity = {};
     AnimationController bounceAnim;
     bounceAnim.triggerFling();
     FlingSystem bounceFling;
     float previousVy = bouncingBody.velocity.y;
     float firstBounceSpeed = 0.f;
-    float secondBounceSpeed = 0.f;
+    float maximumSpin = 0.f;
     bool settled = false;
+    const Vec3 bouncePartOffsets[] = {
+        {0.f, 0.10f, 0.f}, {0.f, 0.72f, 0.f},
+        {-0.43f, 0.50f, 0.f}, {-0.43f, 0.18f, 0.f}, {-0.43f, -0.16f, 0.f},
+        { 0.43f, 0.50f, 0.f}, { 0.43f, 0.18f, 0.f}, { 0.43f, -0.16f, 0.f},
+        {-0.16f, -0.35f, 0.f}, {-0.16f, -0.70f, 0.f},
+        { 0.16f, -0.35f, 0.f}, { 0.16f, -0.70f, 0.f}
+    };
+    const float bouncePartRadii[] = {
+        0.32f, 0.23f, 0.14f, 0.14f, 0.15f, 0.14f,
+        0.14f, 0.15f, 0.18f, 0.20f, 0.18f, 0.20f
+    };
+    auto hasArticulatedFloorSupport = [&]() {
+        for (std::size_t part = 0;
+             part < sizeof(bouncePartRadii) / sizeof(bouncePartRadii[0]); ++part) {
+            const Vec3 center = bouncingBody.position +
+                    bouncingBody.orientation.rotateVector(bouncePartOffsets[part]);
+            const CollisionHit support = bounceWorld.testSphereCollision(
+                    center, bouncePartRadii[part], static_cast<int>(part + 1));
+            if (support.hit && support.contactNormal.y > 0.35f) return true;
+        }
+        return false;
+    };
     for (int i = 0; i < 175; ++i) {
         const Vec3 before = bouncingBody.position;
         bounceFling.update(bouncingBody, bounceAnim, bounceWorld, 1.f / 60.f, before);
-        if (previousVy < -0.1f && bouncingBody.velocity.y > 0.1f) {
-            if (firstBounceSpeed == 0.f) firstBounceSpeed = bouncingBody.velocity.y;
-            else if (secondBounceSpeed == 0.f) secondBounceSpeed = bouncingBody.velocity.y;
+        if (previousVy < -0.1f && bouncingBody.velocity.y > 0.1f &&
+            firstBounceSpeed == 0.f) {
+            firstBounceSpeed = bouncingBody.velocity.y;
         }
         previousVy = bouncingBody.velocity.y;
+        maximumSpin = std::max(maximumSpin, bouncingBody.angularVelocity.length());
 
-        float floorTop = 0.f;
-        const bool hasFloor = bounceWorld.findSupportHeight(
-            bouncingBody.position.x, bouncingBody.position.z, bouncingBody.radius, floorTop);
-        const bool onFloor = hasFloor &&
-            std::fabs((bouncingBody.position.y - bouncingBody.height * 0.5f) - floorTop) < 0.08f;
-        if (onFloor && bouncingBody.speed() < 0.58f &&
+        if (hasArticulatedFloorSupport() && bouncingBody.speed() < 0.58f &&
             bouncingBody.angularVelocity.length() < 0.72f) {
             settled = true;
             break;
         }
     }
     assert(firstBounceSpeed > 0.f);
-    assert(secondBounceSpeed > 0.f);
-    assert(secondBounceSpeed < firstBounceSpeed);
+    assert(maximumSpin > 0.25f);
+    assert(bounceFling.remainingBounceEnergy() < 1.f);
     assert(settled);
 
     // Avatar contacts are solid and hard impacts launch both whole-body rigs.
