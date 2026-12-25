@@ -126,6 +126,14 @@ jobs:
       - name: Compile Robad 0.5.51 debug APK, signed release APK and Play-ready Android App Bundle
         run: bash ./gradlew --no-daemon --stacktrace clean assembleDebug assembleRelease bundleRelease
 
+      - name: Upload signed Android APK as a downloadable workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: robad-v0.5.51-android-apk
+          path: app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
       - name: Publish only the Android APK to the Robad GitHub Release
         if: github.event_name == 'push' && github.ref == 'refs/heads/feature/robad-public-cloudflare-wss'
         env:
