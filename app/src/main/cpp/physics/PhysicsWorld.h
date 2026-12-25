@@ -21,6 +21,7 @@ struct Block {
     PrimitiveShape shape = PrimitiveShape::Box;
     Vec3 linearVelocity{};
     Vec3 angularVelocity{};
+    Vec3 previousCenter{};
 
     Vec3 pointVelocity(const Vec3& worldPoint) const {
         return linearVelocity + Vec3::cross(angularVelocity, worldPoint - center);
@@ -43,14 +44,21 @@ public:
     float gravity = 9.81f;
     float groundY = 0.f;
 
-    void addBlock(const Block& b) { blocks_.push_back(b); }
+    void addBlock(const Block& b) {
+        Block stored = b;
+        stored.previousCenter = stored.center;
+        blocks_.push_back(stored);
+    }
     void clearBlocks() { blocks_.clear(); }
     const std::vector<Block>& blocks() const { return blocks_; }
 
     void advanceMovingBlocks(float dt) {
         const float safeDt = std::max(0.f, std::min(dt, 0.05f));
         if (safeDt <= 0.f) return;
-        for (Block& block : blocks_) block.center += block.linearVelocity * safeDt;
+        for (Block& block : blocks_) {
+            block.previousCenter = block.center;
+            block.center += block.linearVelocity * safeDt;
+        }
     }
 
     bool setBlockMotion(const std::string& blockId, const Vec3& linear,
@@ -69,6 +77,7 @@ public:
         for (Block& block : blocks_) {
             if (block.id == blockId) {
                 block.center = position;
+                block.previousCenter = position;
                 return true;
             }
         }
@@ -206,71 +215,44 @@ public:
     CollisionHit testSphereCollision(const Vec3& center, float radius,
                                      int colliderId = 0) const {
         CollisionHit best;
-        const float r = std::max(0.001f, radius);
         for (const auto& block : blocks_) {
             if (!block.collidable) continue;
-            const Vec3 minP = block.center - block.halfExtents;
-            const Vec3 maxP = block.center + block.halfExtents;
-            Vec3 closest{
-                std::max(minP.x, std::min(maxP.x, center.x)),
-                std::max(minP.y, std::min(maxP.y, center.y)),
-                std::max(minP.z, std::min(maxP.z, center.z))
-            };
-            Vec3 delta = center - closest;
-            const float distance = delta.length();
-            Vec3 normal{};
-            float penetration = r - distance;
-            if (distance > 1e-5f) {
-                normal = delta * (1.f / distance);
-            } else {
-                const float faceDistances[6] = {
-                    center.x - minP.x, maxP.x - center.x,
-                    center.y - minP.y, maxP.y - center.y,
-                    center.z - minP.z, maxP.z - center.z
-                };
-                int face = 0;
-                for (int i = 1; i < 6; ++i)
-                    if (faceDistances[i] < faceDistances[face]) face = i;
-                switch (face) {
-                    case 0: normal = {-1.f, 0.f, 0.f}; break;
-                    case 1: normal = { 1.f, 0.f, 0.f}; break;
-                    case 2: normal = {0.f, -1.f, 0.f}; break;
-                    case 3: normal = {0.f,  1.f, 0.f}; break;
-                    case 4: normal = {0.f, 0.f, -1.f}; break;
-                    default: normal = {0.f, 0.f, 1.f}; break;
-                }
-                closest = center + normal * faceDistances[face];
-                penetration = r + faceDistances[face];
-            }
-            if (penetration > 0.f && (!best.hit || penetration > best.penetration)) {
-                best.hit = true;
-                best.contactPoint = closest;
-                best.centerPosition = center;
-                best.contactNormal = normal;
-                best.penetration = penetration;
-                best.colliderId = colliderId;
-                best.block = &block;
-            }
+            CollisionHit hit = sphereCollisionAgainstBlock(
+                    center, radius, colliderId, block, block.center);
+            if (hit.hit && (!best.hit || hit.penetration > best.penetration)) best = hit;
         }
         return best;
     }
 
+    // Sweep the sphere relative to each block's motion. A moving block can no
+    // longer teleport through the avatar between the old and new block poses.
     CollisionHit testSphereSweep(const Vec3& start, const Vec3& end,
                                  float radius, int colliderId = 0) const {
-        const Vec3 travel = end - start;
-        const float distance = travel.length();
+        CollisionHit best;
         const float stepLength = std::max(0.025f, std::max(0.02f, radius * 0.35f));
-        const int steps = std::max(1, std::min(256,
-                static_cast<int>(std::ceil(distance / stepLength))));
-        for (int i = 0; i <= steps; ++i) {
-            const float t = static_cast<float>(i) / static_cast<float>(steps);
-            CollisionHit hit = testSphereCollision(start + travel * t, radius, colliderId);
-            if (hit.hit) {
+        for (const auto& block : blocks_) {
+            if (!block.collidable) continue;
+            const Vec3 relativeStart = start - block.previousCenter;
+            const Vec3 relativeEnd = end - block.center;
+            const Vec3 relativeTravel = relativeEnd - relativeStart;
+            const int steps = std::max(1, std::min(256,
+                    static_cast<int>(std::ceil(relativeTravel.length() / stepLength))));
+            for (int i = 0; i <= steps; ++i) {
+                const float t = static_cast<float>(i) / static_cast<float>(steps);
+                CollisionHit hit = sphereCollisionAgainstBlock(
+                        relativeStart + relativeTravel * t, radius, colliderId,
+                        block, Vec3{});
+                if (!hit.hit) continue;
+                const Vec3 blockCenterAtImpact =
+                        Vec3::lerp(block.previousCenter, block.center, t);
+                hit.contactPoint += blockCenterAtImpact;
+                hit.centerPosition = Vec3::lerp(start, end, t);
                 hit.timeOfImpact = t;
-                return hit;
+                if (!best.hit || t < best.timeOfImpact) best = hit;
+                break;
             }
         }
-        return {};
+        return best;
     }
 
     // Vertical capsule against an axis-aligned block. The segment is the
@@ -278,77 +260,143 @@ public:
     CollisionHit testCharacterCollision(const Vec3& charPos, float charRadius,
                                         float charHeight = 0.f) const {
         CollisionHit best;
-        const float safeHeight = std::max(charHeight, charRadius * 2.f);
-        const float halfSegment = std::max(0.f, safeHeight * 0.5f - charRadius);
-        const float segMinY = charPos.y - halfSegment;
-        const float segMaxY = charPos.y + halfSegment;
+        for (const auto& block : blocks_) {
+            if (!block.collidable) continue;
+            CollisionHit hit = characterCollisionAgainstBlock(
+                    charPos, charRadius, charHeight, block, block.center);
+            if (hit.hit && (!best.hit || hit.penetration > best.penetration)) best = hit;
+        }
+        return best;
+    }
 
-        for (const auto& b : blocks_) {
-            if (!b.collidable) continue;
-            const float minX = b.center.x - b.halfExtents.x;
-            const float maxX = b.center.x + b.halfExtents.x;
-            const float minY = b.center.y - b.halfExtents.y;
-            const float maxY = b.center.y + b.halfExtents.y;
-            const float minZ = b.center.z - b.halfExtents.z;
-            const float maxZ = b.center.z + b.halfExtents.z;
-
-            Vec3 segmentPoint{charPos.x, charPos.y, charPos.z};
-            Vec3 boxPoint{
-                std::max(minX, std::min(maxX, charPos.x)),
-                0.f,
-                std::max(minZ, std::min(maxZ, charPos.z))
-            };
-
-            if (segMaxY < minY) {
-                segmentPoint.y = segMaxY;
-                boxPoint.y = minY;
-            } else if (segMinY > maxY) {
-                segmentPoint.y = segMinY;
-                boxPoint.y = maxY;
-            } else {
-                const float commonMin = std::max(segMinY, minY);
-                const float commonMax = std::min(segMaxY, maxY);
-                const float commonY = std::max(commonMin, std::min(commonMax, charPos.y));
-                segmentPoint.y = commonY;
-                boxPoint.y = commonY;
-            }
-
-            Vec3 diff = segmentPoint - boxPoint;
-            const float dist = diff.length();
-            if (dist < charRadius) {
-                CollisionHit hit;
-                hit.hit = true;
-                hit.contactPoint = boxPoint;
-                hit.centerPosition = charPos;
-                hit.contactNormal = dist > 1e-5f ? diff * (1.f / dist) : Vec3{0.f, 1.f, 0.f};
-                hit.penetration = charRadius - dist;
-                hit.block = &b;
-                if (!best.hit || hit.penetration > best.penetration) best = hit;
+    // Sweep against each block in its moving reference frame. Both ordinary
+    // capsules and articulated Fling-part spheres therefore see fast movers.
+    CollisionHit testCharacterSweep(const Vec3& start, const Vec3& end,
+                                    float charRadius, float charHeight = 0.f) const {
+        CollisionHit best;
+        const float stepLength = std::max(0.035f, charRadius * 0.40f);
+        for (const auto& block : blocks_) {
+            if (!block.collidable) continue;
+            const Vec3 relativeStart = start - block.previousCenter;
+            const Vec3 relativeEnd = end - block.center;
+            const Vec3 relativeTravel = relativeEnd - relativeStart;
+            const int steps = std::max(1, std::min(256,
+                    static_cast<int>(std::ceil(relativeTravel.length() / stepLength))));
+            for (int i = 0; i <= steps; ++i) {
+                const float t = static_cast<float>(i) / static_cast<float>(steps);
+                CollisionHit hit = characterCollisionAgainstBlock(
+                        relativeStart + relativeTravel * t, charRadius,
+                        charHeight, block, Vec3{});
+                if (!hit.hit) continue;
+                const Vec3 blockCenterAtImpact =
+                        Vec3::lerp(block.previousCenter, block.center, t);
+                hit.contactPoint += blockCenterAtImpact;
+                hit.centerPosition = Vec3::lerp(start, end, t);
+                hit.timeOfImpact = t;
+                if (!best.hit || t < best.timeOfImpact) best = hit;
+                break;
             }
         }
         return best;
     }
 
-    // Swept capsule test. Sampling the movement segment prevents a fast avatar
-    // from tunnelling through a thin wall between two frames.
-    CollisionHit testCharacterSweep(const Vec3& start, const Vec3& end,
-                                    float charRadius, float charHeight = 0.f) const {
-        const Vec3 travel = end - start;
-        const float distance = travel.length();
-        const float stepLength = std::max(0.035f, charRadius * 0.40f);
-        const int steps = std::max(1, std::min(256, static_cast<int>(std::ceil(distance / stepLength))));
-        for (int i = 0; i <= steps; ++i) {
-            const float t = static_cast<float>(i) / static_cast<float>(steps);
-            CollisionHit hit = testCharacterCollision(start + travel * t, charRadius, charHeight);
-            if (hit.hit) {
-                hit.timeOfImpact = t;
-                return hit;
+private:
+    CollisionHit sphereCollisionAgainstBlock(const Vec3& center, float radius,
+                                             int colliderId, const Block& block,
+                                             const Vec3& blockCenter) const {
+        CollisionHit hit;
+        const float r = std::max(0.001f, radius);
+        const Vec3 minP = blockCenter - block.halfExtents;
+        const Vec3 maxP = blockCenter + block.halfExtents;
+        Vec3 closest{
+            std::max(minP.x, std::min(maxP.x, center.x)),
+            std::max(minP.y, std::min(maxP.y, center.y)),
+            std::max(minP.z, std::min(maxP.z, center.z))
+        };
+        const Vec3 delta = center - closest;
+        const float distance = delta.length();
+        Vec3 normal{};
+        float penetration = r - distance;
+        if (distance > 1e-5f) {
+            normal = delta * (1.f / distance);
+        } else {
+            const float faceDistances[6] = {
+                center.x - minP.x, maxP.x - center.x,
+                center.y - minP.y, maxP.y - center.y,
+                center.z - minP.z, maxP.z - center.z
+            };
+            int face = 0;
+            for (int i = 1; i < 6; ++i)
+                if (faceDistances[i] < faceDistances[face]) face = i;
+            switch (face) {
+                case 0: normal = {-1.f, 0.f, 0.f}; break;
+                case 1: normal = { 1.f, 0.f, 0.f}; break;
+                case 2: normal = {0.f, -1.f, 0.f}; break;
+                case 3: normal = {0.f,  1.f, 0.f}; break;
+                case 4: normal = {0.f, 0.f, -1.f}; break;
+                default: normal = {0.f, 0.f, 1.f}; break;
             }
+            closest = center + normal * faceDistances[face];
+            penetration = r + faceDistances[face];
         }
-        return {};
+        if (penetration <= 0.f) return hit;
+        hit.hit = true;
+        hit.contactPoint = closest;
+        hit.centerPosition = center;
+        hit.contactNormal = normal;
+        hit.penetration = penetration;
+        hit.colliderId = colliderId;
+        hit.block = &block;
+        return hit;
     }
 
-private:
+    CollisionHit characterCollisionAgainstBlock(const Vec3& charPos, float charRadius,
+                                                float charHeight, const Block& block,
+                                                const Vec3& blockCenter) const {
+        CollisionHit hit;
+        const float safeHeight = std::max(charHeight, charRadius * 2.f);
+        const float halfSegment = std::max(0.f, safeHeight * 0.5f - charRadius);
+        const float segMinY = charPos.y - halfSegment;
+        const float segMaxY = charPos.y + halfSegment;
+        const float minX = blockCenter.x - block.halfExtents.x;
+        const float maxX = blockCenter.x + block.halfExtents.x;
+        const float minY = blockCenter.y - block.halfExtents.y;
+        const float maxY = blockCenter.y + block.halfExtents.y;
+        const float minZ = blockCenter.z - block.halfExtents.z;
+        const float maxZ = blockCenter.z + block.halfExtents.z;
+
+        Vec3 segmentPoint{charPos.x, charPos.y, charPos.z};
+        Vec3 boxPoint{
+            std::max(minX, std::min(maxX, charPos.x)),
+            0.f,
+            std::max(minZ, std::min(maxZ, charPos.z))
+        };
+        if (segMaxY < minY) {
+            segmentPoint.y = segMaxY;
+            boxPoint.y = minY;
+        } else if (segMinY > maxY) {
+            segmentPoint.y = segMinY;
+            boxPoint.y = maxY;
+        } else {
+            const float commonMin = std::max(segMinY, minY);
+            const float commonMax = std::min(segMaxY, maxY);
+            const float commonY = std::max(commonMin, std::min(commonMax, charPos.y));
+            segmentPoint.y = commonY;
+            boxPoint.y = commonY;
+        }
+
+        const Vec3 diff = segmentPoint - boxPoint;
+        const float distance = diff.length();
+        if (distance >= charRadius) return hit;
+        hit.hit = true;
+        hit.contactPoint = boxPoint;
+        hit.centerPosition = charPos;
+        hit.contactNormal = distance > 1e-5f ? diff * (1.f / distance) : Vec3{0.f, 1.f, 0.f};
+        hit.penetration = charRadius - distance;
+        hit.block = &block;
+        return hit;
+    }
+
     std::vector<Block> blocks_;
 };
 
