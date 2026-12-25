@@ -87,6 +87,7 @@ public:
     }
 
     void setFlingControlEnabled(bool enabled) { flingControlEnabled_ = enabled; }
+    FlingSystem& remoteFlingPhysics() { return remoteFlingSystem_; }
 
     void update(FlingSystem& flingSystem, const PhysicsWorld& world, float dt, bool offlineMode = false) {
         dt = std::max(0.f, std::min(dt, 0.05f));
@@ -280,6 +281,7 @@ public:
     }
 
     void resetToSpawn(const Vec3& spawnPosition) {
+        remoteFlingSystem_.reset();
         body = RigidBody{};
         body.height = 1.8f;
         body.radius = 0.34f;
@@ -310,6 +312,7 @@ public:
 
     void triggerRemoteFling() {
         if (anim.isPhysicsDriven()) return;
+        remoteFlingSystem_.reset();
         anim.triggerFling();
         const Vec3 forward{std::sin(facingYaw), 0.f, std::cos(facingYaw)};
         body.velocity = forward * 4.2f + Vec3{0.f, 4.6f, 0.f};
@@ -321,48 +324,22 @@ public:
         remoteTargetPosition_ = position;
         remoteInitialized_ = true;
         equippedTool = CharacterTool::None;
+        remoteFlingSystem_.reset();
         anim.triggerRagdoll();
         body.velocity = {0.35f, 1.7f, -0.25f};
         body.angularVelocity = {3.2f, 4.6f, -2.8f};
     }
 
     void updateRemoteVisual(float dt, const PhysicsWorld& world) {
-        if (!anim.isPhysicsDriven()) {
+        if (anim.state() == AnimState::Normal) {
             updateRemoteVisual(dt);
             return;
         }
+        // Remote avatars use the same rigid-body, part hitboxes, contact solver
+        // and get-up phase as the local player. The old duplicate capsule-only
+        // path snapped tilted remote bodies upright and erased their spin.
         const Vec3 previous = body.position;
-        body.integrate(dt, world.gravity);
-        const CollisionHit hit = world.testCharacterSweep(previous, body.position,
-                                                           body.radius, body.height);
-        if (hit.hit) {
-            body.position = hit.centerPosition +
-                    hit.contactNormal * (hit.penetration + 0.004f);
-            const float into = Vec3::dot(body.velocity, hit.contactNormal);
-            if (into < 0.f) {
-                body.velocity -= hit.contactNormal * (into * 0.38f);
-                body.velocity.x *= 0.82f;
-                body.velocity.z *= 0.82f;
-            }
-            body.angularVelocity *= 0.84f;
-        }
-        float support = 0.f;
-        const float feet = body.position.y - body.height * 0.5f;
-        if (world.findSupportHeightBelow(body.position.x, body.position.z, body.radius,
-                                         feet, support, nullptr, 0.10f) &&
-                feet <= support + 0.06f && feet >= support - 0.22f &&
-                body.velocity.y <= 0.65f) {
-            body.position.y = support + body.height * 0.5f;
-            if (body.velocity.y < 0.f) body.velocity.y = 0.f;
-            body.velocity.x *= std::exp(-3.8f * dt);
-            body.velocity.z *= std::exp(-3.8f * dt);
-            body.angularVelocity *= std::exp(-2.8f * dt);
-            if (body.speed() < 0.58f && body.angularVelocity.length() < 0.72f) {
-                body.velocity = {};
-                body.angularVelocity = {};
-            }
-        }
-        anim.update(dt);
+        remoteFlingSystem_.update(body, anim, world, dt, previous, facingYaw);
     }
 
     void updateRemoteVisual(float dt) {
@@ -504,6 +481,7 @@ private:
     float cameraFacingYaw_ = 0.f;
     bool flingControlEnabled_ = true;
     bool remoteInitialized_ = false;
+    FlingSystem remoteFlingSystem_;
     Vec3 remoteTargetPosition_{};
     float remoteTargetYaw_ = 0.f;
 };
