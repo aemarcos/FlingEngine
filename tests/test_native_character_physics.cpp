@@ -248,6 +248,30 @@ int main() {
     assert(supportingBlock != nullptr);
     assert(std::fabs(supportingBlock->pointVelocity({1.f, movingTop, 0.f}).x - 2.f) < 0.001f);
 
+    // Fast moving blocks are swept through the frame, not tested only at
+    // their final position where they could already have passed the avatar.
+    PhysicsWorld movingSweepWorld;
+    Block crossingBlock;
+    crossingBlock.id = "crossing-block";
+    crossingBlock.center = {-1.f, 0.f, 0.f};
+    crossingBlock.halfExtents = {0.10f, 0.50f, 0.50f};
+    crossingBlock.linearVelocity = {40.f, 0.f, 0.f};
+    movingSweepWorld.addBlock(crossingBlock);
+    movingSweepWorld.advanceMovingBlocks(0.05f);
+    const CollisionHit sweptPartHit = movingSweepWorld.testSphereSweep(
+            {0.f, 0.f, 0.f}, {0.f, 0.f, 0.f}, 0.20f, 5);
+    assert(sweptPartHit.hit);
+    assert(sweptPartHit.block != nullptr);
+    assert(sweptPartHit.timeOfImpact > 0.f && sweptPartHit.timeOfImpact < 1.f);
+    PhysicsWorld movingCapsuleWorld;
+    Block crossingCapsuleBlock = crossingBlock;
+    movingCapsuleWorld.addBlock(crossingCapsuleBlock);
+    movingCapsuleWorld.advanceMovingBlocks(0.05f);
+    const CollisionHit sweptCapsuleHit = movingCapsuleWorld.testCharacterSweep(
+            {0.f, 0.f, 0.f}, {0.f, 0.f, 0.f}, 0.20f, 1.80f);
+    assert(sweptCapsuleHit.hit);
+    assert(sweptCapsuleHit.block != nullptr);
+
     // The offline Fling Control practice uses a genuine moving-block impact.
     PhysicsWorld trainingWorld;
     Block trainingFloor;
