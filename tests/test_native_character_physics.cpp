@@ -147,14 +147,14 @@ int main() {
     uprightInertia.mass = 70.f;
     uprightInertia.radius = 0.34f;
     uprightInertia.height = 1.8f;
-    uprightInertia.applyAngularImpulse({0.f, 1.f, 0.f}, {});
+    uprightInertia.applyAngularImpulse({0.f, 0.f, -1.f}, {1.f, 0.f, 0.f});
     RigidBody rolledInertia;
     rolledInertia.mass = 70.f;
     rolledInertia.radius = 0.34f;
     rolledInertia.height = 1.8f;
     rolledInertia.orientation.axis = {0.f, 0.f, 1.f};
     rolledInertia.orientation.angleRad = 1.57079632679f;
-    rolledInertia.applyAngularImpulse({0.f, 1.f, 0.f}, {});
+    rolledInertia.applyAngularImpulse({0.f, 0.f, -1.f}, {1.f, 0.f, 0.f});
     assert(rolledInertia.angularVelocity.y < uprightInertia.angularVelocity.y * 0.25f);
 
     // A rotating point has its own surface velocity, even when the root is still.
