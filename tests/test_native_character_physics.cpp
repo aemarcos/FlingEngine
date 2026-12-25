@@ -277,18 +277,43 @@ int main() {
     movingSweepWorld.addBlock(crossingBlock);
     movingSweepWorld.advanceMovingBlocks(0.05f);
     const CollisionHit sweptPartHit = movingSweepWorld.testSphereSweep(
-            {0.f, 0.f, 0.f}, {0.f, 0.f, 0.f}, 0.20f, 5);
+            {0.f, 0.f, 0.f}, {0.f, 0.f, 0.f}, 0.20f, 5, 0.05f);
     assert(sweptPartHit.hit);
     assert(sweptPartHit.block != nullptr);
     assert(sweptPartHit.timeOfImpact > 0.f && sweptPartHit.timeOfImpact < 1.f);
+    // The analytic first-contact time is 17.5 ms into the 50 ms sweep.
+    assert(std::fabs(sweptPartHit.timeOfImpact * 0.05f - 0.0175f)
+            <= kMovingBlockSweepTimePrecisionSeconds);
     PhysicsWorld movingCapsuleWorld;
     Block crossingCapsuleBlock = crossingBlock;
     movingCapsuleWorld.addBlock(crossingCapsuleBlock);
     movingCapsuleWorld.advanceMovingBlocks(0.05f);
     const CollisionHit sweptCapsuleHit = movingCapsuleWorld.testCharacterSweep(
-            {0.f, 0.f, 0.f}, {0.f, 0.f, 0.f}, 0.20f, 1.80f);
+            {0.f, 0.f, 0.f}, {0.f, 0.f, 0.f}, 0.20f, 1.80f, 0.05f);
     assert(sweptCapsuleHit.hit);
     assert(sweptCapsuleHit.block != nullptr);
+    assert(std::fabs(sweptCapsuleHit.timeOfImpact * 0.05f - 0.0175f)
+            <= kMovingBlockSweepTimePrecisionSeconds);
+
+    // A block travelling at 40 m/s must be detected as a block impact,
+    // not mistaken for a stationary wall, and must launch the noob far away.
+    PhysicsWorld fastBlockImpactWorld;
+    Block fastBlock;
+    fastBlock.id = "fast-block-impact";
+    fastBlock.center = {-1.f, 0.95f, 0.f};
+    fastBlock.halfExtents = {0.15f, 0.75f, 1.f};
+    fastBlock.linearVelocity = {40.f, 0.f, 0.f};
+    fastBlockImpactWorld.addBlock(fastBlock);
+    fastBlockImpactWorld.advanceMovingBlocks(0.05f);
+    Character fastBlockVictim;
+    fastBlockVictim.resetToSpawn({0.f, 0.90f, 0.f});
+    FlingSystem fastBlockFling;
+    const Vec3 fastBlockPrevious = fastBlockVictim.body.position;
+    fastBlockFling.update(fastBlockVictim.body, fastBlockVictim.anim,
+            fastBlockImpactWorld, 0.05f, fastBlockPrevious, 0.f);
+    assert(fastBlockVictim.anim.isPhysicsDriven());
+    assert(fastBlockVictim.body.speed() > 85.f);
+    assert(fastBlockVictim.body.velocity.x > 80.f);
 
     // The offline Fling Control practice uses a genuine moving-block impact.
     PhysicsWorld trainingWorld;
