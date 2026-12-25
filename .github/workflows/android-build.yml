@@ -102,6 +102,18 @@ jobs:
       - name: Compile Robad 0.5.18 debug APK, signed release APK and Play-ready Android App Bundle
         run: bash ./gradlew --no-daemon --stacktrace clean assembleDebug assembleRelease bundleRelease
 
+      - name: Verify APK signature, alignment and Android package metadata
+        run: |
+          APK=app/build/outputs/apk/release/app-release.apk
+          test -s "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c -v 4 "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging "$APK" | tee /tmp/robad-apk-badging.txt
+          grep -q "package: name='com.flingengine.game'" /tmp/robad-apk-badging.txt
+          grep -q "sdkVersion:'24'" /tmp/robad-apk-badging.txt
+          grep -q "targetSdkVersion:'35'" /tmp/robad-apk-badging.txt
+          unzip -t "$APK"
+
       - name: Upload debug APK for device testing
         uses: actions/upload-artifact@v4
         with:
