@@ -182,6 +182,24 @@ int main() {
     const float remoteToppleAngle = std::acos(std::clamp(remoteToppleUp.y, -1.f, 1.f));
     assert(remoteToppleAngle > 0.50f);
 
+    // Remote avatars also recover from a physically supported get-up pose.
+    Character remoteGetUp;
+    remoteGetUp.resetToSpawn({0.f, 0.20f, 0.f});
+    remoteGetUp.body.orientation.axis = {1.f, 0.f, 0.f};
+    remoteGetUp.body.orientation.angleRad = 0.70f;
+    remoteGetUp.anim.triggerFling();
+    remoteGetUp.anim.update(3.01f);
+    assert(remoteGetUp.anim.state() == AnimState::GettingUp);
+    remoteGetUp.updateRemoteVisual(1.f / 60.f, toppleWorld);
+    assert(remoteGetUp.body.velocity.y > 1.0f);
+    for (int i = 0; i < 36; ++i) {
+        remoteGetUp.updateRemoteVisual(1.f / 60.f, toppleWorld);
+    }
+    const Vec3 remoteGetUpUp =
+            remoteGetUp.body.orientation.rotateVector({0.f, 1.f, 0.f}).normalized();
+    const float remoteGetUpAngle = std::acos(std::clamp(remoteGetUpUp.y, -1.f, 1.f));
+    assert(remoteGetUpAngle < 0.70f);
+
     // A pure vertical fall does not start a random Fling in the air.
     Character verticalFall;
     verticalFall.resetToSpawn({0.f, 20.f, 0.f});
