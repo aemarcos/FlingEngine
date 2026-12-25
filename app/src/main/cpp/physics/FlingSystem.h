@@ -55,6 +55,7 @@ public:
     }
 
     bool hasRecentSupportContact() const { return recentSupportContactTimer_ > 0.f; }
+    float remainingBounceEnergy() const { return bounceEnergyScale_; }
 
     void update(RigidBody& body, AnimationController& anim, const PhysicsWorld& world,
                 float dt, const Vec3& previousPosition, float facingYaw) {
