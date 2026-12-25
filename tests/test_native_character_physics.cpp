@@ -71,10 +71,11 @@ int main() {
         cornerDrop.update(cornerFling, cornerWorld, 0.05f);
     }
     assert(cornerDrop.anim.state() == AnimState::Flinging);
-    assert(cornerDrop.body.speed() > 20.f);
-    assert(cornerDrop.body.velocity.x > 10.f);
-    assert(cornerDrop.body.velocity.y > 10.f);
-    assert(cornerDrop.body.angularVelocity.length() > 5.f);
+    // Fling should be clearly physical without the old rocket-like launch.
+    assert(cornerDrop.body.speed() > 8.f);
+    assert(cornerDrop.body.velocity.x > 3.f);
+    assert(cornerDrop.body.velocity.y > -4.f);
+    assert(cornerDrop.body.angularVelocity.length() > 2.f);
 
     // Repeated floor contacts consume bounce energy until the body settles.
     PhysicsWorld bounceWorld;
