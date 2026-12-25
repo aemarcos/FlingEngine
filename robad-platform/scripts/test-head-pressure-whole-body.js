@@ -37,13 +37,13 @@ const impactPhysics = client.slice(impactStart, impactEnd);
 assert.match(impactPhysics, /calculateHeadPressurePose\(impact\)/);
 assert.match(impactPhysics, /avatar\.bodyPivot\.rotation\.set\(/);
 assert.match(impactPhysics, /avatar\.bodyPivot\.position\.set\(impact\.offsetX, 1\.9 \+ impact\.offsetY, impact\.offsetZ\)/);
-assert.match(impactPhysics, /translationStiffness = holdingWallPose \? 7\.5 : 25/);
+assert.match(impactPhysics, /translationStiffness = holdingWallPose \? 10 : 32/);
 
 const helperStart = client.indexOf('function applyWholeAvatarPressureImpulse(');
 const helperEnd = client.indexOf('function updateHeadImpactPhysics(', helperStart);
 assert.ok(helperStart >= 0 && helperEnd > helperStart, 'shared impulse helper exists');
 const pressureHelper = client.slice(helperStart, helperEnd);
-assert.match(pressureHelper, /state\.vx = THREE\.MathUtils\.clamp\(state\.vx \+ pitch \* springScale \* 1\.08/);
+assert.match(pressureHelper, /state\.vx = THREE\.MathUtils\.clamp\(state\.vx \+ pitch \* springScale \* 1\.08 \* stabilizerScale/);
 assert.match(pressureHelper, /avatar\.contactVelocity\.x/);
 assert.match(pressureHelper, /avatar\.contactVelocity\.z/);
 assert.match(pressureHelper, /state\.offsetVX/);
