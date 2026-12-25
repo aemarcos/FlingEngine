@@ -105,8 +105,9 @@ public:
                 const float damping = std::exp(-5.5f * dt);
                 body.velocity.x *= damping;
                 body.velocity.z *= damping;
-                body.orientation.angleRad *= std::exp(-7.f * dt);
-                gaitBlend_ = approach(gaitBlend_, 0.f, 7.f * dt);
+                body.orientation.dampToIdentity(15.f, dt);
+                body.angularVelocity *= std::exp(-14.f * dt);
+                gaitBlend_ = approach(gaitBlend_, 0.f, 10.f * dt);
                 moveInput_ = {};
             }
 
@@ -130,6 +131,15 @@ public:
 
         // FlingSystem owns the rigid-body path and the three-second stiff state.
         flingSystem.update(body, anim, world, dt, previousPosition);
+
+        if (playerContactStabilizerTimer_ > 0.f) {
+            const float spinDamping = anim.isPhysicsDriven() ? 5.5f : 15.f;
+            const float uprightRate = anim.isPhysicsDriven() ? 3.5f : 18.f;
+            body.angularVelocity *= std::exp(-spinDamping * dt);
+            body.orientation.dampToIdentity(uprightRate, dt);
+            playerContactStabilizerTimer_ = std::max(0.f, playerContactStabilizerTimer_ - dt);
+        }
+
         if (snappedToSupport && anim.state() == AnimState::Normal) {
             body.velocity.y = 0.f;
         }
@@ -151,6 +161,40 @@ public:
         if (anim.state() == AnimState::Normal && std::fabs(body.orientation.angleRad) < 0.015f) {
             body.orientation.angleRad = 0.f;
         }
+    }
+
+    // Resolve the local player's capsule against a network-driven player.
+    // Remote positions remain server-authoritative; this keeps the local avatar
+    // from ghosting through another player and engages a short, firm balance mode.
+    bool resolvePlayerContact(const Character& other, float /*dt*/) {
+        const float localBottom = body.position.y - body.height * 0.5f;
+        const float localTop = body.position.y + body.height * 0.5f;
+        const float otherBottom = other.body.position.y - other.body.height * 0.5f;
+        const float otherTop = other.body.position.y + other.body.height * 0.5f;
+        if (localTop <= otherBottom + 0.02f || otherTop <= localBottom + 0.02f) return false;
+
+        Vec3 horizontalDelta{body.position.x - other.body.position.x, 0.f,
+                              body.position.z - other.body.position.z};
+        const float distance = horizontalDelta.length();
+        const float minimumDistance = body.radius + other.body.radius;
+        if (distance >= minimumDistance) return false;
+
+        const Vec3 normal = distance > 1e-5f
+            ? horizontalDelta * (1.f / distance) : Vec3{1.f, 0.f, 0.f};
+        const float penetration = minimumDistance - distance;
+        body.position += normal * (penetration + 0.002f);
+
+        const Vec3 relativeVelocity = body.velocity - other.body.velocity;
+        const float closingSpeed = Vec3::dot(relativeVelocity, normal);
+        if (closingSpeed < 0.f) {
+            // A small, controlled rebound. Most impact energy is kept linear;
+            // the balance system resists unwanted spinning.
+            body.velocity -= normal * (closingSpeed * 1.06f);
+        }
+
+        body.angularVelocity *= 0.82f;
+        playerContactStabilizerTimer_ = std::max(playerContactStabilizerTimer_, 0.35f);
+        return true;
     }
 
     Mat4 worldMatrix() const {
@@ -208,6 +252,7 @@ public:
         body.radius = 0.34f;
         body.position = spawnPosition;
         anim.reset();
+        playerContactStabilizerTimer_ = 0.f;
         facingYaw = 0.f;
         moveInput_ = {};
         gaitPhase_ = gaitBlend_ = idleTime_ = 0.f;
@@ -227,7 +272,7 @@ public:
 
     void triggerRemoteFling() {
         anim.triggerFling();
-        body.angularVelocity = {3.8f, 7.2f, 2.6f};
+        body.angularVelocity = {7.5f, 0.f, 0.f};
     }
 
     void updateRemoteVisual(float dt) {
@@ -246,7 +291,8 @@ public:
             body.orientation.integrate(body.angularVelocity, dt);
             body.angularVelocity *= std::exp(-1.8f * dt);
         } else if (anim.state() == AnimState::GettingUp) {
-            body.orientation.angleRad *= std::exp(-6.f * dt);
+            body.orientation.dampToIdentity(15.f, dt);
+            body.angularVelocity *= std::exp(-12.f * dt);
         }
         anim.update(dt);
     }
@@ -260,6 +306,7 @@ private:
     }
 
     Vec3 moveInput_{};
+    float playerContactStabilizerTimer_ = 0.f;
     float gaitPhase_ = 0.f;
     float gaitBlend_ = 0.f;
     float idleTime_ = 0.f;
