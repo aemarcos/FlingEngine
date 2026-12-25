@@ -105,6 +105,35 @@ int main() {
     assert(rotatingAvatar.anim.state() == AnimState::Flinging);
     assert(recoveredUpY > initialUpY + 0.10f);
 
+    // A grounded Fling that leans forward must keep rotating instead of
+    // being frozen by the upright capsule support shortcut.
+    PhysicsWorld toppleWorld;
+    Block toppleFloor;
+    toppleFloor.center = {0.f, -0.25f, 0.f};
+    toppleFloor.halfExtents = {3.f, 0.25f, 3.f};
+    toppleWorld.addBlock(toppleFloor);
+
+    Character toppleAvatar;
+    toppleAvatar.resetToSpawn({0.f, 0.90f, 0.f});
+    toppleAvatar.anim.triggerFling();
+    toppleAvatar.body.orientation.axis = {1.f, 0.f, 0.f};
+    toppleAvatar.body.orientation.angleRad = 0.38f;
+    const Vec3 initialToppleUp =
+            toppleAvatar.body.orientation.rotateVector({0.f, 1.f, 0.f}).normalized();
+    const float initialToppleAngle =
+            std::acos(std::clamp(initialToppleUp.y, -1.f, 1.f));
+    FlingSystem toppleFling;
+    for (int i = 0; i < 30; ++i) {
+        toppleAvatar.update(toppleFling, toppleWorld, 1.f / 60.f, true);
+    }
+    const Vec3 finalToppleUp =
+            toppleAvatar.body.orientation.rotateVector({0.f, 1.f, 0.f}).normalized();
+    const float finalToppleAngle =
+            std::acos(std::clamp(finalToppleUp.y, -1.f, 1.f));
+    assert(toppleAvatar.anim.state() == AnimState::Flinging);
+    assert(finalToppleAngle > initialToppleAngle + 0.12f);
+    assert(toppleAvatar.body.angularVelocity.length() > 0.25f);
+
     // A pure vertical fall does not start a random Fling in the air.
     Character verticalFall;
     verticalFall.resetToSpawn({0.f, 20.f, 0.f});
