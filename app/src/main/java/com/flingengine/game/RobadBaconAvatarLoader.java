@@ -200,12 +200,20 @@ final class RobadBaconAvatarLoader {
                 if (posIndex < 0 || posIndex >= accessors.length()) continue;
                 float[] positions = readPositions(posIndex, accessors, views, bin, identity());
                 int[] indices = readIndices(primitive, accessors, views, bin, positions.length / 3);
-                // Robad currently renders Bacon as a static avatar. Keep the GLB's
-                // authored bind-pose mesh and apply the mesh node's complete scene
-                // transform. Do not run the skin palette without evaluating the
-                // animation pose: that can move separate body parts away from the
-                // mesh and make the avatar appear incomplete or disappear.
-                transformPositions(positions, world);
+                // A glTF mesh with a skin is stored in mesh-local bind space.
+                // Its vertices are not in the final body position until the joint
+                // palette (joint world * inverse bind matrix) is applied. Applying
+                // only the mesh node transform leaves the body pieces clustered or
+                // displaced, which is why the player appeared to have no body.
+                int skinIndex = node.optInt("skin", -1);
+                if (skinIndex >= 0) {
+                    if (skinIndex >= skins.length())
+                        throw new IllegalArgumentException("Bacon R6 referencia una piel inexistente.");
+                    positions = applySkin(positions, attrs, skins.getJSONObject(skinIndex),
+                            accessors, views, bin, nodeWorld);
+                } else {
+                    transformPositions(positions, world);
+                }
                 if (indices.length >= 3) output.add(new Part(positions, indices));
             }
         }
