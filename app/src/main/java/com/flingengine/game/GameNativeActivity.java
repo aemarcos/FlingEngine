@@ -554,13 +554,13 @@ public class GameNativeActivity extends NativeActivity {
 
     private void loadRobadDefaultAvatar() {
         try {
-            RobadStaticAvatarLoader.MeshData mesh = RobadStaticAvatarLoader.load(this);
+            RobadBaconAvatarLoader.MeshData mesh = RobadBaconAvatarLoader.load(this);
             nativeSetDefaultAvatar(mesh.vertices, mesh.indices);
-            Log.i("RobadAvatar", "Avatar estático Robad cargado: " +
+            Log.i("RobadAvatar", "Bacon R6 GLB cargado: " +
                     (mesh.vertices.length / 10) + " vértices, " +
-                    (mesh.indices.length / 3) + " triángulos. Sin animaciones.");
+                    (mesh.indices.length / 3) + " triángulos.");
         } catch (Exception | UnsatisfiedLinkError error) {
-            Log.e("RobadAvatar", "No se pudo cargar el avatar 3D estático; se usará el modelo clásico de respaldo.", error);
+            Log.e("RobadAvatar", "No se pudo cargar Bacon R6 desde assets.", error);
             try { nativeClearDefaultAvatar(); } catch (UnsatisfiedLinkError ignored) { }
         }
     }
