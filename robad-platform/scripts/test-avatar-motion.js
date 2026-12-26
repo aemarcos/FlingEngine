@@ -12,6 +12,8 @@ async function main() {
   const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
   const sw = fs.readFileSync(path.join(root, 'public/sw.js'), 'utf8');
   const server = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
+const nativeCharacter = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cpp/character/Character.h'), 'utf8');
+const nativeRenderer = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cpp/engine/Renderer.cpp'), 'utf8');
   let passed = 0;
   const check = (name, fn) => {
     fn();
@@ -78,7 +80,13 @@ async function main() {
     assert.ok(server.includes("version: '1.9.113'") && server.includes("clientBundle: 'client-v1.9.113.js'"));
   });
 
-  console.log(`Avatar motion tests: ${passed}/${passed} passed`);
+  
+assert.ok(client.includes("function createBaconHair(headPivot)"), "Bacon hair rig must exist in the web client");
+assert.ok(client.includes("DEFAULT_CLASSIC_FACE_URL = '/assets/bacon-face.png'"), "Bacon face must be the default face");
+assert.ok(client.includes("'/assets/bacon-hair.png'"), "Bacon hair texture must be loaded locally");
+assert.ok(nativeCharacter.includes("headColor{0.72f, 0.72f, 0.72f}"), "Android head must use the Bacon R6 palette");
+assert.ok(nativeRenderer.includes("drawBaconHair(root, headCenter)"), "Android renderer must attach Bacon hair to the head");
+console.log(`Avatar motion tests: ${passed}/${passed} passed`);
 }
 
 main().catch((error) => {
