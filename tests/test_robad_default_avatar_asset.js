@@ -30,7 +30,7 @@ while (offset + 8 <= glb.length) {
   offset += 8;
   assert.ok(chunkLength <= glb.length - offset, 'GLB chunk must stay inside the file');
   if (chunkType === 0x4e4f534a) {
-    document = JSON.parse(glb.subarray(offset, offset + chunkLength).toString('utf8').replace(/\\u0000/g, '').trim());
+    document = JSON.parse(glb.subarray(offset, offset + chunkLength).toString('utf8').replace(/\u0000/g, '').trim());
     break;
   }
   offset += chunkLength;
@@ -74,30 +74,30 @@ assert.equal(totalVertices, 3820, 'all Bacon vertices must be included');
 assert.equal(totalIndices, 11568, 'all Bacon triangle indices must be included');
 
 // The active loader must apply glTF skinning in the mesh node's local space.
-assert.match(loader, /static MeshData load\\(Context context\\)/);
+assert.match(loader, /static MeshData load\(Context context\)/);
 assert.match(loader, /JOINTS_0/);
 assert.match(loader, /WEIGHTS_0/);
-assert.match(loader, /readJointIndices\\(/);
-assert.match(loader, /readFloatVec4\\(/);
-assert.match(loader, /invertMatrix\\(meshWorld\\)/);
-assert.match(loader, /multiply\\(meshWorldInverse, multiply\\(nodeWorld\\[node\\], inverseBind\\[j\\]\\)\\)/);
-assert.match(loader, /buildNormals\\(/);
+assert.match(loader, /readJointIndices\(/);
+assert.match(loader, /readFloatVec4\(/);
+assert.match(loader, /invertMatrix\(meshWorld\)/);
+assert.match(loader, /multiply\(meshWorldInverse, multiply\(nodeWorld\[node\], inverseBind\[j\]\)\)/);
+assert.match(loader, /buildNormals\(/);
 
-assert.match(activity, /RobadBaconAvatarLoader\\.load\\(this\\)/);
-assert.match(activity, /nativeSetDefaultAvatar\\(mesh\\.vertices, mesh\\.indices\\)/);
-assert.match(activity, /loadRobadDefaultAvatar\\(\\)/);
+assert.match(activity, /RobadBaconAvatarLoader\.load\(this\)/);
+assert.match(activity, /nativeSetDefaultAvatar\(mesh\.vertices, mesh\.indices\)/);
+assert.match(activity, /loadRobadDefaultAvatar\(\)/);
 
 // The renderer must retry GPU upload while the JNI mesh is not ready, then draw it.
-assert.match(renderer, /uploadDefaultAvatarMesh\\(\\);/);
-assert.match(renderer, /glBufferData\\(GL_ARRAY_BUFFER/);
-assert.match(renderer, /glBufferData\\(GL_ELEMENT_ARRAY_BUFFER/);
-assert.match(renderer, /glDrawElements\\(GL_TRIANGLES, defaultAvatarIndexCount_, GL_UNSIGNED_INT, nullptr\\)/);
-assert.match(renderer, /drawDefaultAvatar\\(root\\)/);
+assert.match(renderer, /uploadDefaultAvatarMesh\(\);/);
+assert.match(renderer, /glBufferData\(GL_ARRAY_BUFFER/);
+assert.match(renderer, /glBufferData\(GL_ELEMENT_ARRAY_BUFFER/);
+assert.match(renderer, /glDrawElements\(GL_TRIANGLES, defaultAvatarIndexCount_, GL_UNSIGNED_INT, nullptr\)/);
+assert.match(renderer, /drawDefaultAvatar\(root\)/);
 const drawAvatarStart = renderer.indexOf('void Renderer::drawAvatar(');
 const drawAvatarEnd = renderer.indexOf('void Renderer::renderFrame(', drawAvatarStart);
 assert.ok(drawAvatarStart >= 0 && drawAvatarEnd > drawAvatarStart, 'drawAvatar implementation must exist');
 const drawAvatarBody = renderer.slice(drawAvatarStart, drawAvatarEnd);
-assert.doesNotMatch(drawAvatarBody, /drawLimb\\(|drawBox\\(|drawSphere\\(|drawCylinder\\(|drawBaconHair\\(/,
+assert.doesNotMatch(drawAvatarBody, /drawLimb\(|drawBox\(|drawSphere\(|drawCylinder\(|drawBaconHair\(/,
   'legacy procedural avatar must never replace Bacon R6');
 
 // The face decal remains a transparent overlay on the 3D Bacon head.
@@ -107,9 +107,9 @@ assert.equal(facePng.readUInt32BE(16), 256);
 assert.equal(facePng.readUInt32BE(20), 256);
 assert.equal(facePng[25], 3);
 assert.ok(facePng.includes(Buffer.from('tRNS')));
-assert.match(activity, /robad-classic-face\\.png\\.b64/);
-assert.match(activity, /BitmapFactory\\.decodeByteArray\\(pngBytes/);
-assert.match(activity, /face\\.hasAlpha\\(\\)/);
-assert.match(renderer, /drawFaceDecal\\(root/);
+assert.match(activity, /robad-classic-face\.png\.b64/);
+assert.match(activity, /BitmapFactory\.decodeByteArray\(pngBytes/);
+assert.match(activity, /face\.hasAlpha\(\)/);
+assert.match(renderer, /drawFaceDecal\(root/);
 
 console.log('Robad Bacon R6 checks passed (GLB 2.0, 7 skinned meshes, 35 joints, JNI upload and GL draw path).');
