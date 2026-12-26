@@ -86,12 +86,20 @@ final class RobadBaconAvatarLoader {
         JSONArray roots = scene == null ? null : scene.optJSONArray("nodes");
         if (roots == null || roots.length() == 0) throw new IllegalArgumentException("Escena Bacon vacía.");
 
+        float[][] nodeWorld = new float[nodes.length()][];
+        boolean[] worldVisited = new boolean[nodes.length()];
+        for (int i = 0; i < roots.length(); i++) {
+            int root = roots.optInt(i, -1);
+            if (root >= 0 && root < nodes.length())
+                buildWorldMatrices(root, identity(), nodes, nodeWorld, worldVisited);
+        }
         List<Part> parts = new ArrayList<>();
         boolean[] visited = new boolean[nodes.length()];
+        ByteBuffer bin = ByteBuffer.wrap(binary).order(ByteOrder.LITTLE_ENDIAN);
         for (int i = 0; i < roots.length(); i++) {
             int root = roots.optInt(i, -1);
             if (root >= 0 && root < nodes.length()) collect(root, identity(), nodes, meshes, accessors, views,
-                    ByteBuffer.wrap(binary).order(ByteOrder.LITTLE_ENDIAN), visited, parts);
+                    bin, visited, parts, skinsArray(doc), nodeWorld);
         }
         if (parts.isEmpty()) throw new IllegalArgumentException("No se encontraron mallas del avatar Bacon.");
 
@@ -152,9 +160,29 @@ final class RobadBaconAvatarLoader {
         return new MeshData(outVertices, outIndices);
     }
 
+    private static JSONArray skinsArray(JSONObject doc) {
+        JSONArray skins = doc.optJSONArray("skins");
+        return skins == null ? new JSONArray() : skins;
+    }
+
+    private static void buildWorldMatrices(int nodeIndex, float[] parent, JSONArray nodes,
+                                           float[][] world, boolean[] visited) throws Exception {
+        if (nodeIndex < 0 || nodeIndex >= nodes.length() || visited[nodeIndex]) return;
+        visited[nodeIndex] = true;
+        JSONObject node = nodes.getJSONObject(nodeIndex);
+        float[] current = multiply(parent, nodeMatrix(node));
+        world[nodeIndex] = current;
+        JSONArray children = node.optJSONArray("children");
+        if (children != null) for (int i = 0; i < children.length(); i++) {
+            int child = children.optInt(i, -1);
+            if (child >= 0) buildWorldMatrices(child, current, nodes, world, visited);
+        }
+    }
+
     private static void collect(int nodeIndex, float[] parent, JSONArray nodes, JSONArray meshes,
                                 JSONArray accessors, JSONArray views, ByteBuffer bin,
-                                boolean[] visited, List<Part> output) throws Exception {
+                                boolean[] visited, List<Part> output, JSONArray skins,
+                                float[][] nodeWorld) throws Exception {
         if (nodeIndex < 0 || nodeIndex >= nodes.length() || visited[nodeIndex]) return;
         visited[nodeIndex] = true;
         JSONObject node = nodes.getJSONObject(nodeIndex);
@@ -170,16 +198,126 @@ final class RobadBaconAvatarLoader {
                 if (attrs == null) continue;
                 int posIndex = attrs.optInt("POSITION", -1);
                 if (posIndex < 0 || posIndex >= accessors.length()) continue;
-                float[] positions = readPositions(posIndex, accessors, views, bin, world);
+                float[] positions = readPositions(posIndex, accessors, views, bin, identity());
                 int[] indices = readIndices(primitive, accessors, views, bin, positions.length / 3);
+                int skinIndex = node.optInt("skin", -1);
+                if (skinIndex >= 0 && skinIndex < skins.length()) {
+                    JSONObject skin = skins.getJSONObject(skinIndex);
+                    positions = applySkin(positions, attrs, skin, accessors, views, bin, nodeWorld);
+                } else {
+                    transformPositions(positions, world);
+                }
                 if (indices.length >= 3) output.add(new Part(positions, indices));
             }
         }
         JSONArray children = node.optJSONArray("children");
         if (children != null) for (int i = 0; i < children.length(); i++) {
             int child = children.optInt(i, -1);
-            if (child >= 0) collect(child, world, nodes, meshes, accessors, views, bin, visited, output);
+            if (child >= 0) collect(child, world, nodes, meshes, accessors, views, bin,
+                    visited, output, skins, nodeWorld);
         }
+    }
+
+    private static void transformPositions(float[] p, float[] m) {
+        for (int i = 0; i < p.length; i += 3) {
+            float x=p[i], y=p[i+1], z=p[i+2];
+            p[i]=m[0]*x+m[4]*y+m[8]*z+m[12];
+            p[i+1]=m[1]*x+m[5]*y+m[9]*z+m[13];
+            p[i+2]=m[2]*x+m[6]*y+m[10]*z+m[14];
+        }
+    }
+
+    private static float[] applySkin(float[] positions, JSONObject attrs, JSONObject skin,
+                                     JSONArray accessors, JSONArray views, ByteBuffer bin,
+                                     float[][] nodeWorld) throws Exception {
+        int jointsAccessor=attrs.optInt("JOINTS_0", -1);
+        int weightsAccessor=attrs.optInt("WEIGHTS_0", -1);
+        JSONArray jointNodes=skin.optJSONArray("joints");
+        int inverseAccessor=skin.optInt("inverseBindMatrices", -1);
+        int count=positions.length/3;
+        if (jointsAccessor<0 || weightsAccessor<0 || jointNodes==null ||
+                inverseAccessor<0 || jointsAccessor>=accessors.length() ||
+                weightsAccessor>=accessors.length() || inverseAccessor>=accessors.length())
+            throw new IllegalArgumentException("Bacon R6 tiene datos de esqueleto incompletos.");
+        float[][] inverseBind=readMat4Accessor(inverseAccessor, accessors, views, bin, jointNodes.length());
+        float[][] jointMatrices=new float[jointNodes.length()][];
+        for (int j=0;j<jointNodes.length();j++) {
+            int node=jointNodes.optInt(j,-1);
+            if (node<0 || node>=nodeWorld.length || nodeWorld[node]==null)
+                throw new IllegalArgumentException("Bacon R6 referencia una articulación inválida.");
+            jointMatrices[j]=multiply(nodeWorld[node], inverseBind[j]);
+        }
+        int[][] jointIds=readJointIndices(jointsAccessor, accessors, views, bin, count);
+        float[][] weights=readFloatVec4(weightsAccessor, accessors, views, bin, count);
+        float[] result=new float[positions.length];
+        for (int i=0;i<count;i++) {
+            float x=positions[i*3], y=positions[i*3+1], z=positions[i*3+2];
+            float sum=0f, ox=0f, oy=0f, oz=0f;
+            for (int c=0;c<4;c++) {
+                float w=weights[i][c];
+                int j=jointIds[i][c];
+                if (w<=0f) continue;
+                if (j<0 || j>=jointMatrices.length) throw new IllegalArgumentException("Índice de articulación Bacon inválido.");
+                float[] m=jointMatrices[j];
+                ox+=(m[0]*x+m[4]*y+m[8]*z+m[12])*w;
+                oy+=(m[1]*x+m[5]*y+m[9]*z+m[13])*w;
+                oz+=(m[2]*x+m[6]*y+m[10]*z+m[14])*w;
+                sum+=w;
+            }
+            if (sum<1e-6f) { result[i*3]=x; result[i*3+1]=y; result[i*3+2]=z; }
+            else { result[i*3]=ox/sum; result[i*3+1]=oy/sum; result[i*3+2]=oz/sum; }
+        }
+        return result;
+    }
+
+    private static float[][] readMat4Accessor(int ai, JSONArray accessors, JSONArray views,
+                                               ByteBuffer bin, int expected) throws Exception {
+        JSONObject a=accessors.getJSONObject(ai);
+        if (a.optInt("componentType")!=5126 || !"MAT4".equals(a.optString("type")) ||
+                a.optInt("count")<expected) throw new IllegalArgumentException("Matrices inversas Bacon inválidas.");
+        JSONObject v=views.getJSONObject(a.optInt("bufferView",-1));
+        int base=v.optInt("byteOffset",0)+a.optInt("byteOffset",0), stride=v.optInt("byteStride",64);
+        if (stride<64 || base<0 || (long)base+(long)(expected-1)*stride+64>bin.capacity())
+            throw new IllegalArgumentException("Matrices inversas Bacon incompletas.");
+        float[][] out=new float[expected][16];
+        for(int i=0;i<expected;i++) for(int c=0;c<16;c++) out[i][c]=bin.getFloat(base+i*stride+c*4);
+        return out;
+    }
+
+    private static int[][] readJointIndices(int ai, JSONArray accessors, JSONArray views,
+                                             ByteBuffer bin, int expected) throws Exception {
+        JSONObject a=accessors.getJSONObject(ai);
+        int type=a.optInt("componentType"), bytes=type==5121?1:type==5123?2:0;
+        if ((type!=5121 && type!=5123) || !"VEC4".equals(a.optString("type")) ||
+                a.optInt("count")!=expected) throw new IllegalArgumentException("JOINTS_0 Bacon inválido.");
+        JSONObject v=views.getJSONObject(a.optInt("bufferView",-1));
+        int base=v.optInt("byteOffset",0)+a.optInt("byteOffset",0), stride=v.optInt("byteStride",bytes*4);
+        if(stride<bytes*4 || base<0 || (long)base+(long)(expected-1)*stride+bytes*4>bin.capacity())
+            throw new IllegalArgumentException("JOINTS_0 Bacon incompleto.");
+        int[][] out=new int[expected][4];
+        for(int i=0;i<expected;i++) for(int c=0;c<4;c++) {
+            int p=base+i*stride+c*bytes;
+            out[i][c]=type==5121?(bin.get(p)&255):(bin.getShort(p)&65535);
+        }
+        return out;
+    }
+
+    private static float[][] readFloatVec4(int ai, JSONArray accessors, JSONArray views,
+                                           ByteBuffer bin, int expected) throws Exception {
+        JSONObject a=accessors.getJSONObject(ai);
+        if(a.optInt("componentType")!=5126 || !"VEC4".equals(a.optString("type")) ||
+                a.optInt("count")!=expected) throw new IllegalArgumentException("WEIGHTS_0 Bacon inválido.");
+        JSONObject v=views.getJSONObject(a.optInt("bufferView",-1));
+        int base=v.optInt("byteOffset",0)+a.optInt("byteOffset",0), stride=v.optInt("byteStride",16);
+        if(stride<16 || base<0 || (long)base+(long)(expected-1)*stride+16>bin.capacity())
+            throw new IllegalArgumentException("WEIGHTS_0 Bacon incompleto.");
+        float[][] out=new float[expected][4];
+        for(int i=0;i<expected;i++) for(int c=0;c<4;c++) {
+            float w=bin.getFloat(base+i*stride+c*4);
+            if(!finite(w) || w<0f) throw new IllegalArgumentException("Peso Bacon inválido.");
+            out[i][c]=w;
+        }
+        return out;
     }
 
     private static float[] readPositions(int accessorIndex, JSONArray accessors, JSONArray views,
