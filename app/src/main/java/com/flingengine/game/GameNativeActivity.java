@@ -173,7 +173,7 @@ public class GameNativeActivity extends NativeActivity {
     private static native void nativeSetFaceBitmap(Bitmap bitmap);
     private static native void nativeSetAvatarAccessory(float[] vertices, int[] indices, float[] placement);
     private static native void nativeClearAvatarAccessory();
-    private static native void nativeSetDefaultAvatar(float[] vertices, int[] indices);
+    private static native boolean nativeSetDefaultAvatar(float[] vertices, int[] indices);
     private static native void nativeClearDefaultAvatar();
     private static native void nativeMurderVote(String mapId);
     private static native void nativeMurderAction();
@@ -555,8 +555,11 @@ public class GameNativeActivity extends NativeActivity {
     private void loadRobadDefaultAvatar() {
         try {
             RobadBaconAvatarLoader.MeshData mesh = RobadBaconAvatarLoader.load(this);
-            nativeSetDefaultAvatar(mesh.vertices, mesh.indices);
-            Log.i("RobadAvatar", "Bacon R6 GLB cargado: " +
+            if (!nativeSetDefaultAvatar(mesh.vertices, mesh.indices)) {
+                throw new IllegalStateException(
+                        "El motor nativo rechazó la malla Bacon R6 antes de publicarla al renderizador.");
+            }
+            Log.i("RobadAvatar", "Bacon R6 publicado al motor nativo: " +
                     (mesh.vertices.length / 10) + " vértices, " +
                     (mesh.indices.length / 3) + " triángulos.");
         } catch (Exception | UnsatisfiedLinkError error) {
