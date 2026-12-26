@@ -25,7 +25,7 @@ function getWaveArmAngle(timeSeconds) {
   return WAVE_ARM_BASE_ANGLE + Math.sin(timeSeconds * WAVE_ARM_SWAY_RATE) * WAVE_ARM_SWAY_AMPLITUDE;
 }
 
-const DEFAULT_CLASSIC_FACE_URL = '/assets/classic-default-face.png';
+const DEFAULT_CLASSIC_FACE_URL = '/assets/bacon-face.png';
 const JOIN_RAINBOW_DURATION_MS = 4000;
 const DEFAULT_RIGID_FLING_DURATION_MS = 8500;
 const JOIN_FLING_CHECK_DURATION_MS = DEFAULT_RIGID_FLING_DURATION_MS;
@@ -116,14 +116,6 @@ let catalogOwnedIds = new Set();
 let pendingWorldPurchase = null;
 let currentGameOwner = '';
 const catalogModelLoader = new GLTFLoader();
-// Built-in Bacon R6 GLTF is stored gzip-compressed with its original texture embedded.
-const ROBAD_DEFAULT_AVATAR = Object.freeze({
-  id: 'robad-default-avatar',
-  name: 'Bacon R6',
-  assetType: 'avatar3d',
-  modelUrl: '/assets/robad-default-avatar.gltf.gz',
-  isRobadDefault: true
-});
 const catalogModelCache = new Map();
 const catalogGltfCache = new Map();
 let avatarPreviewAccessory = null;
@@ -509,16 +501,15 @@ function handleModerationNotice(data) {
 
 
 function makeAvatarPreviewModel() {
-  // The preview starts empty and is filled from the same Bacon R6 GLTF used in-game.
-  // Do not draw a second procedural classic avatar underneath the downloaded model.
-  const group = new THREE.Group();
-  const ground = new THREE.Mesh(
-    new THREE.BoxGeometry(5.5, 0.12, 5.5),
-    new THREE.MeshLambertMaterial({ color: '#4b9652' })
-  );
-  ground.position.y = -0.44;
-  ground.userData.noCollision = true;
-  group.add(ground);
+  const group=new THREE.Group(),skin=new THREE.MeshLambertMaterial({color:'#b8b9bb',flatShading:true});
+  const shirt=new THREE.MeshLambertMaterial({color:'#173b55',flatShading:true}),pants=new THREE.MeshLambertMaterial({color:'#171b21',flatShading:true});
+  const headPivot=new THREE.Group();headPivot.position.y=3.25;headPivot.add(new THREE.Mesh(new THREE.CylinderGeometry(.525,.525,1.05,16,1,false),skin));
+  const baconHair=createBaconHair(headPivot);group.add(headPivot);
+  const torsoPivot=new THREE.Group();torsoPivot.position.y=1.82;torsoPivot.add(new THREE.Mesh(new THREE.BoxGeometry(1.55,1.55,.78),shirt));group.add(torsoPivot);
+  const armPivots=[];for(const side of [-1,1]){const pivot=new THREE.Group();pivot.position.set(side*1.08,2.60,0);const part=new THREE.Mesh(new THREE.BoxGeometry(.62,1.62,.68),skin);part.position.y=-.68;pivot.add(part);group.add(pivot);armPivots.push(pivot);}
+  const legPivots=[];for(const side of [-1,1]){const pivot=new THREE.Group();pivot.position.set(side*.39,1.08,0);const part=new THREE.Mesh(new THREE.BoxGeometry(.72,1.45,.72),pants);part.position.y=-.73;pivot.add(part);group.add(pivot);legPivots.push(pivot);}
+  const ground=new THREE.Mesh(new THREE.BoxGeometry(5.5,.12,5.5),new THREE.MeshLambertMaterial({color:'#4b9652'}));ground.position.y=-.44;ground.userData.noCollision=true;group.add(ground);
+  group.userData.defaultBaconLoaded=true;group.userData.shirtMaterial=shirt;group.userData.pantsMaterial=pants;group.userData.skinMaterial=skin;group.userData.headPivot=headPivot;group.userData.baconHair=baconHair;group.userData.rigPivots={headPivot,torsoPivot,armPivots,legPivots};
   return group;
 }
 
@@ -539,8 +530,8 @@ function initAvatarPreview() {
   avatarPreviewCamera.lookAt(0, 1.65, 0);
   // Profile thumbnail is a fixed, frontal head close-up, independent from editor rotation.
   avatarPreviewMiniCamera = new THREE.PerspectiveCamera(24, 1, 0.1, 100);
-  avatarPreviewMiniCamera.position.set(0, 3.55, 2.75);
-  avatarPreviewMiniCamera.lookAt(0, 3.55, 0);
+  avatarPreviewMiniCamera.position.set(0, 3.43, 2.35);
+  avatarPreviewMiniCamera.lookAt(0, 3.43, 0);
   const makeRenderer = (canvas) => {
     if (!canvas) return null;
     const r = new AEmarcosCppRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'low-power' });
@@ -591,51 +582,9 @@ function initAvatarPreview() {
     avatarPreviewCamera.updateProjectionMatrix();
   });
   updateAvatarPreviewAppearance();
-  loadDefaultAvatarPreview();
 }
 
-function frameBaconProfileCamera(model) {
-  if (!model || !avatarPreviewMiniCamera) return;
-  model.updateMatrixWorld(true);
-  const bounds = new THREE.Box3().setFromObject(model);
-  if (bounds.isEmpty()) return;
-  const size = bounds.getSize(new THREE.Vector3());
-  const center = bounds.getCenter(new THREE.Vector3());
-  const faceY = bounds.max.y - size.y * 0.13;
-  const frontZ = bounds.max.z;
-  const distance = Math.max(1.15, size.x * 0.78, size.y * 0.34);
-  avatarPreviewMiniCamera.position.set(center.x, faceY, frontZ + distance);
-  avatarPreviewMiniCamera.lookAt(center.x, faceY, frontZ - size.z * 0.12);
-  avatarPreviewMiniCamera.fov = 24;
-  avatarPreviewMiniCamera.updateProjectionMatrix();
-}
 
-async function loadDefaultAvatarPreview() {
-  if (!avatarPreviewGroup || avatarPreviewGroup.userData.defaultBaconLoaded) return;
-  try {
-    const gltf = await catalogGltfTemplate(ROBAD_DEFAULT_AVATAR);
-    if (!avatarPreviewGroup || avatarPreviewGroup.userData.defaultBaconLoaded) return;
-    const model = fitCustomAvatarToRobad(cloneSkeleton(gltf.scene), 'bacon-profile-preview');
-    model.name = 'robad-bacon-r6-profile-model';
-    model.position.y = 0;
-    model.traverse((node) => {
-      if (!node.isMesh) return;
-      node.castShadow = graphicsQuality !== 'low';
-      node.receiveShadow = graphicsQuality === 'high' || graphicsQuality === 'realistic';
-      node.frustumCulled = false;
-      node.userData.noCollision = true;
-      if (graphicsQuality === 'realistic') setMeshRealism(node);
-    });
-    avatarPreviewGroup.add(model);
-    avatarPreviewGroup.userData.baconModel = model;
-    avatarPreviewGroup.userData.defaultBaconLoaded = true;
-    frameBaconProfileCamera(model);
-    updateAvatarPreviewAppearance();
-  } catch (error) {
-    console.error('[Robad] No se pudo cargar el avatar Bacon R6 de perfil.', error);
-    showToast('No se pudo cargar la vista 3D del Bacon R6.', 2800);
-  }
-}
 
 function updateAvatarBodyControls() {
   const status = $('avatarBodyStatus');
@@ -687,83 +636,23 @@ async function unequipCustomAvatar() {
 }
 
 function updateAvatarPreviewAppearance() {
-  updateAvatarBodyControls();
-  if (!avatarPreviewGroup) return;
-  const isBaconPreview = avatarPreviewGroup.userData.defaultBaconLoaded === true;
-  if (!isBaconPreview) {
-    const isAEmarcosPreview = String(localUser?.username || '').trim().toLowerCase() === 'aemarcos';
-    const previewShirtColor = isAEmarcosPreview ? '#e00606' : shirtColor;
-    if (avatarPreviewGroup.userData.shirtMaterial?.color) avatarPreviewGroup.userData.shirtMaterial.color.set(previewShirtColor);
-    avatarPreviewGroup.userData.pantsMaterial?.color.set(isAEmarcosPreview ? '#080808' : '#345b87');
-    const previewTorsoMaterial = avatarPreviewGroup.userData.rigPivots?.torsoPivot?.children?.[0]?.material;
-    if (previewTorsoMaterial?.color) previewTorsoMaterial.color.set(previewShirtColor);
-    if (isAEmarcosPreview && avatarPreviewGroup.userData.headPivot && !avatarPreviewGroup.userData.classicCap) {
-      avatarPreviewGroup.userData.classicCap = createAEmarcosClassicCap(avatarPreviewGroup.userData.headPivot);
-    } else if (!isAEmarcosPreview && avatarPreviewGroup.userData.classicCap) {
-      const cap = avatarPreviewGroup.userData.classicCap;
-      cap.parent?.remove(cap);
-      cap.traverse((node) => { node.geometry?.dispose(); if (node.material) node.material.dispose(); });
-      avatarPreviewGroup.userData.classicCap = null;
-    }
-    if (avatarPreviewGroup.userData.rigPivots?.headPivot) setAvatarPreviewFace(currentProfileFaceUrl());
-  } else if (avatarPreviewFaceOverlay) {
-    disposeFaceOverlay(avatarPreviewFaceOverlay);
-    avatarPreviewFaceOverlay = null;
-  }
-  avatarPreviewGroup.scale.setScalar(avatarScale || 1);
-  if (avatarPreviewHeld) {
-    avatarPreviewGroup.remove(avatarPreviewHeld);
-    avatarPreviewHeld.traverse((object) => { object.geometry?.dispose(); object.material?.dispose(); });
-    avatarPreviewHeld = null;
-  }
-  const equipped = [...gameInventory, ...catalogItemsAll].find((item) => item.id === selectedTool);
-  $('avatarEquippedPreview').textContent = equipped ? `Equipado: ${equipped.name}` : 'Sin objeto equipado';
-  if (equipped) {
-    const group = new THREE.Group();
-    const color = equipped.color || '#c4c2b7';
-    const material = new THREE.MeshLambertMaterial({ color, flatShading: true });
-    let mesh;
-    if (equipped.shape === 'sphere') mesh = new THREE.Mesh(new THREE.SphereGeometry(0.24, 8, 6), material);
-    else if (equipped.shape === 'cylinder') mesh = new THREE.Mesh(new THREE.CylinderGeometry(0.18, 0.18, 0.48, 8), material);
-    else mesh = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.38, 0.38), material);
-    group.add(mesh);
-    group.position.set(1.34, 1.15, 0.35);
-    avatarPreviewGroup.add(group);
-    if (graphicsQuality === 'realistic') group.traverse((node) => { if (node.isMesh) setMeshRealism(node); });
-    avatarPreviewHeld = group;
-  }
+  updateAvatarBodyControls();if(!avatarPreviewGroup)return;
+  if(avatarPreviewGroup.userData.defaultBaconLoaded){if(avatarPreviewGroup.userData.rigPivots?.headPivot)setAvatarPreviewFace(currentProfileFaceUrl());}
+  else{const isAEmarcosPreview=String(localUser?.username||'').trim().toLowerCase()==='aemarcos';const color=isAEmarcosPreview?'#e00606':shirtColor;
+    avatarPreviewGroup.userData.shirtMaterial?.color.set(color);avatarPreviewGroup.userData.pantsMaterial?.color.set(isAEmarcosPreview?'#080808':'#345b87');
+    if(avatarPreviewGroup.userData.rigPivots?.headPivot)setAvatarPreviewFace(currentProfileFaceUrl());}
+  avatarPreviewGroup.scale.setScalar(avatarScale||1);
+  if(avatarPreviewHeld){avatarPreviewGroup.remove(avatarPreviewHeld);avatarPreviewHeld.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});avatarPreviewHeld=null;}
+  const equipped=[...gameInventory,...catalogItemsAll].find(item=>item.id===selectedTool);$('avatarEquippedPreview').textContent=equipped?`Equipado: ${equipped.name}`:'Sin objeto equipado';
+  if(equipped){const g=new THREE.Group(),m=new THREE.MeshLambertMaterial({color:equipped.color||'#c4c2b7',flatShading:true});const mesh=equipped.shape==='sphere'?new THREE.Mesh(new THREE.SphereGeometry(.24,8,6),m):equipped.shape==='cylinder'?new THREE.Mesh(new THREE.CylinderGeometry(.18,.18,.48,8),m):new THREE.Mesh(new THREE.BoxGeometry(.38,.38,.38),m);g.add(mesh);g.position.set(1.34,1.15,.35);avatarPreviewGroup.add(g);avatarPreviewHeld=g;}
   refreshAvatarPreviewAccessory();
 }
 
-async function loadRobadCompressedGltf(url) {
-  const response = await fetch(url, { cache: 'no-cache' });
-  if (!response.ok) throw new Error(`No se pudo descargar el avatar Bacon R6 (${response.status}).`);
-  if (typeof DecompressionStream !== 'function') {
-    throw new Error('Este navegador no admite la descompresión del modelo Bacon R6.');
-  }
-  const compressed = await response.arrayBuffer();
-  const decompressedStream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'));
-  const json = await new Response(decompressedStream).text();
-  return new Promise((resolve, reject) => {
-    catalogModelLoader.parse(json, new URL('.', url).href, resolve, reject);
-  });
-}
-
 function catalogGltfTemplate(item) {
-  if (!item?.modelUrl) return Promise.reject(new Error('El archivo 3D no está disponible.'));
-  if (!catalogGltfCache.has(item.id)) {
-    const url = /^https?:\/\//i.test(item.modelUrl) ? item.modelUrl : `${activeServerEndpoint}${item.modelUrl}`;
-    const loading = (item.isRobadDefault && /\.gltf\.gz(?:[?#]|$)/i.test(url)
-      ? loadRobadCompressedGltf(url)
-      : catalogModelLoader.loadAsync(url)).catch((error) => {
-      catalogGltfCache.delete(item.id);
-      throw error;
-    });
-    catalogGltfCache.set(item.id, loading);
-  }
+  if(!item?.modelUrl)return Promise.reject(new Error('El archivo 3D no está disponible.'));
+  if(!catalogGltfCache.has(item.id)){const url=/^https?:\/\//i.test(item.modelUrl)?item.modelUrl:`${activeServerEndpoint}${item.modelUrl}`;const loading=catalogModelLoader.loadAsync(url).catch(error=>{catalogGltfCache.delete(item.id);throw error;});catalogGltfCache.set(item.id,loading);}
   return catalogGltfCache.get(item.id);
 }
-
 function catalogModelTemplate(item) {
   if (!catalogModelCache.has(item?.id)) {
     const loading = catalogGltfTemplate(item).then((gltf) => gltf.scene).catch((error) => {
@@ -982,13 +871,13 @@ async function setAvatarAccessoryModel(avatar, item) {
   }
 }
 
-function setAvatarBodyVisible(avatar, visible) {
-  for (const mesh of avatar?.baseCollisionMeshes || []) mesh.visible = visible;
-  if (avatar?.classicCap) avatar.classicCap.visible = visible;
-  if (avatar?.faceOverlay) avatar.faceOverlay.visible = visible;
-  if (avatar?.equippedModelObject) avatar.equippedModelObject.visible = visible;
+function setAvatarBodyVisible(avatar,visible){
+  for(const mesh of avatar?.baseCollisionMeshes||[])mesh.visible=visible;
+  if(avatar?.classicCap)avatar.classicCap.visible=visible;
+  if(avatar?.baconHair)avatar.baconHair.visible=visible;
+  if(avatar?.faceOverlay)avatar.faceOverlay.visible=visible;
+  if(avatar?.equippedModelObject)avatar.equippedModelObject.visible=visible;
 }
-
 function installCustomAvatarAnimations(avatar, clips, sourceId = '') {
   if (!avatar?.customCharacterObject) return;
   avatar.customCharacterMixer?.stopAllAction();
@@ -1184,60 +1073,20 @@ function fitCustomAvatarToRobad(sourceModel, itemId = 'custom') {
   return fitRoot;
 }
 
-async function setAvatarCustomCharacter(avatar, item) {
-  if (!avatar) return;
-  avatar.customAvatarLoadToken = (avatar.customAvatarLoadToken || 0) + 1;
-  const token = avatar.customAvatarLoadToken;
-  if (avatar.customCharacterObject?.parent) avatar.customCharacterObject.parent.remove(avatar.customCharacterObject);
-  avatar.customCharacterObject = null;
-  avatar.customCharacterRig = null;
-  avatar.customAnimationUsingClip = false;
-  avatar.customCharacterMixer?.stopAllAction();
-  avatar.customCharacterMixer = null;
-  avatar.customCharacterActions = new Map();
-  // No creator avatar selected means the built-in Bacon R6, never the old classic body.
-  const selectedItem = item && item.assetType === 'avatar3d' && item.modelUrl ? item : ROBAD_DEFAULT_AVATAR;
-  avatar.customCharacterItemId = selectedItem?.id || '';
-  // Hide the procedural starter immediately so it cannot flash or remain underneath the GLTF.
-  setAvatarBodyVisible(avatar, false);
-  try {
-    const gltf = await catalogGltfTemplate(selectedItem);
-    if (avatar.customAvatarLoadToken !== token) return;
-    const sourceModel = cloneSkeleton(gltf.scene);
-    const model = fitCustomAvatarToRobad(sourceModel, selectedItem.id);
-    model.name = `robad-custom-avatar-${selectedItem.id}`;
-    model.traverse((node) => {
-      if (!node.isMesh) return;
-      node.castShadow = graphicsQuality !== 'low';
-      node.receiveShadow = graphicsQuality === 'high' || graphicsQuality === 'realistic';
-      node.frustumCulled = false;
-      node.userData.noCollision = true;
-    });
-    model.position.y -= 1.9;
-    (avatar.balancePivot || avatar.bodyPivot || avatar.root).add(model);
-    avatar.customCharacterObject = model;
-    avatar.customCharacterRig = buildRobadCustomAvatarRig(model);
-    setAvatarBodyVisible(avatar, false);
-    installCustomAvatarAnimations(avatar, gltf.animations || [], selectedItem.id);
-    if (!avatar.customCharacterRig.hasFullLimbRig && !avatar.customCharacterActions.size) {
-      showToast('Este modelo necesita huesos humanoides con nombres Mixamo, VRM/J_Bip o R6 para copiar los movimientos de Robad.', 3200);
-    }
-    if (avatar.animationPackItem) await setAvatarAnimationPack(avatar, avatar.animationPackItem);
-  } catch (error) {
-    if (avatar.customAvatarLoadToken === token) {
-      // A failed creator avatar returns to Bacon R6. The old procedural classic is never exposed.
-      setAvatarBodyVisible(avatar, false);
-      if (!selectedItem.isRobadDefault) {
-        showToast(`No se pudo cargar el avatar ${selectedItem.name}: ${error.message || 'archivo no compatible'}. Se restauró Bacon R6.`, 3000);
-        void setAvatarCustomCharacter(avatar, ROBAD_DEFAULT_AVATAR);
-      } else {
-        console.error('[Robad] No se pudo cargar el recurso integrado de Bacon R6.', error);
-        showToast('No se pudo cargar el personaje Bacon R6. El cuerpo clásico permanece oculto para evitar duplicados.', 3600);
-      }
-    }
-  }
+async function setAvatarCustomCharacter(avatar,item){
+  if(!avatar)return;avatar.customAvatarLoadToken=(avatar.customAvatarLoadToken||0)+1;const token=avatar.customAvatarLoadToken;
+  if(avatar.customCharacterObject?.parent)avatar.customCharacterObject.parent.remove(avatar.customCharacterObject);
+  avatar.customCharacterObject=null;avatar.customCharacterRig=null;avatar.customAnimationUsingClip=false;avatar.customCharacterMixer?.stopAllAction();avatar.customCharacterMixer=null;avatar.customCharacterActions=new Map();
+  const selectedItem=item&&item.assetType==='avatar3d'&&item.modelUrl?item:null;avatar.customCharacterItemId=selectedItem?.id||'';
+  if(!selectedItem){setAvatarBodyVisible(avatar,true);refreshAvatarCollisionMeshes(avatar);return;}
+  setAvatarBodyVisible(avatar,false);
+  try{const gltf=await catalogGltfTemplate(selectedItem);if(avatar.customAvatarLoadToken!==token)return;const model=fitCustomAvatarToRobad(cloneSkeleton(gltf.scene),selectedItem.id);model.name=`robad-custom-avatar-${selectedItem.id}`;
+    model.traverse(node=>{if(!node.isMesh)return;node.castShadow=graphicsQuality!=='low';node.receiveShadow=graphicsQuality==='high'||graphicsQuality==='realistic';node.frustumCulled=false;node.userData.noCollision=true;});
+    model.position.y-=1.9;(avatar.balancePivot||avatar.bodyPivot||avatar.root).add(model);avatar.customCharacterObject=model;avatar.customCharacterRig=buildRobadCustomAvatarRig(model);setAvatarBodyVisible(avatar,false);installCustomAvatarAnimations(avatar,gltf.animations||[],selectedItem.id);
+    if(!avatar.customCharacterRig.hasFullLimbRig&&!avatar.customCharacterActions.size)showToast('Este modelo necesita huesos humanoides R6/Mixamo/VRM para copiar los movimientos de Robad.',3200);
+    if(avatar.animationPackItem)await setAvatarAnimationPack(avatar,avatar.animationPackItem);
+  }catch(error){if(avatar.customAvatarLoadToken===token){setAvatarBodyVisible(avatar,true);refreshAvatarCollisionMeshes(avatar);showToast(`No se pudo cargar el avatar ${selectedItem.name}: ${error.message||'archivo no compatible'}. Se restauró Bacon R6.`,3000);}}
 }
-
 async function setAvatarAnimationPack(avatar, item) {
   if (!avatar) return;
   avatar.animationPackItem = item || null;
@@ -1292,19 +1141,14 @@ async function refreshAvatarPreviewAccessory() {
   } catch {}
 }
 
-function renderAvatarPreviews() {
-  if (!avatarPreviewScene || !avatarPreviewGroup || performance.now() - lastPreviewRenderAt < 65) return;
-  lastPreviewRenderAt = performance.now();
-  updateFaceOverlay(avatarPreviewFaceOverlay, lastPreviewRenderAt);
-  avatarPreviewGroup.rotation.y = avatarPreviewYaw;
-  updateEmoteEditorPreviewPose();
-  if (avatarPreviewRenderer) avatarPreviewRenderer.render(avatarPreviewScene, avatarPreviewCamera);
-  if (emotePreviewRenderer && emotePreviewCamera) emotePreviewRenderer.render(avatarPreviewScene, emotePreviewCamera);
-  // The profile camera always faces the head from the front; it does not inherit editor yaw.
-  avatarPreviewGroup.rotation.y = 0;
-  if (miniProfileRenderer) miniProfileRenderer.render(avatarPreviewScene, avatarPreviewMiniCamera);
-  if (joinProfileRenderer) joinProfileRenderer.render(avatarPreviewScene, avatarPreviewMiniCamera);
-  avatarPreviewGroup.rotation.y = avatarPreviewYaw;
+function renderAvatarPreviews(){
+  if(!avatarPreviewScene||!avatarPreviewGroup||performance.now()-lastPreviewRenderAt<65)return;lastPreviewRenderAt=performance.now();
+  updateFaceOverlay(avatarPreviewFaceOverlay,lastPreviewRenderAt);avatarPreviewGroup.rotation.y=avatarPreviewYaw;updateEmoteEditorPreviewPose();
+  if(avatarPreviewRenderer)avatarPreviewRenderer.render(avatarPreviewScene,avatarPreviewCamera);
+  if(emotePreviewRenderer&&emotePreviewCamera)emotePreviewRenderer.render(avatarPreviewScene,emotePreviewCamera);
+  const editorYaw=avatarPreviewGroup.rotation.y;avatarPreviewGroup.rotation.y=0;
+  if(miniProfileRenderer)miniProfileRenderer.render(avatarPreviewScene,avatarPreviewMiniCamera);if(joinProfileRenderer)joinProfileRenderer.render(avatarPreviewScene,avatarPreviewMiniCamera);
+  avatarPreviewGroup.rotation.y=editorYaw;
 }
 
 function showJoinOverlay(gameName = currentGameTitle) {
@@ -1967,7 +1811,7 @@ function resolveFaceImageUrl(faceUrl) {
 
 function createFaceOverlay(parent, faceUrl, position, dimensions = { width: 0.94, height: 0.94 }) {
   if (!parent || !faceUrl) return null;
-  const isDefaultClassicFace = String(faceUrl).includes('classic-default-face.png');
+  const isDefaultClassicFace = String(faceUrl).includes('bacon-face.png');
   const canvas = document.createElement('canvas');
   canvas.width = isDefaultClassicFace ? 96 : 128;
   canvas.height = 128;
@@ -2039,7 +1883,7 @@ function setAvatarFace(avatar, faceUrl) {
   const resolvedFaceUrl = faceUrl || DEFAULT_CLASSIC_FACE_URL;
   if ((avatar.faceOverlay?.url || '') === resolvedFaceUrl) return;
   disposeFaceOverlay(avatar.faceOverlay);
-  const isDefaultClassicFace = resolvedFaceUrl.includes('classic-default-face.png');
+  const isDefaultClassicFace = resolvedFaceUrl.includes('bacon-face.png');
   avatar.faceOverlay = createFaceOverlay(
     avatar.headPivot,
     resolvedFaceUrl,
@@ -2053,7 +1897,7 @@ function setAvatarPreviewFace(faceUrl) {
   const resolvedFaceUrl = faceUrl || DEFAULT_CLASSIC_FACE_URL;
   if ((avatarPreviewFaceOverlay?.url || '') === resolvedFaceUrl) return;
   disposeFaceOverlay(avatarPreviewFaceOverlay);
-  const isDefaultClassicFace = resolvedFaceUrl.includes('classic-default-face.png');
+  const isDefaultClassicFace = resolvedFaceUrl.includes('bacon-face.png');
   avatarPreviewFaceOverlay = createFaceOverlay(
     avatarPreviewGroup.userData.rigPivots.headPivot,
     resolvedFaceUrl,
@@ -2130,6 +1974,20 @@ function createAEmarcosClassicCap(headPivot) {
   return cap;
 }
 
+let baconHairTexturePromise = null;
+function createBaconHair(headPivot){
+  const group=new THREE.Group();group.name='robad-bacon-hair-r6';
+  const capMat=new THREE.MeshLambertMaterial({color:'#63351b',flatShading:true});
+  const lockMat=new THREE.MeshLambertMaterial({color:'#7b431f',flatShading:true});
+  const cap=new THREE.Mesh(new THREE.SphereGeometry(.59,14,9,0,Math.PI*2,0,Math.PI*.64),capMat);cap.position.y=.47;cap.scale.set(1.04,.82,.98);cap.name='bacon-hair-cap';group.add(cap);
+  const geo=new THREE.CapsuleGeometry(.135,.32,3,8);
+  const locks=[[-.43,.43,.08,-.28],[-.30,.62,.17,-.38],[-.15,.72,.20,-.22],[.02,.76,.20,.05],[.19,.69,.18,.24],[.34,.55,.12,.38],[.46,.36,.02,.50],[-.48,.18,-.02,-.42],[.48,.15,-.04,.42]];
+  for(const [x,y,z,t] of locks){const lock=new THREE.Mesh(geo,lockMat);lock.position.set(x,y,z);lock.rotation.z=t;lock.rotation.x=x*.26;lock.name='bacon-hair-lock';group.add(lock);}
+  if(!baconHairTexturePromise)baconHairTexturePromise=new Promise(resolve=>new THREE.TextureLoader().load('/assets/bacon-hair.png',tex=>{tex.colorSpace=THREE.SRGBColorSpace;tex.magFilter=THREE.LinearFilter;resolve(tex);},undefined,()=>resolve(null)));
+  baconHairTexturePromise.then(tex=>{if(!tex)return;capMat.map=tex;capMat.color.set('#ffffff');capMat.needsUpdate=true;lockMat.map=tex;lockMat.color.set('#ffffff');lockMat.needsUpdate=true;});
+  group.traverse(n=>{if(n.isMesh){n.castShadow=true;n.receiveShadow=true;n.userData.baconHair=true;}});headPivot.add(group);return group;
+}
+
 function createAvatar(name, id, color = shirtColor, isLocal = false, scale = 1, verified = false, faceUrl = '', classicSkinId = '') {
   const root = new THREE.Group();
   root.name = name;
@@ -2152,9 +2010,9 @@ function createAvatar(name, id, color = shirtColor, isLocal = false, scale = 1, 
   balancePivot.add(bodyAssembly);
   const resolvedClassicSkinId = classicSkinId || (String(name || '').trim().toLowerCase() === 'aemarcos' ? 'aemarcos-red-l' : '');
   const isAEmarcosClassicSkin = resolvedClassicSkinId === 'aemarcos-red-l';
-  const skinMat = mat('#edc954');
-  const shirtMat = mat(isAEmarcosClassicSkin ? '#e00606' : (color || '#416e9c'));
-  const pantsMat = mat(isAEmarcosClassicSkin ? '#080808' : '#345b87');
+  const skinMat = mat('#b8b9bb');
+  const shirtMat = mat(isAEmarcosClassicSkin ? '#e00606' : '#173b55');
+  const pantsMat = mat(isAEmarcosClassicSkin ? '#080808' : '#171b21');
 
   const headPivot = new THREE.Group();
   headPivot.position.set(0, 3.64, 0);
@@ -2189,7 +2047,8 @@ function createAvatar(name, id, color = shirtColor, isLocal = false, scale = 1, 
 
   // La cuenta AEmarcos usa su skin clásica fija: torso rojo, brazos/cabeza amarillos,
   // piernas negras y gorra roja con una L blanca. No modifica el perfil guardado.
-  const classicCap = isAEmarcosClassicSkin ? createAEmarcosClassicCap(headPivot) : null;
+  const classicCap = null;
+  const baconHair = createBaconHair(headPivot);
 
   // Cabeza lisa: ya no se dibujan ojos ni boca 3D predeterminados.
   if (verified === true && !isAEmarcosClassicSkin) {
@@ -2247,7 +2106,7 @@ function createAvatar(name, id, color = shirtColor, isLocal = false, scale = 1, 
   const avatar = {
     id, name, root, bodyPivot, balancePivot, headPivot, head, headHitbox, feetHitbox, torso, armPivots, armMeshes, legPivots, legMeshes, baseCollisionMeshes, collisionMeshes,
     isLocal, color: isAEmarcosClassicSkin ? '#e00606' : (color || '#416e9c'),
-    classicSkinId: resolvedClassicSkinId, classicCap, pantsMat, shirtMat,
+    classicSkinId: resolvedClassicSkinId, classicCap, baconHair, pantsMat, shirtMat,
     characterStyle: 'r0b70x-inspired-classic-r6',
     scale: scale || 1, faceOverlay: null,
     customCharacterObject: null, customCharacterRig: null, customCharacterMixer: null, customCharacterActions: new Map(), customCharacterItemId: '', animationPackItem: null, customAnimationUsingClip: false,
@@ -2259,7 +2118,7 @@ function createAvatar(name, id, color = shirtColor, isLocal = false, scale = 1, 
   };
   setAvatarFace(avatar, faceUrl);
   // All players start with this body; a saved creator avatar can supersede it.
-  setAvatarCustomCharacter(avatar, ROBAD_DEFAULT_AVATAR);
+  
   return avatar;
 }
 

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'robad-shell-v124-1-9-113-bacon-r6';
+const CACHE_NAME = 'robad-shell-v125-bacon-r6-textures';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -26,7 +26,7 @@ const APP_SHELL = [
   '/audio/classic-getup.mp3',
   '/audio/classic-fling-scream.mp3',
   '/assets/classic-default-face.png',
-  '/assets/robad-default-avatar.gltf.gz',
+  
   '/pwa.js',
   '/vr-connect.html',
   '/vr-connect.js',
@@ -37,6 +37,8 @@ const APP_SHELL = [
   '/icons/robad-192.png',
   '/icons/robad-512.png',
   '/assets/robad-logo.png',
+  '/assets/bacon-face.png',
+  '/assets/bacon-hair.png',
   '/assets/maintenance-surprised.png',
   '/offline.html',
   '/maintenance.html',
