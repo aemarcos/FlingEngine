@@ -91,11 +91,13 @@ assert.match(renderer, /Mat4::rotation\(\{1\.f, 0\.f, 0\.f\}, swingRadians\)/,
   'R6 limbs must swing around the local X axis to move forward and backward');
 assert.doesNotMatch(renderer, /Mat4::rotation\(\{0\.f, 0\.f, 1\.f\}, swingRadians\)/,
   'The old side-to-side Z-axis limb swing must be removed');
-assert.match(renderer, /character\.body\.velocity\.y < -1\.0f/,
-  'Falling must use a separate reaching-forward pose');
+assert.match(character, /body\.velocity\.y -= world\.gravity \* dt;[\s\S]*body\.position \+= body\.velocity \* dt;/,
+  'Falling must be driven by native vertical physics');
+assert.match(renderer, /const Mat4 root = character\.rigidWorldMatrix\(\);[\s\S]*drawDefaultAvatar\(root\)/,
+  'The Bacon GLB must follow the physics-driven character transform while falling and tumbling');
 assert.match(character, /runBlend_/,
   'The locomotion system must blend a faster run stride');
 
 assert.equal(fs.existsSync(path.join(root, 'robad-platform/public/icons/chat-social.png')), false,
   'The obsolete web chat bitmap must be removed from the public assets');
-console.log('Year-in-review, 3D avatar entry, custom Robad chat and forward R6 gait checks passed.');
+console.log('Year-in-review, 3D avatar entry, custom Robad chat and physics-driven GLB avatar checks passed.');
