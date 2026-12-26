@@ -752,6 +752,9 @@ void Renderer::drawAvatar(const Character& character, bool localPlayer) {
         if (localPlayer) drawAvatarAccessory(staticRoot, {0.f, 0.91f, 0.f});
         return;
     }
+    // Bacon R6 is the only permitted default avatar. Never draw the legacy
+    // procedural classic avatar while its GLB is loading or if loading fails.
+    if (!defaultAvatarVao_ || defaultAvatarIndexCount_ <= 0) return;
     const Mat4 root = character.worldMatrix();
     const bool flinging = character.anim.isPhysicsDriven();
     float swing = flinging ? 0.f : character.walkSwing();
