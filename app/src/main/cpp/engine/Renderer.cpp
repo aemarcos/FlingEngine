@@ -725,140 +725,16 @@ void Renderer::drawSheriffBeam(const Vec3& from, const Vec3& to, float intensity
 }
 
 void Renderer::drawAvatar(const Character& character, bool localPlayer) {
-    if (defaultAvatarVao_ && defaultAvatarIndexCount_ > 0) {
-        const Mat4 staticRoot = character.rigidWorldMatrix();
-        drawDefaultAvatar(staticRoot);
-        // The default mesh is geometry-only; keep its classic face as the
-        // generated transparent 2D image mapped flat onto the front of the head.
-        drawFaceDecal(staticRoot, {0.f, 0.91f, 0.f}, 0.337f,
-                      {0.32f, 0.30f, 1.f});
-        drawDefaultAvatarTool(staticRoot, character);
-        if (localPlayer) drawAvatarAccessory(staticRoot, {0.f, 0.91f, 0.f});
-        return;
-    }
-    // Bacon R6 is the only permitted default avatar. Never draw the legacy
-    // procedural classic avatar while its GLB is loading or if loading fails.
+    // Bacon R6 is the only default avatar. If its GLB has not reached the GPU
+    // yet, wait for uploadDefaultAvatarMesh() on the next frame; never show
+    // the old procedural/classic avatar as a substitute.
     if (!defaultAvatarVao_ || defaultAvatarIndexCount_ <= 0) return;
-    const Mat4 root = character.worldMatrix();
-    const bool flinging = character.anim.isPhysicsDriven();
-    float swing = flinging ? 0.f : character.walkSwing();
-    const float limbWobble = flinging ? 0.f : character.classicLimbWobble();
-    const float headBob = flinging ? 0.f : character.headBob();
 
-    // Classic blocky torso and four separate limbs, all welded to the rigid
-    // character frame so the whole R6 figure tumbles together during Fling.
-    drawBox(root, {0.f, 0.10f, 0.f}, {0.62f, 0.62f, 0.34f}, character.torsoColor);
-    drawBox(root, {0.f, -0.10f, 0.176f}, {0.34f, 0.12f, 0.018f},
-            {std::min(1.f, character.torsoColor.x + 0.20f),
-             std::min(1.f, character.torsoColor.y + 0.20f),
-             std::min(1.f, character.torsoColor.z + 0.12f)});
-
-    // Arms counter-swing at a shorter range while the legs drive the stride.
-    const float armSwing = swing * 0.68f;
-    float armSwingLeft = -armSwing + limbWobble;
-    float armSwingRight = armSwing - limbWobble * 0.72f;
-    float armTwistLeft = 0.f;
-    float armTwistRight = 0.f;
-    float legTwistLeft = 0.f;
-    float legTwistRight = 0.f;
-    const bool ragdoll = character.anim.state() == AnimState::Ragdoll;
-    const float ragdollTime = character.anim.stateTime();
-    const float toolAttack = character.toolAttackBlend();
-    if (!flinging && character.equippedTool == CharacterTool::Knife) {
-        armSwingRight -= 1.08f * toolAttack;
-    } else if (!flinging && character.equippedTool == CharacterTool::SheriffBlaster) {
-        armSwingRight -= 0.38f * toolAttack;
-    }
-    float legSwingLeft = swing - limbWobble * 0.48f;
-    float legSwingRight = -swing + limbWobble * 0.84f;
-    if (character.anim.state() == AnimState::GettingUp) {
-        armSwingLeft = -0.48f;
-        armSwingRight = 0.36f;
-    } else if (character.body.velocity.y > 1.0f && !flinging) {
-        // Jump: both arms reach forward while the legs tuck slightly.
-        armSwingLeft = -0.58f;
-        armSwingRight = -0.58f;
-        legSwingLeft = 0.20f;
-        legSwingRight = -0.20f;
-    } else if (character.body.velocity.y < -1.0f && !flinging) {
-        // Falling: reach forward with both arms and bend the knees.
-        armSwingLeft = -0.68f;
-        armSwingRight = -0.68f;
-        legSwingLeft = -0.24f;
-        legSwingRight = 0.24f;
-    } else if (ragdoll) {
-        // Damped, asymmetric joint motion reacts to angular momentum. The
-        // limbs settle into a loose pose instead of freezing straight out.
-        const float decay = std::exp(-0.82f * ragdollTime);
-        const Vec3 spin = character.body.angularVelocity;
-        armSwingLeft = std::max(-1.55f, std::min(1.55f,
-                0.26f + (std::sin(ragdollTime * 8.8f + spin.z * 0.18f) * 0.82f
-                        + spin.x * 0.055f) * decay));
-        armSwingRight = std::max(-1.55f, std::min(1.55f,
-                -0.34f + (std::sin(ragdollTime * 7.6f + 1.2f - spin.x * 0.16f) * 0.90f
-                         - spin.z * 0.05f) * decay));
-        legSwingLeft = std::max(-1.1f, std::min(1.1f,
-                -0.16f + (std::sin(ragdollTime * 6.2f + 0.7f) * 0.54f
-                         + spin.x * 0.035f) * decay));
-        legSwingRight = std::max(-1.1f, std::min(1.1f,
-                0.18f + (std::sin(ragdollTime * 6.8f + 2.0f) * 0.58f
-                         - spin.z * 0.035f) * decay));
-        armTwistLeft = (0.48f + std::sin(ragdollTime * 5.3f) * 0.42f) * decay;
-        armTwistRight = (-0.52f + std::sin(ragdollTime * 5.8f + 1.6f) * 0.38f) * decay;
-        legTwistLeft = (0.20f + std::sin(ragdollTime * 4.1f + 0.4f) * 0.20f) * decay;
-        legTwistRight = (-0.18f + std::sin(ragdollTime * 4.7f + 1.8f) * 0.22f) * decay;
-    }
-
-    drawLimb(root, {-0.43f, 0.34f, 0.f}, {0.24f, 0.68f, 0.29f},
-             armSwingLeft, character.armColor, armTwistLeft);
-    drawLimb(root, { 0.43f, 0.34f, 0.f}, {0.24f, 0.68f, 0.29f},
-             armSwingRight, character.armColor, armTwistRight);
-
-    if (!flinging && character.equippedTool != CharacterTool::None) {
-        Mat4 handRoot = Mat4::multiply(root, Mat4::translation({0.43f, 0.34f, 0.f}));
-        handRoot = Mat4::multiply(handRoot, Mat4::rotation({1.f, 0.f, 0.f}, armSwingRight));
-        handRoot = Mat4::multiply(handRoot, Mat4::translation({0.f, -0.62f, 0.14f}));
-        if (character.equippedTool == CharacterTool::Knife) {
-            Mat4 bladeRoot = Mat4::multiply(handRoot,
-                    Mat4::rotation({1.f, 0.f, 0.f}, -0.72f * toolAttack));
-            drawBox(bladeRoot, {0.f, 0.f, -0.075f}, {0.075f, 0.10f, 0.19f},
-                    {0.16f, 0.18f, 0.22f});
-            drawBox(bladeRoot, {0.f, 0.f, 0.145f}, {0.095f, 0.045f, 0.27f},
-                    {0.78f, 0.86f, 0.94f});
-            drawBox(bladeRoot, {0.f, 0.f, 0.29f}, {0.035f, 0.027f, 0.075f},
-                    {0.96f, 0.98f, 1.0f});
-        } else if (character.equippedTool == CharacterTool::SheriffBlaster) {
-            drawBox(handRoot, {0.f, 0.f, 0.01f}, {0.18f, 0.13f, 0.28f},
-                    {0.15f, 0.20f, 0.29f});
-            drawBox(handRoot, {0.f, -0.13f, -0.01f}, {0.095f, 0.20f, 0.105f},
-                    {0.10f, 0.13f, 0.19f});
-            drawBox(handRoot, {0.f, 0.012f, 0.19f}, {0.075f, 0.075f, 0.22f},
-                    {0.45f, 0.55f, 0.66f});
-            if (toolAttack > 0.82f) {
-                drawSphere(handRoot, {0.f, 0.01f, 0.34f}, {0.13f, 0.13f, 0.13f},
-                        {1.0f, 0.78f, 0.28f});
-            }
-        }
-    }
-
-    drawLimb(root, {-0.16f, -0.21f, 0.f}, {0.28f, 0.70f, 0.31f},
-             legSwingLeft, character.legColor, legTwistLeft);
-    drawLimb(root, { 0.16f, -0.21f, 0.f}, {0.28f, 0.70f, 0.31f},
-             legSwingRight, character.legColor, legTwistRight);
-
-    // Classic noob head: a true cylinder with a flat 2D face decal layout.
-    const Vec3 headCenter{0.f, 0.72f + headBob, 0.f};
-    const Vec3 headColor = (flinging && localPlayer)
-        ? Vec3{1.0f, 0.88f, 0.28f} : character.headColor;
-    constexpr float headRadius = 0.26f;
-    drawCylinder(root, headCenter, {headRadius * 2.f, 0.44f, headRadius * 2.f}, headColor);
-
-    // The exact generated 2D transparent PNG is mapped as a flat face decal.
-    drawFaceDecal(root, headCenter);
-    drawBaconHair(root, headCenter);
-    if (localPlayer) drawAvatarAccessory(root, headCenter);
-    // Eyes and smile are intentionally image-only: no 3D eye or mouth primitives.
-
+    const Mat4 root = character.rigidWorldMatrix();
+    drawDefaultAvatar(root);
+    drawFaceDecal(root, {0.f, 0.91f, 0.f}, 0.337f, {0.32f, 0.30f, 1.f});
+    drawDefaultAvatarTool(root, character);
+    if (localPlayer) drawAvatarAccessory(root, {0.f, 0.91f, 0.f});
 }
 
 void Renderer::renderFrame(const PhysicsWorld& world, const Character& character,
