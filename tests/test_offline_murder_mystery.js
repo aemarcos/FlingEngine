@@ -74,5 +74,6 @@ const animation = fs.readFileSync('app/src/main/cpp/character/AnimationControlle
 contains(animation, /stateTime\(\) const/, 'Ragdoll animation must expose elapsed time for damped limb motion.');
 const renderer = fs.readFileSync('app/src/main/cpp/engine/Renderer.cpp', 'utf8');
 contains(renderer, /drawSheriffBeam/, 'The sheriff shot must render a visible laser tracer.');
-contains(renderer, /armTwistLeft/, 'Ragdoll arms must move independently instead of remaining stiff.');
+contains(renderer, /void Renderer::drawLimb\([\s\S]*?float twistRadians\)/, 'Ragdoll limb renderer must expose an independent twist axis.');
+contains(renderer, /rotation\(\{0\.f, 0\.f, 1\.f\}, twistRadians\)/, 'Ragdoll limbs must apply their independent twist transform.');
 console.log('Murder Mystery checks passed: touch combat, 3D sheriff aim, lobby, vote thumbnails, AI priority and articulated ragdolls.');
