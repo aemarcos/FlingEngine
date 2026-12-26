@@ -12,7 +12,7 @@ async function main() {
   const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
   const sw = fs.readFileSync(path.join(root, 'public/sw.js'), 'utf8');
   const server = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
-const nativeCharacter = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cpp/character/Character.h'), 'utf8');
+const nativeLoader = fs.readFileSync(path.resolve(root, '..', 'app/src/main/java/com/flingengine/game/RobadBaconAvatarLoader.java'), 'utf8');
 const nativeRenderer = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cpp/engine/Renderer.cpp'), 'utf8');
   let passed = 0;
   const check = (name, fn) => {
@@ -84,8 +84,15 @@ const nativeRenderer = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cp
 assert.ok(client.includes("function createBaconHair(headPivot)"), "Bacon hair rig must exist in the web client");
 assert.ok(client.includes("DEFAULT_CLASSIC_FACE_URL = '/assets/bacon-face.svg'"), "Bacon face must be the default face");
 assert.ok(client.includes("'/assets/bacon-hair.svg'"), "Bacon hair texture must be loaded locally");
-assert.ok(nativeCharacter.includes("headColor{0.72f, 0.72f, 0.72f}"), "Android head must use the Bacon R6 palette");
-assert.ok(nativeRenderer.includes("drawBaconHair(root, headCenter)"), "Android renderer must attach Bacon hair to the head");
+assert.ok(nativeLoader.includes("if (t > 0.82f)"), "Android GLB loader must color the upper Bacon hair region");
+assert.ok(nativeLoader.includes("Bacon hair"), "Android loader must identify the Bacon hair color band");
+const avatarDrawStart = nativeRenderer.indexOf('void Renderer::drawAvatar(');
+const avatarDrawEnd = nativeRenderer.indexOf('void Renderer::renderFrame(', avatarDrawStart);
+assert.ok(avatarDrawStart >= 0 && avatarDrawEnd > avatarDrawStart, "Android Bacon draw path must exist");
+const androidAvatarDraw = nativeRenderer.slice(avatarDrawStart, avatarDrawEnd);
+assert.ok(androidAvatarDraw.includes("drawDefaultAvatar(root)"), "Android renderer must draw the 3D Bacon GLB");
+assert.ok(!androidAvatarDraw.includes("drawBaconHair("), "Android renderer must not substitute procedural hair for the GLB mesh");
+assert.ok(!androidAvatarDraw.includes("drawLimb("), "Android renderer must not substitute procedural classic limbs");
 console.log(`Avatar motion tests: ${passed}/${passed} passed`);
 }
 
