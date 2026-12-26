@@ -1,5 +1,6 @@
 // JNI bridge for native gameplay chat and the avatar face texture.
 #include <jni.h>
+#include <android/log.h>
 #include <android/bitmap.h>
 #include <vector>
 #include <cstdint>
@@ -234,8 +235,9 @@ Java_com_flingengine_game_GameNativeActivity_nativeSetDefaultAvatar(
     const size_t publishedVertices = vertices.size() / FLOATS_PER_VERTEX;
     const size_t publishedTriangles = indices.size() / 3;
     fling::publishDefaultAvatarMesh(std::move(vertices), std::move(indices));
-    LOGI("Robad Bacon R6 mesh published from Java: %zu vertices, %zu triangles.",
-         publishedVertices, publishedTriangles);
+    __android_log_print(ANDROID_LOG_INFO, "RobadAvatar",
+                         "Bacon R6 mesh published from Java: %zu vertices, %zu triangles.",
+                         publishedVertices, publishedTriangles);
 }
 
 extern "C" JNIEXPORT void JNICALL
