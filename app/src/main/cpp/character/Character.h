@@ -26,7 +26,7 @@ public:
     float collisionPressure = 0.f;
 
     // Classic 2014 palette: yellow head/arms, blue shirt, green legs.
-    Vec3 headColor{1.00f, 0.78f, 0.12f};
+    Vec3 headColor{0.72f, 0.72f, 0.72f};
     Vec3 armColor{1.00f, 0.72f, 0.08f};
     Vec3 torsoColor{0.08f, 0.34f, 0.86f};
     Vec3 legColor{0.16f, 0.66f, 0.16f};

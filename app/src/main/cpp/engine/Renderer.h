@@ -75,6 +75,7 @@ private:
     void drawBox(const Mat4& root, const Vec3& center, const Vec3& size, const Vec3& color);
     void drawSphere(const Mat4& root, const Vec3& center, const Vec3& size, const Vec3& color);
     void drawCylinder(const Mat4& root, const Vec3& center, const Vec3& size, const Vec3& color);
+    void drawBaconHair(const Mat4& root, const Vec3& headCenter);
     void uploadNoobFaceTexture();
     void uploadDefaultAvatarMesh();
     void drawDefaultAvatar(const Mat4& root);

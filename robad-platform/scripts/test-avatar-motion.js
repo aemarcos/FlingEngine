@@ -82,8 +82,8 @@ const nativeRenderer = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cp
 
   
 assert.ok(client.includes("function createBaconHair(headPivot)"), "Bacon hair rig must exist in the web client");
-assert.ok(client.includes("DEFAULT_CLASSIC_FACE_URL = '/assets/bacon-face.png'"), "Bacon face must be the default face");
-assert.ok(client.includes("'/assets/bacon-hair.png'"), "Bacon hair texture must be loaded locally");
+assert.ok(client.includes("DEFAULT_CLASSIC_FACE_URL = '/assets/bacon-face.svg'"), "Bacon face must be the default face");
+assert.ok(client.includes("'/assets/bacon-hair.svg'"), "Bacon hair texture must be loaded locally");
 assert.ok(nativeCharacter.includes("headColor{0.72f, 0.72f, 0.72f}"), "Android head must use the Bacon R6 palette");
 assert.ok(nativeRenderer.includes("drawBaconHair(root, headCenter)"), "Android renderer must attach Bacon hair to the head");
 console.log(`Avatar motion tests: ${passed}/${passed} passed`);

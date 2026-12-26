@@ -487,6 +487,17 @@ void Renderer::drawCylinder(const Mat4& root, const Vec3& center, const Vec3& si
     cylinderMesh_.draw();
 }
 
+void Renderer::drawBaconHair(const Mat4& root, const Vec3& headCenter) {
+    const Vec3 dark{0.20f, 0.105f, 0.055f};
+    const Vec3 mid{0.34f, 0.19f, 0.095f};
+    drawSphere(root, {0.f, headCenter.y + 0.205f, -0.015f}, {0.49f, 0.245f, 0.49f}, dark);
+    drawSphere(root, {-0.13f, headCenter.y + 0.255f, 0.125f}, {0.27f, 0.22f, 0.34f}, mid);
+    drawSphere(root, {0.055f, headCenter.y + 0.275f, 0.155f}, {0.25f, 0.23f, 0.34f}, dark);
+    drawSphere(root, {0.205f, headCenter.y + 0.205f, 0.105f}, {0.22f, 0.20f, 0.31f}, mid);
+    drawSphere(root, {-0.205f, headCenter.y + 0.125f, 0.075f}, {0.20f, 0.21f, 0.27f}, dark);
+    drawBox(root, {-0.015f, headCenter.y + 0.105f, 0.225f}, {0.31f, 0.13f, 0.18f}, mid);
+}
+
 void Renderer::uploadNoobFaceTexture() {
     if (faceProgram_ == 0) return;
     std::vector<uint8_t> rgba;
@@ -857,6 +868,7 @@ void Renderer::drawAvatar(const Character& character, bool localPlayer) {
 
     // The exact generated 2D transparent PNG is mapped as a flat face decal.
     drawFaceDecal(root, headCenter);
+    drawBaconHair(root, headCenter);
     if (localPlayer) drawAvatarAccessory(root, headCenter);
     // Eyes and smile are intentionally image-only: no 3D eye or mouth primitives.
 

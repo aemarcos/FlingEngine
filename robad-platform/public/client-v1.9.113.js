@@ -24,7 +24,7 @@ function getWaveArmAngle(timeSeconds) {
   return WAVE_ARM_BASE_ANGLE + Math.sin(timeSeconds * WAVE_ARM_SWAY_RATE) * WAVE_ARM_SWAY_AMPLITUDE;
 }
 
-const DEFAULT_CLASSIC_FACE_URL = '/assets/classic-default-face.png';
+const DEFAULT_CLASSIC_FACE_URL = '/assets/bacon-face.svg';
 const JOIN_RAINBOW_DURATION_MS = 4000;
 const DEFAULT_RIGID_FLING_DURATION_MS = 8500;
 const JOIN_FLING_CHECK_DURATION_MS = DEFAULT_RIGID_FLING_DURATION_MS;
@@ -511,6 +511,7 @@ function makeAvatarPreviewModel() {
   headPivot.position.y = 3.25;
   const head = new THREE.Mesh(new THREE.CylinderGeometry(0.525, 0.525, 1.05, 16, 1, false), skin);
   headPivot.add(head);
+  createBaconHair(headPivot);
   group.add(headPivot);
   const torsoPivot = new THREE.Group();
   torsoPivot.position.y = 1.82;
@@ -2145,6 +2146,37 @@ function createAEmarcosClassicCap(headPivot) {
   return cap;
 }
 
+let baconHairTexture = null;
+function createBaconHair(headPivot) {
+  if (!headPivot) throw new TypeError('Bacon hair requires a head pivot');
+  const hair = new THREE.Group();
+  hair.name = 'RobadBaconR6Hair';
+  const dark = new THREE.MeshStandardMaterial({ color: '#4a2818', roughness: 0.88 });
+  const warm = new THREE.MeshStandardMaterial({ color: '#704126', roughness: 0.9 });
+  const cap = new THREE.Mesh(new THREE.SphereGeometry(0.55, 16, 10), dark);
+  cap.name = 'BaconHairCap'; cap.scale.set(1.02, 0.47, 1); cap.position.set(0, 0.48, -0.015); hair.add(cap);
+  const locks = [
+    { p: [-0.31, 0.49, 0.13], s: [0.30, 0.23, 0.39], r: -0.38 },
+    { p: [-0.08, 0.55, 0.23], s: [0.27, 0.25, 0.40], r: -0.12 },
+    { p: [0.17, 0.51, 0.20], s: [0.25, 0.23, 0.39], r: 0.20 },
+    { p: [0.34, 0.42, 0.05], s: [0.22, 0.20, 0.35], r: 0.52 },
+    { p: [-0.39, 0.27, 0.06], s: [0.19, 0.24, 0.30], r: -0.48 }
+  ];
+  for (const lock of locks) {
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 8), warm);
+    mesh.scale.set(...lock.s); mesh.position.set(...lock.p); mesh.rotation.z = lock.r; hair.add(mesh);
+  }
+  if (!baconHairTexture) {
+    baconHairTexture = new THREE.TextureLoader().load('/assets/bacon-hair.svg');
+    baconHairTexture.colorSpace = THREE.SRGBColorSpace;
+  }
+  const overlay = new THREE.Mesh(new THREE.PlaneGeometry(1.06, 0.92),
+    new THREE.MeshBasicMaterial({ map: baconHairTexture, transparent: true, alphaTest: 0.04, side: THREE.DoubleSide, depthWrite: false }));
+  overlay.name = 'BaconHairTexture'; overlay.position.set(0, 0.16, 0.515); hair.add(overlay);
+  headPivot.add(hair);
+  return hair;
+}
+
 function createAvatar(name, id, color = shirtColor, isLocal = false, scale = 1, verified = false, faceUrl = '', classicSkinId = '') {
   const root = new THREE.Group();
   root.name = name;
@@ -2178,6 +2210,7 @@ function createAvatar(name, id, color = shirtColor, isLocal = false, scale = 1, 
   head.name = 'body-head-collider';
   head.position.y = 0;
   headPivot.add(head);
+  createBaconHair(headPivot);
   // Sensor frontal de cabeza: ligeramente por encima de la cara, nunca sobre el cráneo.
   // El frente del avatar es +Z, igual que los ojos de la cara clásica.
   const headHitbox = new THREE.Mesh(
