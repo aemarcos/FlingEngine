@@ -81,6 +81,8 @@ assert.match(loader, /readJointIndices\(/);
 assert.match(loader, /readFloatVec4\(/);
 assert.match(loader, /invertMatrix\(meshWorld\)/);
 assert.match(loader, /multiply\(meshWorldInverse, multiply\(nodeWorld\[node\], inverseBind\[j\]\)\)/);
+assert.match(loader, /positions = applySkin\([\s\S]*?transformPositions\(positions, world\);/,
+  'Skinned mesh vertices must return to scene space before the seven body parts are flattened');
 assert.match(loader, /buildNormals\(/);
 
 assert.match(activity, /RobadBaconAvatarLoader\.load\(this\)/);
