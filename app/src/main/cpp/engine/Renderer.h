@@ -37,7 +37,6 @@ private:
     std::string lastError_;
 
     Shader shader_;
-    Shader defaultAvatarShader_;
     BoxMesh boxMesh_;
     SphereMesh sphereMesh_;
     CylinderMesh cylinderMesh_;
