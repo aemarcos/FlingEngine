@@ -231,7 +231,11 @@ Java_com_flingengine_game_GameNativeActivity_nativeSetDefaultAvatar(
         if (index < 0 || static_cast<uint32_t>(index) >= vertexCount) return;
         indices.push_back(static_cast<uint32_t>(index));
     }
+    const size_t publishedVertices = vertices.size() / FLOATS_PER_VERTEX;
+    const size_t publishedTriangles = indices.size() / 3;
     fling::publishDefaultAvatarMesh(std::move(vertices), std::move(indices));
+    LOGI("Robad Bacon R6 mesh published from Java: %zu vertices, %zu triangles.",
+         publishedVertices, publishedTriangles);
 }
 
 extern "C" JNIEXPORT void JNICALL
