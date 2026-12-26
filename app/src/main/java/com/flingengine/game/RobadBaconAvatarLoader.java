@@ -211,6 +211,10 @@ final class RobadBaconAvatarLoader {
                         throw new IllegalArgumentException("Bacon R6 referencia una piel inexistente.");
                     positions = applySkin(positions, attrs, skins.getJSONObject(skinIndex),
                             accessors, views, bin, world, nodeWorld);
+                    // applySkin returns coordinates in this mesh node's local space.
+                    // The avatar is flattened into one GPU mesh, so restore the node's
+                    // scene-space transform before merging this part with the others.
+                    transformPositions(positions, world);
                 } else {
                     transformPositions(positions, world);
                 }
