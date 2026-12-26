@@ -194,50 +194,69 @@ Java_com_flingengine_game_GameNativeActivity_nativeClearAvatarAccessory(JNIEnv*,
     fling::publishAvatarAccessoryMesh({}, {}, {});
 }
 
-extern "C" JNIEXPORT void JNICALL
+extern "C" JNIEXPORT jboolean JNICALL
 Java_com_flingengine_game_GameNativeActivity_nativeSetDefaultAvatar(
         JNIEnv* env, jclass, jfloatArray jVertices, jintArray jIndices) {
     constexpr jsize FLOATS_PER_VERTEX = 10;
     constexpr jsize MAX_VERTICES = 20000;
     constexpr jsize MAX_INDICES = 90000;
-    if (!jVertices || !jIndices) return;
+    auto reject = [](const char* reason) -> jboolean {
+        __android_log_print(ANDROID_LOG_ERROR, "RobadAvatar",
+                            "Bacon R6 rejected before GPU publication: %s", reason);
+        return JNI_FALSE;
+    };
+    if (!jVertices || !jIndices) return reject("null vertex/index array");
     const jsize floatCount = env->GetArrayLength(jVertices);
     const jsize indexCount = env->GetArrayLength(jIndices);
     if (floatCount < FLOATS_PER_VERTEX * 3 || floatCount % FLOATS_PER_VERTEX != 0 ||
         floatCount > MAX_VERTICES * FLOATS_PER_VERTEX ||
-        indexCount < 3 || indexCount > MAX_INDICES || indexCount % 3 != 0) return;
+        indexCount < 3 || indexCount > MAX_INDICES || indexCount % 3 != 0)
+        return reject("invalid vertex/index counts");
 
     std::vector<float> vertices(static_cast<size_t>(floatCount));
     std::vector<jint> rawIndices(static_cast<size_t>(indexCount));
     env->GetFloatArrayRegion(jVertices, 0, floatCount, vertices.data());
     env->GetIntArrayRegion(jIndices, 0, indexCount, rawIndices.data());
-    if (env->ExceptionCheck()) { env->ExceptionClear(); return; }
+    if (env->ExceptionCheck()) {
+        env->ExceptionClear();
+        return reject("JNI array copy failed");
+    }
+
     for (size_t i = 0; i < vertices.size(); i += FLOATS_PER_VERTEX) {
         for (size_t c = 0; c < FLOATS_PER_VERTEX; ++c) {
             float& value = vertices[i + c];
-            if (!std::isfinite(value)) return;
+            if (!std::isfinite(value)) return reject("non-finite vertex attribute");
             if (c >= 6) value = std::max(0.f, std::min(1.f, value));
         }
-        const float normalLength = std::sqrt(
-                vertices[i + 3] * vertices[i + 3] +
-                vertices[i + 4] * vertices[i + 4] +
-                vertices[i + 5] * vertices[i + 5]);
-        if (normalLength < 0.0001f) return;
+        // A single degenerate/isolated vertex must not discard the whole avatar.
+        // Supply a stable up-normal; valid normals are normalized before upload.
+        float& nx = vertices[i + 3];
+        float& ny = vertices[i + 4];
+        float& nz = vertices[i + 5];
+        const float normalLength = std::sqrt(nx * nx + ny * ny + nz * nz);
+        if (!std::isfinite(normalLength)) return reject("non-finite vertex normal");
+        if (normalLength < 0.0001f) {
+            nx = 0.f; ny = 1.f; nz = 0.f;
+        } else {
+            nx /= normalLength; ny /= normalLength; nz /= normalLength;
+        }
     }
 
     const uint32_t vertexCount = static_cast<uint32_t>(floatCount / FLOATS_PER_VERTEX);
     std::vector<uint32_t> indices;
     indices.reserve(rawIndices.size());
     for (jint index : rawIndices) {
-        if (index < 0 || static_cast<uint32_t>(index) >= vertexCount) return;
+        if (index < 0 || static_cast<uint32_t>(index) >= vertexCount)
+            return reject("index references a missing vertex");
         indices.push_back(static_cast<uint32_t>(index));
     }
     const size_t publishedVertices = vertices.size() / FLOATS_PER_VERTEX;
     const size_t publishedTriangles = indices.size() / 3;
     fling::publishDefaultAvatarMesh(std::move(vertices), std::move(indices));
     __android_log_print(ANDROID_LOG_INFO, "RobadAvatar",
-                         "Bacon R6 mesh published from Java: %zu vertices, %zu triangles.",
-                         publishedVertices, publishedTriangles);
+                        "Bacon R6 published to renderer: %zu vertices, %zu triangles.",
+                        publishedVertices, publishedTriangles);
+    return JNI_TRUE;
 }
 
 extern "C" JNIEXPORT void JNICALL
