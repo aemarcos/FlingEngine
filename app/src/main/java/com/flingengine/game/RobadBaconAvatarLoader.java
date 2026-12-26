@@ -200,13 +200,12 @@ final class RobadBaconAvatarLoader {
                 if (posIndex < 0 || posIndex >= accessors.length()) continue;
                 float[] positions = readPositions(posIndex, accessors, views, bin, identity());
                 int[] indices = readIndices(primitive, accessors, views, bin, positions.length / 3);
-                int skinIndex = node.optInt("skin", -1);
-                if (skinIndex >= 0 && skinIndex < skins.length()) {
-                    JSONObject skin = skins.getJSONObject(skinIndex);
-                    positions = applySkin(positions, attrs, skin, accessors, views, bin, nodeWorld);
-                } else {
-                    transformPositions(positions, world);
-                }
+                // Robad currently renders Bacon as a static avatar. Keep the GLB's
+                // authored bind-pose mesh and apply the mesh node's complete scene
+                // transform. Do not run the skin palette without evaluating the
+                // animation pose: that can move separate body parts away from the
+                // mesh and make the avatar appear incomplete or disappear.
+                transformPositions(positions, world);
                 if (indices.length >= 3) output.add(new Part(positions, indices));
             }
         }
