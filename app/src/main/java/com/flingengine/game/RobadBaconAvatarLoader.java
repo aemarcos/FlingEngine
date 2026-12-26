@@ -210,7 +210,7 @@ final class RobadBaconAvatarLoader {
                     if (skinIndex >= skins.length())
                         throw new IllegalArgumentException("Bacon R6 referencia una piel inexistente.");
                     positions = applySkin(positions, attrs, skins.getJSONObject(skinIndex),
-                            accessors, views, bin, nodeWorld);
+                            accessors, views, bin, world, nodeWorld);
                 } else {
                     transformPositions(positions, world);
                 }
@@ -234,9 +234,55 @@ final class RobadBaconAvatarLoader {
         }
     }
 
+    private static float[] invertMatrix(float[] matrix) throws Exception {
+        if (matrix == null || matrix.length != 16)
+            throw new IllegalArgumentException("Transformación global del Bacon inválida.");
+        // Gauss-Jordan inversion using row-major working storage. Input/output
+        // remain glTF/OpenGL column-major matrices.
+        double[][] a = new double[4][8];
+        for (int row = 0; row < 4; row++) {
+            for (int col = 0; col < 4; col++) {
+                a[row][col] = matrix[col * 4 + row];
+                if (!Double.isFinite(a[row][col]))
+                    throw new IllegalArgumentException("Transformación global del Bacon no finita.");
+            }
+            a[row][row + 4] = 1.0;
+        }
+        for (int col = 0; col < 4; col++) {
+            int pivot = col;
+            for (int row = col + 1; row < 4; row++) {
+                if (Math.abs(a[row][col]) > Math.abs(a[pivot][col])) pivot = row;
+            }
+            if (Math.abs(a[pivot][col]) < 1.0e-10)
+                throw new IllegalArgumentException("Transformación del mesh Bacon no invertible.");
+            if (pivot != col) {
+                double[] swap = a[pivot];
+                a[pivot] = a[col];
+                a[col] = swap;
+            }
+            double divisor = a[col][col];
+            for (int j = 0; j < 8; j++) a[col][j] /= divisor;
+            for (int row = 0; row < 4; row++) {
+                if (row == col) continue;
+                double factor = a[row][col];
+                for (int j = 0; j < 8; j++) a[row][j] -= factor * a[col][j];
+            }
+        }
+        float[] inverse = new float[16];
+        for (int row = 0; row < 4; row++) {
+            for (int col = 0; col < 4; col++) {
+                double value = a[row][col + 4];
+                if (!Double.isFinite(value) || Math.abs(value) > Float.MAX_VALUE)
+                    throw new IllegalArgumentException("Matriz inversa del Bacon fuera de rango.");
+                inverse[col * 4 + row] = (float) value;
+            }
+        }
+        return inverse;
+    }
+
     private static float[] applySkin(float[] positions, JSONObject attrs, JSONObject skin,
                                      JSONArray accessors, JSONArray views, ByteBuffer bin,
-                                     float[][] nodeWorld) throws Exception {
+                                     float[] meshWorld, float[][] nodeWorld) throws Exception {
         int jointsAccessor=attrs.optInt("JOINTS_0", -1);
         int weightsAccessor=attrs.optInt("WEIGHTS_0", -1);
         JSONArray jointNodes=skin.optJSONArray("joints");
@@ -247,12 +293,15 @@ final class RobadBaconAvatarLoader {
                 weightsAccessor>=accessors.length() || inverseAccessor>=accessors.length())
             throw new IllegalArgumentException("Bacon R6 tiene datos de esqueleto incompletos.");
         float[][] inverseBind=readMat4Accessor(inverseAccessor, accessors, views, bin, jointNodes.length());
+        float[] meshWorldInverse = invertMatrix(meshWorld);
         float[][] jointMatrices=new float[jointNodes.length()][];
         for (int j=0;j<jointNodes.length();j++) {
             int node=jointNodes.optInt(j,-1);
             if (node<0 || node>=nodeWorld.length || nodeWorld[node]==null)
                 throw new IllegalArgumentException("Bacon R6 referencia una articulación inválida.");
-            jointMatrices[j]=multiply(nodeWorld[node], inverseBind[j]);
+            // glTF skinning is evaluated in the skinned mesh node's local space:
+            // inverse(meshGlobal) * jointGlobal * inverseBindMatrix.
+            jointMatrices[j]=multiply(meshWorldInverse, multiply(nodeWorld[node], inverseBind[j]));
         }
         int[][] jointIds=readJointIndices(jointsAccessor, accessors, views, bin, count);
         float[][] weights=readFloatVec4(weightsAccessor, accessors, views, bin, count);
