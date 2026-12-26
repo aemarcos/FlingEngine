@@ -19,14 +19,17 @@ namespace fling {
 static const char* kVertexShader = R"( #version 300 es
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNormal;
+layout(location = 2) in vec4 aColor;
 uniform mat4 uModel;
 uniform mat4 uView;
 uniform mat4 uProj;
 out mediump vec3 vNormal;
 out mediump vec3 vWorldPos;
+out mediump vec4 vColor;
 void main() {
     vec4 world = uModel * vec4(aPos, 1.0);
     vWorldPos = world.xyz;
+    vColor = aColor;
     mat3 modelRotation = mat3(uModel);
     vec3 modelScale = vec3(length(modelRotation[0]), length(modelRotation[1]), length(modelRotation[2]));
     vNormal = normalize(modelRotation * (aNormal / max(modelScale, vec3(0.0001))));
@@ -38,7 +41,9 @@ static const char* kFragmentShader = R"( #version 300 es
 precision highp float;
 in mediump vec3 vNormal;
 in mediump vec3 vWorldPos;
+in mediump vec4 vColor;
 uniform vec3 uColor;
+uniform float uUseVertexColor;
 uniform vec3 uCameraPos;
 out vec4 fragColor;
 const float PI = 3.14159265359;
@@ -57,6 +62,7 @@ vec3 fresnelSchlick(float cosTheta, vec3 f0) {
     return f0 + (1.0 - f0) * pow(1.0 - clamp(cosTheta, 0.0, 1.0), 5.0);
 }
 void main() {
+    vec3 sourceColor = mix(uColor, clamp(vColor.rgb, 0.0, 1.0), clamp(uUseVertexColor, 0.0, 1.0));
     vec3 n = normalize(vNormal);
     vec3 lightDir = normalize(vec3(-0.42, 0.88, 0.28));
     vec3 viewDir = normalize(uCameraPos - vWorldPos);
@@ -68,7 +74,7 @@ void main() {
 
     // PBR-style plastic: tighter highlights, soft sky/ground bounce and warm sun.
     float roughness = 0.34;
-    vec3 albedo = pow(clamp(uColor, 0.0, 1.0), vec3(2.2));
+    vec3 albedo = pow(clamp(sourceColor, 0.0, 1.0), vec3(2.2));
     vec3 f0 = vec3(0.045);
     vec3 fresnel = fresnelSchlick(hDotV, f0);
     float distribution = distributionGGX(nDotH, roughness);
@@ -104,14 +110,17 @@ static const char* kPerformanceFragmentShader = R"( #version 300 es
 precision mediump float;
 in mediump vec3 vNormal;
 in mediump vec3 vWorldPos;
+in mediump vec4 vColor;
 uniform vec3 uColor;
+uniform float uUseVertexColor;
 uniform vec3 uCameraPos;
 out vec4 fragColor;
 void main() {
+    vec3 sourceColor = mix(uColor, clamp(vColor.rgb, 0.0, 1.0), clamp(uUseVertexColor, 0.0, 1.0));
     vec3 normal = normalize(vNormal);
     vec3 sun = normalize(vec3(-0.42, 0.88, 0.28));
     float diffuse = max(dot(normal, sun), 0.0);
-    vec3 color = uColor * (0.48 + diffuse * 0.72);
+    vec3 color = sourceColor * (0.48 + diffuse * 0.72);
     float distanceToCamera = distance(uCameraPos, vWorldPos);
     float fog = smoothstep(24.0, 72.0, distanceToCamera) * 0.28;
     vec3 sky = vec3(0.48, 0.70, 0.91);
@@ -387,12 +396,6 @@ bool Renderer::init(ANativeWindow* window, int graphicsQuality) {
     if (!shader_.compile(kVertexShader, fragmentSource, err)) {
         return fail("No se pudo compilar el shader 3D: " + err);
     }
-    std::string avatarShaderError;
-    if (!defaultAvatarShader_.compile(kDefaultAvatarVertexShader,
-                                      kDefaultAvatarFragmentShader, avatarShaderError)) {
-        LOGW("Static Robad avatar shader unavailable; using legacy fallback: %s",
-             avatarShaderError.c_str());
-    }
     boxMesh_.create();
     sphereMesh_.create();
     cylinderMesh_.create();
@@ -523,8 +526,7 @@ void Renderer::uploadNoobFaceTexture() {
 }
 
 void Renderer::uploadDefaultAvatarMesh() {
-    if (defaultAvatarVao_ || defaultAvatarUploadAttempted_ ||
-        defaultAvatarShader_.program() == 0) return;
+    if (defaultAvatarVao_ || defaultAvatarUploadAttempted_) return;
     std::vector<float> vertices;
     std::vector<uint32_t> indices;
     if (!copyDefaultAvatarMesh(vertices, indices)) return;
@@ -576,16 +578,21 @@ void Renderer::uploadDefaultAvatarMesh() {
 
 void Renderer::drawDefaultAvatar(const Mat4& root) {
     if (!defaultAvatarVao_ || defaultAvatarIndexCount_ <= 0) return;
-    defaultAvatarShader_.use();
-    glUniformMatrix4fv(defaultAvatarShader_.uniformLocation("uModel"), 1, GL_FALSE, root.m);
-    glUniformMatrix4fv(defaultAvatarShader_.uniformLocation("uView"), 1, GL_FALSE, currentView_.m);
-    glUniformMatrix4fv(defaultAvatarShader_.uniformLocation("uProj"), 1, GL_FALSE, currentProjection_.m);
-    glUniform3f(defaultAvatarShader_.uniformLocation("uCameraPos"),
+    // Use the renderer's already-validated main shader. This removes the
+    // separate avatar-shader failure path that could leave the entire player invisible.
+    shader_.use();
+    glUniformMatrix4fv(shader_.uniformLocation("uModel"), 1, GL_FALSE, root.m);
+    glUniformMatrix4fv(shader_.uniformLocation("uView"), 1, GL_FALSE, currentView_.m);
+    glUniformMatrix4fv(shader_.uniformLocation("uProj"), 1, GL_FALSE, currentProjection_.m);
+    glUniform3f(shader_.uniformLocation("uCameraPos"),
                 currentCameraPosition_.x, currentCameraPosition_.y, currentCameraPosition_.z);
+    glUniform3f(shader_.uniformLocation("uColor"), 1.f, 1.f, 1.f);
+    glUniform1f(shader_.uniformLocation("uUseVertexColor"), 1.f);
     glBindVertexArray(defaultAvatarVao_);
     const GLboolean wasCullingEnabled = glIsEnabled(GL_CULL_FACE);
     glDisable(GL_CULL_FACE);
     glDrawElements(GL_TRIANGLES, defaultAvatarIndexCount_, GL_UNSIGNED_INT, nullptr);
+    glUniform1f(shader_.uniformLocation("uUseVertexColor"), 0.f);
     glBindVertexArray(0);
     if (wasCullingEnabled) glEnable(GL_CULL_FACE);
     shader_.use();
@@ -888,6 +895,7 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     shader_.use();
+    glUniform1f(shader_.uniformLocation("uUseVertexColor"), 0.f);
     Camera cam = camera;
     cam.aspect = height_ > 0 ? static_cast<float>(width_) / static_cast<float>(height_) : 1.f;
     const Mat4 view = cam.viewMatrix(character.body.position);
@@ -1044,7 +1052,6 @@ void Renderer::shutdown() {
         sphereMesh_.destroy();
         cylinderMesh_.destroy();
         shader_.destroy();
-        defaultAvatarShader_.destroy();
         if (defaultAvatarEbo_) glDeleteBuffers(1, &defaultAvatarEbo_);
         if (defaultAvatarVbo_) glDeleteBuffers(1, &defaultAvatarVbo_);
         if (defaultAvatarVao_) glDeleteVertexArrays(1, &defaultAvatarVao_);
@@ -1062,7 +1069,7 @@ void Renderer::shutdown() {
         // Destroying the EGL context releases its GL resources. Clear stale C++
         // handles without issuing GL calls against a lost/non-current context.
         shader_.abandon();
-        defaultAvatarShader_.abandon();
+
     }
 
     defaultAvatarVao_ = defaultAvatarVbo_ = defaultAvatarEbo_ = 0;
