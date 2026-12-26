@@ -21,7 +21,7 @@ export function classifyRobadHumanoidBoneName(value) {
   if (/neck/.test(compact)) return { role: 'neck', side: '' };
   if (/lowertorso/.test(compact)) return { role: 'lowerTorso', side: '' };
   if (/uppertorso/.test(compact)) return { role: 'upperTorso', side: '' };
-  if (/spine|chest|torso|hips|pelvis/.test(compact)) return { role: 'torso', side: '' };
+  if (/osso|spine|chest|torso|hips|pelvis/.test(compact)) return { role: 'torso', side: '' };
   if (!side) return null;
   if (/lowerarm|forearm|elbow/.test(compact)) return { role: 'lowerArm', side };
   if (/upperarm|uparm|arm/.test(compact)) return { role: 'upperArm', side };

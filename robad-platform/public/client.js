@@ -116,12 +116,12 @@ let catalogOwnedIds = new Set();
 let pendingWorldPurchase = null;
 let currentGameOwner = '';
 const catalogModelLoader = new GLTFLoader();
-// Built-in body model. Place the supplied GLB at public/assets/robad-default-avatar.glb.
+// Built-in Bacon R6 GLTF is stored gzip-compressed with its original texture embedded.
 const ROBAD_DEFAULT_AVATAR = Object.freeze({
   id: 'robad-default-avatar',
-  name: 'Robad Classic 3D',
+  name: 'Bacon R6',
   assetType: 'avatar3d',
-  modelUrl: '/assets/robad-default-avatar.glb',
+  modelUrl: '/assets/robad-default-avatar.gltf.gz',
   isRobadDefault: true
 });
 const catalogModelCache = new Map();
@@ -509,49 +509,16 @@ function handleModerationNotice(data) {
 
 
 function makeAvatarPreviewModel() {
+  // The preview starts empty and is filled from the same Bacon R6 GLTF used in-game.
+  // Do not draw a second procedural classic avatar underneath the downloaded model.
   const group = new THREE.Group();
-  const skin = new THREE.MeshLambertMaterial({ color: '#edc954', flatShading: true });
-  const shirt = new THREE.MeshLambertMaterial({ color: shirtColor, flatShading: true });
-  const pants = new THREE.MeshLambertMaterial({ color: '#345b87', flatShading: true });
-  const headPivot = new THREE.Group();
-  headPivot.position.y = 3.25;
-  const head = new THREE.Mesh(new THREE.CylinderGeometry(0.525, 0.525, 1.05, 16, 1, false), skin);
-  headPivot.add(head);
-  group.add(headPivot);
-  const torsoPivot = new THREE.Group();
-  torsoPivot.position.y = 1.82;
-  const torso = new THREE.Mesh(new THREE.BoxGeometry(1.55, 1.55, 0.78), shirt);
-  torsoPivot.add(torso);
-  group.add(torsoPivot);
-  const armPivots = [];
-  for (const side of [-1, 1]) {
-    const pivot = new THREE.Group();
-    pivot.position.set(side * 1.08, 2.60, 0);
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.62, 1.62, 0.68), skin);
-    arm.position.y = -0.68;
-    pivot.add(arm);
-    group.add(pivot);
-    armPivots.push(pivot);
-  }
-  const legPivots = [];
-  for (const side of [-1, 1]) {
-    const pivot = new THREE.Group();
-    pivot.position.set(side * 0.39, 1.08, 0);
-    const leg = new THREE.Mesh(new THREE.BoxGeometry(0.72, 1.45, 0.72), pants);
-    leg.position.y = -0.73;
-    pivot.add(leg);
-    group.add(pivot);
-    legPivots.push(pivot);
-  }
-  const ground = new THREE.Mesh(new THREE.BoxGeometry(5.5, 0.12, 5.5), new THREE.MeshLambertMaterial({ color: '#4b9652' }));
+  const ground = new THREE.Mesh(
+    new THREE.BoxGeometry(5.5, 0.12, 5.5),
+    new THREE.MeshLambertMaterial({ color: '#4b9652' })
+  );
   ground.position.y = -0.44;
+  ground.userData.noCollision = true;
   group.add(ground);
-  group.userData.shirtMaterial = shirt;
-  group.userData.pantsMaterial = pants;
-  group.userData.skinMaterial = skin;
-  group.userData.headPivot = headPivot;
-  group.userData.rightArm = armPivots[1].children[0];
-  group.userData.rigPivots = { headPivot, torsoPivot, armPivots, legPivots };
   return group;
 }
 
@@ -570,9 +537,10 @@ function initAvatarPreview() {
   avatarPreviewCamera = new THREE.PerspectiveCamera(34, 1, 0.1, 100);
   avatarPreviewCamera.position.set(5.3, 3.4, 7.4);
   avatarPreviewCamera.lookAt(0, 1.65, 0);
-  avatarPreviewMiniCamera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
-  avatarPreviewMiniCamera.position.set(5.8, 3.5, 8.1);
-  avatarPreviewMiniCamera.lookAt(0, 1.7, 0);
+  // Profile thumbnail is a fixed, frontal head close-up, independent from editor rotation.
+  avatarPreviewMiniCamera = new THREE.PerspectiveCamera(24, 1, 0.1, 100);
+  avatarPreviewMiniCamera.position.set(0, 3.55, 2.75);
+  avatarPreviewMiniCamera.lookAt(0, 3.55, 0);
   const makeRenderer = (canvas) => {
     if (!canvas) return null;
     const r = new AEmarcosCppRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'low-power' });
@@ -623,6 +591,50 @@ function initAvatarPreview() {
     avatarPreviewCamera.updateProjectionMatrix();
   });
   updateAvatarPreviewAppearance();
+  loadDefaultAvatarPreview();
+}
+
+function frameBaconProfileCamera(model) {
+  if (!model || !avatarPreviewMiniCamera) return;
+  model.updateMatrixWorld(true);
+  const bounds = new THREE.Box3().setFromObject(model);
+  if (bounds.isEmpty()) return;
+  const size = bounds.getSize(new THREE.Vector3());
+  const center = bounds.getCenter(new THREE.Vector3());
+  const faceY = bounds.max.y - size.y * 0.13;
+  const frontZ = bounds.max.z;
+  const distance = Math.max(1.15, size.x * 0.78, size.y * 0.34);
+  avatarPreviewMiniCamera.position.set(center.x, faceY, frontZ + distance);
+  avatarPreviewMiniCamera.lookAt(center.x, faceY, frontZ - size.z * 0.12);
+  avatarPreviewMiniCamera.fov = 24;
+  avatarPreviewMiniCamera.updateProjectionMatrix();
+}
+
+async function loadDefaultAvatarPreview() {
+  if (!avatarPreviewGroup || avatarPreviewGroup.userData.defaultBaconLoaded) return;
+  try {
+    const gltf = await catalogGltfTemplate(ROBAD_DEFAULT_AVATAR);
+    if (!avatarPreviewGroup || avatarPreviewGroup.userData.defaultBaconLoaded) return;
+    const model = fitCustomAvatarToRobad(cloneSkeleton(gltf.scene), 'bacon-profile-preview');
+    model.name = 'robad-bacon-r6-profile-model';
+    model.position.y = 0;
+    model.traverse((node) => {
+      if (!node.isMesh) return;
+      node.castShadow = graphicsQuality !== 'low';
+      node.receiveShadow = graphicsQuality === 'high' || graphicsQuality === 'realistic';
+      node.frustumCulled = false;
+      node.userData.noCollision = true;
+      if (graphicsQuality === 'realistic') setMeshRealism(node);
+    });
+    avatarPreviewGroup.add(model);
+    avatarPreviewGroup.userData.baconModel = model;
+    avatarPreviewGroup.userData.defaultBaconLoaded = true;
+    frameBaconProfileCamera(model);
+    updateAvatarPreviewAppearance();
+  } catch (error) {
+    console.error('[Robad] No se pudo cargar el avatar Bacon R6 de perfil.', error);
+    showToast('No se pudo cargar la vista 3D del Bacon R6.', 2800);
+  }
 }
 
 function updateAvatarBodyControls() {
@@ -634,10 +646,10 @@ function updateAvatarBodyControls() {
   const isBusy = button.dataset.busy === 'true';
   status.textContent = equippedId
     ? `Cuerpo 3D equipado: ${equippedItem?.name || 'Avatar personalizado'}`
-    : 'Cuerpo clásico de Robad activo.';
+    : 'Personaje Bacon R6 activo.';
   button.disabled = !localUser || !authToken || !equippedId || isBusy;
-  button.textContent = isBusy ? 'DESEQUIPANDO...' : equippedId ? 'DESEQUIPAR CUERPO 3D' : 'CUERPO CLÁSICO ACTIVO';
-  button.title = equippedId ? 'Quita el cuerpo 3D y vuelve al personaje clásico R6.' : 'Ya estás usando el cuerpo clásico de Robad.';
+  button.textContent = isBusy ? 'DESEQUIPANDO...' : equippedId ? 'DESEQUIPAR CUERPO 3D' : 'BACON R6 ACTIVO';
+  button.title = equippedId ? 'Quita el avatar personalizado y vuelve al Bacon R6 predeterminado.' : 'El personaje predeterminado de Robad es Bacon R6.';
 }
 
 async function unequipCustomAvatar() {
@@ -653,7 +665,7 @@ async function unequipCustomAvatar() {
     updateAvatarBodyControls();
   }
   try {
-    // An empty ID is the server-supported instruction to restore the classic R6 body.
+    // An empty ID restores the built-in Bacon R6 body.
     const data = await api('/api/profile', {
       method: 'PATCH',
       body: JSON.stringify({ equippedAvatarId: '' })
@@ -665,7 +677,7 @@ async function unequipCustomAvatar() {
     }
     updateAvatarBodyControls();
     renderCatalog();
-    showToast('Cuerpo 3D desequipado. Tu personaje clásico de Robad está activo.');
+    showToast('Cuerpo 3D desequipado. Bacon R6 está activo.');
   } catch (error) {
     showToast(error.message || 'No se pudo desequipar el cuerpo 3D.');
   } finally {
@@ -677,22 +689,28 @@ async function unequipCustomAvatar() {
 function updateAvatarPreviewAppearance() {
   updateAvatarBodyControls();
   if (!avatarPreviewGroup) return;
-  const isAEmarcosPreview = String(localUser?.username || '').trim().toLowerCase() === 'aemarcos';
-  const previewShirtColor = isAEmarcosPreview ? '#e00606' : shirtColor;
-  avatarPreviewGroup.userData.shirtMaterial.color.set(previewShirtColor);
-  avatarPreviewGroup.userData.pantsMaterial?.color.set(isAEmarcosPreview ? '#080808' : '#345b87');
-  const previewTorsoMaterial = avatarPreviewGroup.userData.rigPivots?.torsoPivot?.children?.[0]?.material;
-  if (previewTorsoMaterial?.color) previewTorsoMaterial.color.set(previewShirtColor);
-  if (isAEmarcosPreview && !avatarPreviewGroup.userData.classicCap) {
-    avatarPreviewGroup.userData.classicCap = createAEmarcosClassicCap(avatarPreviewGroup.userData.headPivot);
-  } else if (!isAEmarcosPreview && avatarPreviewGroup.userData.classicCap) {
-    const cap = avatarPreviewGroup.userData.classicCap;
-    cap.parent?.remove(cap);
-    cap.traverse((node) => { node.geometry?.dispose(); if (node.material) node.material.dispose(); });
-    avatarPreviewGroup.userData.classicCap = null;
+  const isBaconPreview = avatarPreviewGroup.userData.defaultBaconLoaded === true;
+  if (!isBaconPreview) {
+    const isAEmarcosPreview = String(localUser?.username || '').trim().toLowerCase() === 'aemarcos';
+    const previewShirtColor = isAEmarcosPreview ? '#e00606' : shirtColor;
+    if (avatarPreviewGroup.userData.shirtMaterial?.color) avatarPreviewGroup.userData.shirtMaterial.color.set(previewShirtColor);
+    avatarPreviewGroup.userData.pantsMaterial?.color.set(isAEmarcosPreview ? '#080808' : '#345b87');
+    const previewTorsoMaterial = avatarPreviewGroup.userData.rigPivots?.torsoPivot?.children?.[0]?.material;
+    if (previewTorsoMaterial?.color) previewTorsoMaterial.color.set(previewShirtColor);
+    if (isAEmarcosPreview && avatarPreviewGroup.userData.headPivot && !avatarPreviewGroup.userData.classicCap) {
+      avatarPreviewGroup.userData.classicCap = createAEmarcosClassicCap(avatarPreviewGroup.userData.headPivot);
+    } else if (!isAEmarcosPreview && avatarPreviewGroup.userData.classicCap) {
+      const cap = avatarPreviewGroup.userData.classicCap;
+      cap.parent?.remove(cap);
+      cap.traverse((node) => { node.geometry?.dispose(); if (node.material) node.material.dispose(); });
+      avatarPreviewGroup.userData.classicCap = null;
+    }
+    if (avatarPreviewGroup.userData.rigPivots?.headPivot) setAvatarPreviewFace(currentProfileFaceUrl());
+  } else if (avatarPreviewFaceOverlay) {
+    disposeFaceOverlay(avatarPreviewFaceOverlay);
+    avatarPreviewFaceOverlay = null;
   }
   avatarPreviewGroup.scale.setScalar(avatarScale || 1);
-  setAvatarPreviewFace(currentProfileFaceUrl());
   if (avatarPreviewHeld) {
     avatarPreviewGroup.remove(avatarPreviewHeld);
     avatarPreviewHeld.traverse((object) => { object.geometry?.dispose(); object.material?.dispose(); });
@@ -717,11 +735,27 @@ function updateAvatarPreviewAppearance() {
   refreshAvatarPreviewAccessory();
 }
 
+async function loadRobadCompressedGltf(url) {
+  const response = await fetch(url, { cache: 'no-cache' });
+  if (!response.ok) throw new Error(`No se pudo descargar el avatar Bacon R6 (${response.status}).`);
+  if (typeof DecompressionStream !== 'function') {
+    throw new Error('Este navegador no admite la descompresión del modelo Bacon R6.');
+  }
+  const compressed = await response.arrayBuffer();
+  const decompressedStream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('gzip'));
+  const json = await new Response(decompressedStream).text();
+  return new Promise((resolve, reject) => {
+    catalogModelLoader.parse(json, new URL('.', url).href, resolve, reject);
+  });
+}
+
 function catalogGltfTemplate(item) {
   if (!item?.modelUrl) return Promise.reject(new Error('El archivo 3D no está disponible.'));
   if (!catalogGltfCache.has(item.id)) {
     const url = /^https?:\/\//i.test(item.modelUrl) ? item.modelUrl : `${activeServerEndpoint}${item.modelUrl}`;
-    const loading = catalogModelLoader.loadAsync(url).catch((error) => {
+    const loading = (item.isRobadDefault && /\.gltf\.gz(?:[?#]|$)/i.test(url)
+      ? loadRobadCompressedGltf(url)
+      : catalogModelLoader.loadAsync(url)).catch((error) => {
       catalogGltfCache.delete(item.id);
       throw error;
     });
@@ -1161,14 +1195,11 @@ async function setAvatarCustomCharacter(avatar, item) {
   avatar.customCharacterMixer?.stopAllAction();
   avatar.customCharacterMixer = null;
   avatar.customCharacterActions = new Map();
-  // null means the player explicitly unequipped a creator avatar.
-  // The default GLB is assigned separately when each avatar is first created.
-  const selectedItem = item && item.assetType === 'avatar3d' && item.modelUrl ? item : null;
+  // No creator avatar selected means the built-in Bacon R6, never the old classic body.
+  const selectedItem = item && item.assetType === 'avatar3d' && item.modelUrl ? item : ROBAD_DEFAULT_AVATAR;
   avatar.customCharacterItemId = selectedItem?.id || '';
-  if (!selectedItem) {
-    setAvatarBodyVisible(avatar, true);
-    return;
-  }
+  // Hide the procedural starter immediately so it cannot flash or remain underneath the GLTF.
+  setAvatarBodyVisible(avatar, false);
   try {
     const gltf = await catalogGltfTemplate(selectedItem);
     if (avatar.customAvatarLoadToken !== token) return;
@@ -1194,11 +1225,14 @@ async function setAvatarCustomCharacter(avatar, item) {
     if (avatar.animationPackItem) await setAvatarAnimationPack(avatar, avatar.animationPackItem);
   } catch (error) {
     if (avatar.customAvatarLoadToken === token) {
-      setAvatarBodyVisible(avatar, true);
+      // A failed creator avatar returns to Bacon R6. The old procedural classic is never exposed.
+      setAvatarBodyVisible(avatar, false);
       if (!selectedItem.isRobadDefault) {
-        showToast(`No se pudo cargar el avatar ${selectedItem.name}: ${error.message || 'archivo no compatible'}`, 3000);
+        showToast(`No se pudo cargar el avatar ${selectedItem.name}: ${error.message || 'archivo no compatible'}. Se restauró Bacon R6.`, 3000);
+        void setAvatarCustomCharacter(avatar, ROBAD_DEFAULT_AVATAR);
       } else {
-        console.warn('[Robad] Falta public/assets/robad-default-avatar.glb; se mantiene el cuerpo clásico de respaldo.', error);
+        console.error('[Robad] No se pudo cargar el recurso integrado de Bacon R6.', error);
+        showToast('No se pudo cargar el personaje Bacon R6. El cuerpo clásico permanece oculto para evitar duplicados.', 3600);
       }
     }
   }
@@ -1266,8 +1300,11 @@ function renderAvatarPreviews() {
   updateEmoteEditorPreviewPose();
   if (avatarPreviewRenderer) avatarPreviewRenderer.render(avatarPreviewScene, avatarPreviewCamera);
   if (emotePreviewRenderer && emotePreviewCamera) emotePreviewRenderer.render(avatarPreviewScene, emotePreviewCamera);
+  // The profile camera always faces the head from the front; it does not inherit editor yaw.
+  avatarPreviewGroup.rotation.y = 0;
   if (miniProfileRenderer) miniProfileRenderer.render(avatarPreviewScene, avatarPreviewMiniCamera);
   if (joinProfileRenderer) joinProfileRenderer.render(avatarPreviewScene, avatarPreviewMiniCamera);
+  avatarPreviewGroup.rotation.y = avatarPreviewYaw;
 }
 
 function showJoinOverlay(gameName = currentGameTitle) {

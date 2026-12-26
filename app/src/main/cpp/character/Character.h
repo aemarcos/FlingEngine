@@ -16,11 +16,11 @@ public:
     RigidBody body;
     AnimationController anim;
 
-    // Classic 2014 palette: yellow head/arms, blue shirt, green legs.
-    Vec3 headColor{1.00f, 0.78f, 0.12f};
-    Vec3 armColor{1.00f, 0.72f, 0.08f};
-    Vec3 torsoColor{0.08f, 0.34f, 0.86f};
-    Vec3 legColor{0.16f, 0.66f, 0.16f};
+    // Bacon R6 palette: cool grey head/arms, blue torso and dark legs.
+    Vec3 headColor{0.72f, 0.72f, 0.72f};
+    Vec3 armColor{0.72f, 0.72f, 0.72f};
+    Vec3 torsoColor{0.05f, 0.24f, 0.37f};
+    Vec3 legColor{0.08f, 0.08f, 0.09f};
     Vec3 faceColor{0.035f, 0.025f, 0.018f};
 
     float walkSpeed = 4.5f;

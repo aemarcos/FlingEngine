@@ -1219,12 +1219,12 @@ public class MainActivity extends Activity {
     }
 
     private void showAvatar() {
-        ImageView avatar = image(R.drawable.classic_avatar, 220, 220, "Avatar clásico FlingEngine");
+        ImageView avatar = image(R.drawable.classic_avatar, 220, 220, "Avatar Bacon R6");
         LinearLayout box = new LinearLayout(this);
         box.setGravity(Gravity.CENTER);
         box.setPadding(dp(18), dp(12), dp(18), dp(12));
         box.addView(avatar);
-        new AlertDialog.Builder(this).setTitle("Avatar clásico").setView(box)
+        new AlertDialog.Builder(this).setTitle("Avatar Bacon R6").setView(box)
                 .setPositiveButton("Cerrar", null).show();
     }
 

@@ -18,7 +18,7 @@
   </script>
   <script src="/socket.io/socket.io.js"></script>
   <script src="/pwa.js" defer></script>
-  <script type="module" src="/client-v1.9.113.js?v=1.9.113-r15-robservice-catalog"></script>
+  <script type="module" src="/client-v1.9.113.js?v=1.9.113-bacon-r6"></script>
 </head>
 <body>
   <div id="game-root">
@@ -30,7 +30,7 @@
       <div class="account-area">
         <button class="small-button" id="installAppButton" type="button" hidden>Instalar</button>
         <button class="top-icon-button social-chat-trigger" id="chatComposeButton" type="button" title="Mensajes con amigos" aria-label="Abrir mensajes"><img src="/icons/chat-social.png" alt=""></button>
-        <canvas id="profileMiniCanvas" data-system-service="avatar profile" class="profile-mini-avatar" width="52" height="52" aria-label="Avatar 3D"></canvas>
+        <canvas id="profileMiniCanvas" data-system-service="avatar profile" class="profile-mini-avatar" width="52" height="52" aria-label="Rostro frontal fijo del avatar Bacon R6"></canvas>
         <span id="userLabel" data-system-service="profile">Invitado</span>
         <span id="coinBalance" class="coin-balance" hidden>0 ACoins</span>
         <button class="small-button" id="systemServicesAdminButton" type="button" hidden>RobService</button>
@@ -81,12 +81,12 @@
         <div id="progressLeaderboard" class="progress-leaderboard"><div class="loading-card">Cargando clasificación...</div></div>
       </section>
       <section id="avatarView" data-system-service="avatar" class="panel-view hidden">
-        <p class="panel-copy">Tu avatar 3D de Robad. Arrastra la vista para girarlo y revisar su aspecto.</p>
+        <p class="panel-copy">Tu Bacon R6 con sus texturas originales. La vista grande se puede girar; la foto de perfil permanece fija mirando al rostro.</p>
         <div class="avatar-preview"><canvas id="avatarPreviewCanvas" width="420" height="260" aria-label="Vista 3D del avatar"></canvas><span class="avatar-preview-hint">ARRASTRA PARA GIRAR</span></div>
         <div class="avatar-equipped" id="avatarEquippedPreview">Sin objeto equipado</div>
         <section class="avatar-body-controls" aria-label="Equipamiento del cuerpo del avatar">
-          <div class="avatar-body-status" id="avatarBodyStatus" aria-live="polite">Cuerpo clásico de Robad activo.</div>
-          <button type="button" class="classic-action wide avatar-body-unequip" id="unequipCustomAvatarButton" disabled>CUERPO CLÁSICO ACTIVO</button>
+          <div class="avatar-body-status" id="avatarBodyStatus" aria-live="polite">Personaje Bacon R6 activo.</div>
+          <button type="button" class="classic-action wide avatar-body-unequip" id="unequipCustomAvatarButton" disabled>BACON R6 ACTIVO</button>
           <p class="small-note">Puedes volver al cuerpo clásico cuando quieras. Tu modelo 3D seguirá guardado en tu inventario.</p>
         </section>
         <label class="field-label" for="scaleSlider">Escala del personaje <b id="scaleValue">100%</b></label>

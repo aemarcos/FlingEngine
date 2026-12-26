@@ -61,6 +61,7 @@ private:
     void drawFaceDecal(const Mat4& root, const Vec3& headCenter);
     void drawLimb(const Mat4& root, const Vec3& pivot, const Vec3& size,
                   float swingRadians, const Vec3& color);
+    void drawBaconHair(const Mat4& root, const Vec3& headCenter);
     void drawAvatar(const Character& character, bool localPlayer);
 };
 

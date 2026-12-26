@@ -469,7 +469,7 @@ void Renderer::drawLimb(const Mat4& root, const Vec3& pivot, const Vec3& size,
     boxMesh_.draw();
 }
 
-void Renderer::drawAvatar(const Character& character, bool localPlayer) {
+void Renderer::drawAvatar(const Character& character, bool /*localPlayer*/) {
     const Mat4 root = character.worldMatrix();
     const bool flinging = character.anim.isPhysicsDriven();
     float swing = flinging ? 0.f : character.walkSwing();

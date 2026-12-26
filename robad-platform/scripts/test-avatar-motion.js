@@ -12,6 +12,8 @@ async function main() {
   const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
   const sw = fs.readFileSync(path.join(root, 'public/sw.js'), 'utf8');
   const server = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
+  const nativeCharacter = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cpp/character/Character.h'), 'utf8');
+  const nativeRenderer = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cpp/engine/Renderer.cpp'), 'utf8');
   let passed = 0;
   const check = (name, fn) => {
     fn();
@@ -33,6 +35,21 @@ async function main() {
     assert.deepEqual(classifyRobadHumanoidBoneName('Left Arm'), { role: 'upperArm', side: 'left' });
     assert.deepEqual(classifyRobadHumanoidBoneName('Right Leg'), { role: 'leg', side: 'right' });
     assert.deepEqual(classifyRobadHumanoidBoneName('Torso'), { role: 'torso', side: '' });
+  });
+  check('recognizes the uploaded Bacon R6 model bone names', () => {
+    assert.deepEqual(classifyRobadHumanoidBoneName('Arm[Left]'), { role: 'upperArm', side: 'left' });
+    assert.deepEqual(classifyRobadHumanoidBoneName('Arm[Right]'), { role: 'upperArm', side: 'right' });
+    assert.deepEqual(classifyRobadHumanoidBoneName('Leg[Left]'), { role: 'leg', side: 'left' });
+    assert.deepEqual(classifyRobadHumanoidBoneName('Leg[Right]'), { role: 'leg', side: 'right' });
+    assert.deepEqual(classifyRobadHumanoidBoneName('Osso'), { role: 'torso', side: '' });
+    assert.deepEqual(classifyRobadHumanoidBoneName('Head'), { role: 'head', side: '' });
+    const rig = selectRobadHumanoidBones(['Osso', 'Head', 'Arm[Left]', 'Arm[Right]', 'Leg[Left]', 'Leg[Right]']);
+    assert.equal(rig.torso.name, 'Osso');
+    assert.equal(rig.head.name, 'Head');
+    assert.equal(rig.leftArm.name, 'Arm[Left]');
+    assert.equal(rig.rightArm.name, 'Arm[Right]');
+    assert.equal(rig.leftLeg.name, 'Leg[Left]');
+    assert.equal(rig.rightLeg.name, 'Leg[Right]');
   });
   check('recognizes the segmented R15 torso, arms, legs, hands, feet and root', () => {
     const names = [
@@ -87,10 +104,28 @@ async function main() {
     assert.ok(animationCode.includes('No uploaded clip for this state? Continue through the normal R6 pose'));
     assert.ok(!animationCode.includes("avatar.customCharacterActions.get('idle')"));
   });
+  check('default character is the packaged Bacon R6 model and never exposes the classic underlay', () => {
+    assert.ok(client.includes("modelUrl: '/assets/robad-default-avatar.gltf.gz'"));
+    assert.ok(client.includes("new DecompressionStream('gzip')"));
+    assert.ok(client.includes("const selectedItem = item && item.assetType === 'avatar3d' && item.modelUrl ? item : ROBAD_DEFAULT_AVATAR"));
+    assert.ok(client.includes("setAvatarBodyVisible(avatar, false)"));
+    assert.ok(client.includes("void setAvatarCustomCharacter(avatar, ROBAD_DEFAULT_AVATAR)"));
+    assert.ok(client.includes("avatarPreviewGroup.rotation.y = 0;"));
+    assert.ok(client.includes("frameBaconProfileCamera(model)"));
+    assert.ok(html.includes('Rostro frontal fijo del avatar Bacon R6'));
+    assert.ok(sw.includes('/assets/robad-default-avatar.gltf.gz'));
+    assert.ok(sw.includes('robad-shell-v124-1-9-113-bacon-r6'));
+  });
+  check('Android native R6 uses the Bacon palette and layered hair mesh', () => {
+    assert.ok(nativeCharacter.includes('headColor{0.72f, 0.72f, 0.72f}'));
+    assert.ok(nativeCharacter.includes('torsoColor{0.05f, 0.24f, 0.37f}'));
+    assert.ok(nativeRenderer.includes('void Renderer::drawBaconHair('));
+    assert.ok(nativeRenderer.includes('drawBaconHair(root, headCenter)'));
+  });
   check('custom clips remain optional and service worker loads the new motion module', () => {
     assert.ok(client.includes("avatar.customAnimationUsingClip = Boolean(next)"));
-    assert.ok(html.includes('client-v1.9.113.js?v=1.9.113-r15-robservice-catalog'));
-    assert.ok(sw.includes('robad-shell-v123-1-9-113-r15-robservice-catalog'));
+    assert.ok(html.includes('client-v1.9.113.js?v=1.9.113-bacon-r6'));
+    assert.ok(sw.includes('robad-shell-v124-1-9-113-bacon-r6'));
     assert.ok(sw.includes('/avatar-motion.mjs'));
     assert.ok(html.includes('huesos humanoides Mixamo, VRM/J_Bip, R6 o R15'));
     assert.ok(server.includes("version: '1.9.113'") && server.includes("clientBundle: 'client-v1.9.113.js'"));
