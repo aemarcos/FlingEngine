@@ -469,7 +469,34 @@ void Renderer::drawLimb(const Mat4& root, const Vec3& pivot, const Vec3& size,
     boxMesh_.draw();
 }
 
-void Renderer::drawAvatar(const Character& character, bool /*localPlayer*/) {
+void Renderer::drawBaconHair(const Mat4& root, const Vec3& headCenter) {
+    // Low-poly Bacon Hair silhouette: a broad swept cap and separate curled locks.
+    const Vec3 dark{0.24f, 0.105f, 0.040f};
+    const Vec3 chestnut{0.39f, 0.185f, 0.065f};
+    const Vec3 amber{0.53f, 0.285f, 0.105f};
+    drawSphere(root, {0.f, headCenter.y + 0.205f, -0.015f},
+               {0.555f, 0.285f, 0.535f}, dark);
+
+    // The locks are kept above the eyes and face decal, toward the +Z front.
+    drawSphere(root, {-0.36f, headCenter.y + 0.245f, 0.105f},
+               {0.17f, 0.235f, 0.205f}, chestnut);
+    drawSphere(root, {-0.235f, headCenter.y + 0.345f, 0.145f},
+               {0.165f, 0.255f, 0.205f}, amber);
+    drawSphere(root, {-0.075f, headCenter.y + 0.390f, 0.155f},
+               {0.16f, 0.255f, 0.205f}, chestnut);
+    drawSphere(root, {0.095f, headCenter.y + 0.385f, 0.15f},
+               {0.165f, 0.25f, 0.205f}, amber);
+    drawSphere(root, {0.255f, headCenter.y + 0.315f, 0.125f},
+               {0.17f, 0.235f, 0.20f}, chestnut);
+    drawSphere(root, {0.385f, headCenter.y + 0.215f, 0.075f},
+               {0.16f, 0.20f, 0.18f}, dark);
+    drawSphere(root, {-0.465f, headCenter.y + 0.085f, 0.015f},
+               {0.13f, 0.19f, 0.19f}, chestnut);
+    drawSphere(root, {0.465f, headCenter.y + 0.080f, 0.015f},
+               {0.13f, 0.19f, 0.19f}, chestnut);
+}
+
+void Renderer::drawAvatar(const Character& character, bool localPlayer) {
     const Mat4 root = character.worldMatrix();
     const bool flinging = character.anim.isPhysicsDriven();
     float swing = flinging ? 0.f : character.walkSwing();
@@ -507,10 +534,10 @@ void Renderer::drawAvatar(const Character& character, bool /*localPlayer*/) {
 
     // Classic noob head: a true cylinder with a flat 2D face decal layout.
     const Vec3 headCenter{0.f, 0.72f + headBob, 0.f};
-    const Vec3 headColor = (flinging && localPlayer)
-        ? Vec3{1.0f, 0.88f, 0.28f} : character.headColor;
+    const Vec3 headColor = character.headColor;
     constexpr float headRadius = 0.26f;
     drawCylinder(root, headCenter, {headRadius * 2.f, 0.44f, headRadius * 2.f}, headColor);
+    drawBaconHair(root, headCenter);
 
     // The exact generated 2D transparent PNG is mapped as a flat face decal.
     drawFaceDecal(root, headCenter);

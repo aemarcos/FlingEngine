@@ -8,4 +8,7 @@ assert.doesNotMatch(client,/ROBAD_DEFAULT_AVATAR|robad-default-avatar\.gltf\.gz|
 assert.match(html,/Rostro frontal fijo del avatar Bacon R6/);assert.match(sw,/bacon-face\.png/);assert.match(sw,/bacon-hair\.png/);
 assert.match(nativeCharacter,/headColor\{0\.72f, 0\.72f, 0\.72f\}/);assert.match(nativeCharacter,/torsoColor\{0\.05f, 0\.24f, 0\.37f\}/);
 assert.match(nativeRenderer,/void Renderer::drawBaconHair\(/);assert.match(nativeRenderer,/drawBaconHair\(root, headCenter\)/);
+assert.match(nativeRenderer,/void Renderer::drawAvatar\(const Character& character, bool localPlayer\)/);
+assert.match(nativeRenderer,/const Vec3 headColor = character\.headColor/);
+assert.doesNotMatch(nativeRenderer,/flinging && localPlayer/);
 console.log('Robad Bacon R6 body, textures, fixed profile camera and no-duplicate checks passed.');
