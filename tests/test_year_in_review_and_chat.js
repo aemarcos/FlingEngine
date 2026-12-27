@@ -79,6 +79,26 @@ assert.match(friends, /R\.drawable\.robad_chat_icon/,
   'Friend cards must use the new native chat icon');
 assert.match(nativeActivity, /chatHudDialog = new Dialog\(this\)/,
   'The in-game chat icon must be displayed in a window above the EGL surface');
+assert.match(nativeActivity, /exitButton\.setOnClickListener\(v -> showPauseMenu\(\)\)/,
+  'Tapping the Robad logo must open the in-game pause menu, not destroy the game');
+assert.match(nativeActivity, /setPauseMenuPage\("people"\)/,
+  'The pause menu must open directly on the People roster');
+assert.match(nativeActivity, /\/api\/games\/" \+ Uri\.encode\(presenceGameId\) \+ "\/servers/,
+  'The player roster must be read from the authenticated game server list');
+assert.match(nativeActivity, /presenceInstanceId\.equals\(instanceId\)/,
+  'The People roster must show players from the current server instance only');
+assert.match(nativeActivity, /PauseRosterAvatarView/,
+  'Every player row must show an avatar thumbnail');
+assert.match(nativeActivity, /pauseAvatarFaceCache/,
+  'Player avatar thumbnails must reuse their face image cache');
+assert.match(nativeActivity, /pauseMenuAction\("↻  REINICIAR"/,
+  'The pause menu must include a working character reset action');
+assert.match(nativeActivity, /pauseMenuAction\("SALIR"/,
+  'The pause menu must include a Leave action');
+assert.match(nativeActivity, /pauseMenuAction\("REANUDAR"/,
+  'The pause menu must include a Resume action');
+assert.match(nativeActivity, /pauseRosterRefresh/,
+  'The visible player roster must refresh while the menu remains open');
 assert.match(nativeActivity, /R\.drawable\.robad_logo/,
   'The in-game HUD must provide a Robad-logo exit control');
 assert.match(nativeActivity, /topActions\.addView\(chatButton/,

@@ -17,6 +17,7 @@ import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -50,6 +51,10 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -62,6 +67,17 @@ public class GameNativeActivity extends NativeActivity {
     private final ArrayDeque<String> chatLines = new ArrayDeque<>();
     private Dialog chatHudDialog;
     private Dialog gameChatDialog;
+    private Dialog pauseMenuDialog;
+    private LinearLayout pauseMenuPageContent;
+    private LinearLayout pauseRosterContainer;
+    private TextView pauseRosterStatus;
+    private TextView pausePeopleTab;
+    private TextView pauseSettingsTab;
+    private TextView pauseHelpTab;
+    private String pauseMenuSelectedPage = "people";
+    private final Map<String, Bitmap> pauseAvatarFaceCache = new HashMap<>();
+    private final Set<String> pauseAvatarFaceLoads = new HashSet<>();
+    private final ExecutorService pauseAvatarFaceIo = Executors.newFixedThreadPool(2);
     private TextView voiceToggleButton;
     private TextView remoteAudioToggleButton;
     private TextView voiceStatusText;
@@ -170,6 +186,14 @@ public class GameNativeActivity extends NativeActivity {
             if (isFinishing()) return;
             reportGamePresence(true);
             ui.postDelayed(this, 20_000L);
+        }
+    };
+
+    private final Runnable pauseRosterRefresh = new Runnable() {
+        @Override public void run() {
+            if (pauseMenuDialog == null || !pauseMenuDialog.isShowing()) return;
+            loadPausePlayerRoster();
+            ui.postDelayed(this, 8_000L);
         }
     };
 
@@ -694,10 +718,10 @@ public class GameNativeActivity extends NativeActivity {
         exitButton.setScaleType(ImageView.ScaleType.FIT_CENTER);
         exitButton.setPadding(dp(8), dp(8), dp(8), dp(8));
         exitButton.setBackground(rounded(0xE51A2535, 0xFFFFB82E));
-        exitButton.setContentDescription("Salir del juego y volver a Robad");
+        exitButton.setContentDescription("Abrir menú de partida y jugadores");
         exitButton.setClickable(true);
         exitButton.setFocusable(true);
-        exitButton.setOnClickListener(v -> finish());
+        exitButton.setOnClickListener(v -> showPauseMenu());
         LinearLayout.LayoutParams exitParams = new LinearLayout.LayoutParams(dp(48), dp(48));
         exitParams.rightMargin = dp(5);
         topActions.addView(exitButton, exitParams);
@@ -1350,6 +1374,503 @@ public class GameNativeActivity extends NativeActivity {
             updateVoiceUi("Permiso concedido · tu micrófono sigue apagado", false);
         } else {
             updateVoiceUi("Micrófono denegado · puedes jugar sin voz", false);
+        }
+    }
+
+    /** Opens a Robad pause menu over the native game surface. People is selected by default. */
+    private void showPauseMenu() {
+        if (pauseMenuDialog != null && pauseMenuDialog.isShowing()) {
+            pauseMenuDialog.dismiss();
+            return;
+        }
+
+        LinearLayout panel = new LinearLayout(this);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setPadding(dp(12), dp(10), dp(12), dp(10));
+        panel.setBackground(rounded(0xF21B2737, 0xFFFFB82E));
+
+        LinearLayout header = new LinearLayout(this);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = new TextView(this);
+        title.setText("MENÚ DE PARTIDA");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(17);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        header.addView(title, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        TextView close = new TextView(this);
+        close.setText("×");
+        close.setTextSize(27);
+        close.setTextColor(Color.WHITE);
+        close.setGravity(Gravity.CENTER);
+        close.setBackground(rounded(0xFF2A394B, 0xFF65758B));
+        close.setContentDescription("Reanudar partida");
+        header.addView(close, new LinearLayout.LayoutParams(dp(38), dp(34)));
+        panel.addView(header);
+        close.setOnClickListener(v -> {
+            if (pauseMenuDialog != null) pauseMenuDialog.dismiss();
+        });
+
+        LinearLayout tabs = new LinearLayout(this);
+        tabs.setOrientation(LinearLayout.HORIZONTAL);
+        tabs.setPadding(0, dp(9), 0, dp(8));
+        pausePeopleTab = pauseMenuTab("PERSONAS", "people");
+        pauseSettingsTab = pauseMenuTab("AJUSTES", "settings");
+        pauseHelpTab = pauseMenuTab("AYUDA", "help");
+        tabs.addView(pausePeopleTab, new LinearLayout.LayoutParams(0, dp(42), 1f));
+        LinearLayout.LayoutParams settingsParams = new LinearLayout.LayoutParams(0, dp(42), 1f);
+        settingsParams.leftMargin = dp(5);
+        tabs.addView(pauseSettingsTab, settingsParams);
+        LinearLayout.LayoutParams helpParams = new LinearLayout.LayoutParams(0, dp(42), 1f);
+        helpParams.leftMargin = dp(5);
+        tabs.addView(pauseHelpTab, helpParams);
+        panel.addView(tabs);
+
+        pauseMenuPageContent = new LinearLayout(this);
+        pauseMenuPageContent.setOrientation(LinearLayout.VERTICAL);
+        pauseMenuPageContent.setBackground(rounded(0xFF111C29, 0xFF3C526A));
+        LinearLayout.LayoutParams contentParams = new LinearLayout.LayoutParams(-1, 0, 1f);
+        contentParams.bottomMargin = dp(9);
+        panel.addView(pauseMenuPageContent, contentParams);
+
+        LinearLayout footer = new LinearLayout(this);
+        footer.setOrientation(LinearLayout.HORIZONTAL);
+        TextView reset = pauseMenuAction("↻  REINICIAR", 0xFF35475B, 0xFF8194A8);
+        TextView leave = pauseMenuAction("SALIR", 0xFF9E482B, 0xFFFFB82E);
+        TextView resume = pauseMenuAction("REANUDAR", 0xFF315D45, 0xFF79B68A);
+        footer.addView(reset, new LinearLayout.LayoutParams(0, dp(46), 1f));
+        LinearLayout.LayoutParams leaveParams = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        leaveParams.leftMargin = dp(5);
+        footer.addView(leave, leaveParams);
+        LinearLayout.LayoutParams resumeParams = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        resumeParams.leftMargin = dp(5);
+        footer.addView(resume, resumeParams);
+        panel.addView(footer);
+
+        pauseMenuDialog = new Dialog(this);
+        pauseMenuDialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        pauseMenuDialog.setContentView(panel);
+        pauseMenuDialog.setCancelable(true);
+        pauseMenuDialog.setCanceledOnTouchOutside(false);
+        pauseMenuDialog.setOnDismissListener(dialog -> {
+            ui.removeCallbacks(pauseRosterRefresh);
+            pauseMenuPageContent = null;
+            pauseRosterContainer = null;
+            pauseRosterStatus = null;
+            pausePeopleTab = pauseSettingsTab = pauseHelpTab = null;
+        });
+        pauseMenuDialog.show();
+
+        Window window = pauseMenuDialog.getWindow();
+        if (window != null) {
+            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
+            WindowManager.LayoutParams attributes = window.getAttributes();
+            attributes.dimAmount = 0.52f;
+            attributes.gravity = Gravity.CENTER;
+            window.setAttributes(attributes);
+            int screenWidth = getResources().getDisplayMetrics().widthPixels;
+            int screenHeight = getResources().getDisplayMetrics().heightPixels;
+            window.setLayout(Math.min(dp(430), Math.max(dp(270), screenWidth - dp(28))),
+                    Math.min(dp(570), Math.max(dp(300), screenHeight - dp(60))));
+        }
+
+        reset.setOnClickListener(v -> {
+            try {
+                nativeRegenerate();
+            } catch (UnsatisfiedLinkError | RuntimeException error) {
+                Log.e("RobadPauseMenu", "No se pudo reiniciar el personaje", error);
+            }
+            if (pauseMenuDialog != null) pauseMenuDialog.dismiss();
+        });
+        leave.setOnClickListener(v -> finish());
+        resume.setOnClickListener(v -> {
+            if (pauseMenuDialog != null) pauseMenuDialog.dismiss();
+        });
+
+        setPauseMenuPage("people");
+        ui.removeCallbacks(pauseRosterRefresh);
+        ui.postDelayed(pauseRosterRefresh, 8_000L);
+    }
+
+    private TextView pauseMenuTab(String label, String page) {
+        TextView tab = new TextView(this);
+        tab.setText(label);
+        tab.setTextColor(0xFFE4ECF5);
+        tab.setTextSize(11);
+        tab.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        tab.setGravity(Gravity.CENTER);
+        tab.setBackground(rounded(0xFF26374A, 0xFF536A83));
+        tab.setOnClickListener(v -> setPauseMenuPage(page));
+        return tab;
+    }
+
+    private TextView pauseMenuAction(String label, int backgroundColor, int strokeColor) {
+        TextView action = new TextView(this);
+        action.setText(label);
+        action.setTextColor(Color.WHITE);
+        action.setTextSize(10);
+        action.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        action.setGravity(Gravity.CENTER);
+        action.setPadding(dp(2), 0, dp(2), 0);
+        action.setBackground(rounded(backgroundColor, strokeColor));
+        return action;
+    }
+
+    private void setPauseMenuPage(String page) {
+        pauseMenuSelectedPage = page == null ? "people" : page;
+        if (pausePeopleTab != null) pausePeopleTab.setBackground(rounded(
+                "people".equals(pauseMenuSelectedPage) ? 0xFFB56A2F : 0xFF26374A,
+                "people".equals(pauseMenuSelectedPage) ? 0xFFFFC45A : 0xFF536A83));
+        if (pauseSettingsTab != null) pauseSettingsTab.setBackground(rounded(
+                "settings".equals(pauseMenuSelectedPage) ? 0xFFB56A2F : 0xFF26374A,
+                "settings".equals(pauseMenuSelectedPage) ? 0xFFFFC45A : 0xFF536A83));
+        if (pauseHelpTab != null) pauseHelpTab.setBackground(rounded(
+                "help".equals(pauseMenuSelectedPage) ? 0xFFB56A2F : 0xFF26374A,
+                "help".equals(pauseMenuSelectedPage) ? 0xFFFFC45A : 0xFF536A83));
+        if (pauseMenuPageContent == null) return;
+        pauseMenuPageContent.removeAllViews();
+        if ("settings".equals(pauseMenuSelectedPage)) {
+            pauseRosterContainer = null;
+            pauseRosterStatus = null;
+            addPauseMenuText("AJUSTES DE LA PARTIDA", 15, Color.WHITE, true);
+            addPauseMenuText("Puedes activar o silenciar el micrófono y el audio de otros jugadores.", 11, 0xFFB9C7D7, false);
+            TextView mic = pauseMenuAction("MICRÓFONO · " + (voiceChat != null && voiceChat.isMicrophoneEnabled() ? "ON" : "OFF"),
+                    0xFF26374A, 0xFFFFB82E);
+            LinearLayout.LayoutParams micParams = new LinearLayout.LayoutParams(-1, dp(46));
+            micParams.topMargin = dp(12);
+            pauseMenuPageContent.addView(mic, micParams);
+            mic.setOnClickListener(v -> {
+                toggleGameMicrophone();
+                mic.setText("MICRÓFONO · " + (voiceChat != null && voiceChat.isMicrophoneEnabled() ? "ON" : "OFF"));
+            });
+            TextView audio = pauseMenuAction("AUDIO DE JUGADORES · " + (remoteAudioMuted ? "OFF" : "ON"),
+                    0xFF26374A, 0xFFFFB82E);
+            LinearLayout.LayoutParams audioParams = new LinearLayout.LayoutParams(-1, dp(46));
+            audioParams.topMargin = dp(8);
+            pauseMenuPageContent.addView(audio, audioParams);
+            audio.setOnClickListener(v -> {
+                toggleRemoteGameAudio();
+                audio.setText("AUDIO DE JUGADORES · " + (remoteAudioMuted ? "OFF" : "ON"));
+            });
+            return;
+        }
+        if ("help".equals(pauseMenuSelectedPage)) {
+            addPauseMenuText("CONTROLES", 15, Color.WHITE, true);
+            addPauseMenuText("JOYSTICK  ·  Mover el personaje", 12, 0xFFE5EDF5, false);
+            addPauseMenuText("SALTO  ·  Saltar y superar obstáculos", 12, 0xFFE5EDF5, false);
+            addPauseMenuText("PERSONAS  ·  Ver quién está en esta partida", 12, 0xFFE5EDF5, false);
+            addPauseMenuText("REANUDAR  ·  Volver al juego", 12, 0xFFE5EDF5, false);
+            addPauseMenuText("SALIR  ·  Abandonar el servidor", 12, 0xFFE5EDF5, false);
+            return;
+        }
+        buildPausePeoplePage();
+        loadPausePlayerRoster();
+    }
+
+    private void addPauseMenuText(String value, int size, int color, boolean bold) {
+        TextView label = new TextView(this);
+        label.setText(value);
+        label.setTextColor(color);
+        label.setTextSize(size);
+        if (bold) label.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        label.setPadding(dp(12), dp(10), dp(12), dp(5));
+        pauseMenuPageContent.addView(label);
+    }
+
+    private void buildPausePeoplePage() {
+        LinearLayout heading = new LinearLayout(this);
+        heading.setOrientation(LinearLayout.VERTICAL);
+        heading.setPadding(dp(12), dp(9), dp(12), dp(5));
+        TextView title = new TextView(this);
+        title.setText("JUGADORES EN ESTA PARTIDA");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(14);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        heading.addView(title);
+        pauseRosterStatus = new TextView(this);
+        pauseRosterStatus.setText("Actualizando jugadores…");
+        pauseRosterStatus.setTextColor(0xFFB8C6D6);
+        pauseRosterStatus.setTextSize(10);
+        heading.addView(pauseRosterStatus);
+        pauseMenuPageContent.addView(heading);
+
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        pauseRosterContainer = new LinearLayout(this);
+        pauseRosterContainer.setOrientation(LinearLayout.VERTICAL);
+        pauseRosterContainer.setPadding(dp(8), dp(3), dp(8), dp(8));
+        scroll.addView(pauseRosterContainer);
+        pauseMenuPageContent.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1f));
+    }
+
+    private void loadPausePlayerRoster() {
+        if (pauseMenuDialog == null || !pauseMenuDialog.isShowing()
+                || !"people".equals(pauseMenuSelectedPage)) return;
+        final String localName = getIntent().getStringExtra("player_name") == null
+                ? (offlineMode ? "Invitado" : "Jugador")
+                : getIntent().getStringExtra("player_name");
+        if (offlineMode || presenceApiBase == null || presenceApiToken == null
+                || presenceGameId == null || presenceGameId.isEmpty()) {
+            ArrayList<JSONObject> localPlayers = new ArrayList<>();
+            localPlayers.add(createPausePlayer(localName, true, "#F07824", "Bacon R6"));
+            if (offlineMode) {
+                for (int i = 1; i <= 10; ++i)
+                    localPlayers.add(createPausePlayer(String.format(java.util.Locale.ROOT, "Bot %02d", i),
+                            false, i % 2 == 0 ? "#416E9C" : "#8B6748", "Avatar clásico 3D"));
+            }
+            renderPausePlayerRoster(localPlayers, offlineMode ? "" : "No hay conexión con la lista de jugadores.");
+            return;
+        }
+
+        try {
+            presenceIo.execute(() -> {
+                ArrayList<JSONObject> players = new ArrayList<>();
+                String errorMessage = "";
+                try {
+                    JSONObject response = RobadApiClient.request(presenceApiBase,
+                            "/api/games/" + Uri.encode(presenceGameId) + "/servers",
+                            "GET", null, presenceApiToken);
+                    JSONArray servers = response.optJSONArray("servers");
+                    if (servers != null) {
+                        for (int i = 0; i < servers.length(); ++i) {
+                            JSONObject server = servers.optJSONObject(i);
+                            if (server == null) continue;
+                            String instanceId = server.optString("instanceId", server.optString("id", ""));
+                            if (!presenceInstanceId.equals(instanceId)) continue;
+                            JSONArray roster = server.optJSONArray("players");
+                            if (roster == null) break;
+                            for (int j = 0; j < roster.length(); ++j) {
+                                JSONObject player = roster.optJSONObject(j);
+                                if (player != null) players.add(player);
+                            }
+                            break;
+                        }
+                    }
+                } catch (Exception error) {
+                    errorMessage = error.getMessage() == null ? "No se pudo actualizar la lista." : error.getMessage();
+                    Log.w("RobadPauseMenu", "No se pudo consultar el roster del servidor", error);
+                }
+
+                boolean foundLocal = false;
+                for (JSONObject player : players) {
+                    if (localName.equalsIgnoreCase(player.optString("username", ""))) {
+                        foundLocal = true;
+                        break;
+                    }
+                }
+                if (!foundLocal) players.add(0, createPausePlayer(localName, true, "#F07824", "Bacon R6"));
+                final String status = errorMessage;
+                ui.post(() -> renderPausePlayerRoster(players, status));
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            ArrayList<JSONObject> fallbackPlayers = new ArrayList<>();
+            fallbackPlayers.add(createPausePlayer(localName, true, "#F07824", "Bacon R6"));
+            renderPausePlayerRoster(fallbackPlayers, "No se pudo actualizar la lista.");
+        }
+    }
+
+    private JSONObject createPausePlayer(String username, boolean local, String shirtColor, String avatarName) {
+        JSONObject player = new JSONObject();
+        try {
+            player.put("username", username);
+            player.put("displayName", username);
+            player.put("shirtColor", shirtColor);
+            player.put("isLocalRobadPlayer", local);
+            JSONObject avatar = new JSONObject();
+            avatar.put("kind", "classic3d");
+            avatar.put("name", avatarName);
+            player.put("avatar", avatar);
+        } catch (Exception ignored) { }
+        return player;
+    }
+
+    private void renderPausePlayerRoster(ArrayList<JSONObject> players, String errorMessage) {
+        if (pauseMenuDialog == null || !pauseMenuDialog.isShowing()
+                || !"people".equals(pauseMenuSelectedPage) || pauseRosterContainer == null) return;
+        pauseRosterContainer.removeAllViews();
+        String intentName = getIntent().getStringExtra("player_name");
+        final String localName = intentName == null ? (offlineMode ? "Invitado" : "Jugador") : intentName;
+        java.util.Collections.sort(players, (first, second) -> {
+            boolean firstLocal = localName.equalsIgnoreCase(first.optString("username", ""));
+            boolean secondLocal = localName.equalsIgnoreCase(second.optString("username", ""));
+            return firstLocal == secondLocal ? first.optString("username", "").compareToIgnoreCase(second.optString("username", ""))
+                    : (firstLocal ? -1 : 1);
+        });
+        if (pauseRosterStatus != null) {
+            pauseRosterStatus.setText(players.size() + (players.size() == 1 ? " jugador" : " jugadores")
+                    + (errorMessage == null || errorMessage.isEmpty() ? " · Actualizado" : " · Lista local"));
+        }
+        for (JSONObject player : players) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(8), dp(6), dp(8), dp(6));
+            row.setBackground(rounded(0xFF202D3D, 0xFF3D5268));
+            LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, dp(70));
+            rowParams.bottomMargin = dp(5);
+            pauseRosterContainer.addView(row, rowParams);
+
+            FrameLayout avatarFrame = new FrameLayout(this);
+            avatarFrame.addView(new PauseRosterAvatarView(this,
+                    player.optString("shirtColor", "#416E9C"),
+                    player.optJSONObject("avatar") == null ? "classic3d" :
+                            player.optJSONObject("avatar").optString("kind", "classic3d")),
+                    new FrameLayout.LayoutParams(-1, -1));
+            ImageView face = new ImageView(this);
+            face.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            face.setContentDescription("Cara del avatar de " + player.optString("username", "jugador"));
+            face.setTag(player.optString("username", "jugador"));
+            FrameLayout.LayoutParams faceParams = new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+            faceParams.topMargin = dp(5);
+            avatarFrame.addView(face, faceParams);
+            row.addView(avatarFrame, new LinearLayout.LayoutParams(dp(50), dp(56)));
+            loadPauseAvatarFace(player.optString("faceUrl", ""), player.optString("username", "jugador"), face);
+
+            LinearLayout details = new LinearLayout(this);
+            details.setOrientation(LinearLayout.VERTICAL);
+            details.setGravity(Gravity.CENTER_VERTICAL);
+            LinearLayout.LayoutParams detailsParams = new LinearLayout.LayoutParams(0, -1, 1f);
+            detailsParams.leftMargin = dp(10);
+            row.addView(details, detailsParams);
+            String username = player.optString("username", "Jugador");
+            String displayName = player.optString("displayName", username);
+            TextView display = new TextView(this);
+            display.setText(displayName + (localName.equalsIgnoreCase(username) ? "  ·  TÚ" : ""));
+            display.setTextColor(Color.WHITE);
+            display.setTextSize(13);
+            display.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            display.setMaxLines(1);
+            details.addView(display);
+
+            JSONObject avatar = player.optJSONObject("avatar");
+            String avatarName = avatar == null ? "Avatar Robad" : avatar.optString("name", "Avatar Robad");
+            TextView sub = new TextView(this);
+            sub.setText("@" + username + "  ·  " + avatarName);
+            sub.setTextColor(0xFFB7C5D5);
+            sub.setTextSize(9);
+            sub.setMaxLines(2);
+            details.addView(sub);
+            TextView online = new TextView(this);
+            online.setText(localName.equalsIgnoreCase(username) ? "JUGADOR LOCAL" : "EN ESTA PARTIDA");
+            online.setTextColor(localName.equalsIgnoreCase(username) ? 0xFFFFC45A : 0xFF8EC99C);
+            online.setTextSize(8);
+            online.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            row.addView(online);
+        }
+        if (players.isEmpty()) {
+            addPauseMenuText("Aún no hay jugadores conectados a esta instancia.", 11, 0xFFB9C7D7, false);
+        }
+    }
+
+    private void loadPauseAvatarFace(String facePath, String username, ImageView target) {
+        if (facePath == null || facePath.trim().isEmpty() || target == null
+                || presenceApiBase == null || presenceApiToken == null) return;
+        final String path = facePath.trim();
+        Bitmap cached = pauseAvatarFaceCache.get(path);
+        if (cached != null && !cached.isRecycled()) {
+            target.setImageBitmap(cached);
+            return;
+        }
+        if (!pauseAvatarFaceLoads.add(path)) return;
+        try {
+            pauseAvatarFaceIo.execute(() -> {
+                Bitmap decoded = null;
+                HttpURLConnection connection = null;
+                try {
+                    URL base = new URL(presenceApiBase);
+                    URL imageUrl = new URL(base, path);
+                    if (!base.getHost().equalsIgnoreCase(imageUrl.getHost())
+                            || !("https".equalsIgnoreCase(imageUrl.getProtocol())
+                            || "http".equalsIgnoreCase(imageUrl.getProtocol()))) {
+                        throw new IllegalArgumentException("La imagen del avatar no pertenece al servidor Robad.");
+                    }
+                    connection = (HttpURLConnection) imageUrl.openConnection();
+                    connection.setConnectTimeout(3500);
+                    connection.setReadTimeout(4500);
+                    connection.setUseCaches(true);
+                    connection.setRequestProperty("Accept", "image/png,image/webp,image/jpeg");
+                    connection.setRequestProperty("Authorization", "Bearer " + presenceApiToken);
+                    try (InputStream input = connection.getInputStream();
+                         ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                        byte[] buffer = new byte[2048];
+                        int count;
+                        int total = 0;
+                        while ((count = input.read(buffer)) != -1) {
+                            total += count;
+                            if (total > 512 * 1024) throw new IllegalStateException("Imagen de cara demasiado grande.");
+                            output.write(buffer, 0, count);
+                        }
+                        byte[] bytes = output.toByteArray();
+                        decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
+                    }
+                } catch (Exception error) {
+                    Log.w("RobadPauseMenu", "No se pudo cargar la cara de @" + username, error);
+                } finally {
+                    if (connection != null) connection.disconnect();
+                }
+                final Bitmap image = decoded;
+                ui.post(() -> {
+                    pauseAvatarFaceLoads.remove(path);
+                    if (image == null || isFinishing()) return;
+                    pauseAvatarFaceCache.put(path, image);
+                    Object tag = target.getTag();
+                    if (tag instanceof String && username.equals(tag)) target.setImageBitmap(image);
+                });
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) {
+            pauseAvatarFaceLoads.remove(path);
+        }
+    }
+
+    private final class PauseRosterAvatarView extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final int shirtColor;
+        private final boolean custom3d;
+
+        PauseRosterAvatarView(android.content.Context context, String color, String kind) {
+            super(context);
+            int parsed;
+            try { parsed = Color.parseColor(color); }
+            catch (Exception ignored) { parsed = 0xFF416E9C; }
+            shirtColor = parsed;
+            custom3d = "avatar3d".equalsIgnoreCase(kind);
+        }
+
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float w = getWidth();
+            float h = getHeight();
+            float sx = w / 50f;
+            float sy = h / 56f;
+            canvas.save();
+            canvas.scale(sx, sy);
+            paint.setColor(0xFF121C28);
+            canvas.drawRoundRect(new RectF(0, 0, 50, 56), 8, 8, paint);
+            paint.setColor(0xFF9D7558);
+            canvas.drawCircle(25, 16, 10, paint);
+            paint.setColor(0xFF25201E);
+            canvas.drawArc(new RectF(15, 5, 35, 22), 180, 180, true, paint);
+            paint.setColor(shirtColor);
+            canvas.drawRoundRect(new RectF(13, 28, 37, 48), 5, 5, paint);
+            canvas.drawRoundRect(new RectF(7, 30, 14, 46), 3, 3, paint);
+            canvas.drawRoundRect(new RectF(36, 30, 43, 46), 3, 3, paint);
+            paint.setColor(0xFF1F2A37);
+            canvas.drawRoundRect(new RectF(15, 46, 23, 54), 2, 2, paint);
+            canvas.drawRoundRect(new RectF(27, 46, 35, 54), 2, 2, paint);
+            paint.setColor(Color.WHITE);
+            canvas.drawCircle(21, 16, 1.5f, paint);
+            canvas.drawCircle(29, 16, 1.5f, paint);
+            paint.setColor(0xFF39261F);
+            canvas.drawRect(22, 21, 28, 22, paint);
+            if (custom3d) {
+                paint.setColor(0xFFFFB82E);
+                paint.setStyle(Paint.Style.STROKE);
+                paint.setStrokeWidth(1.5f);
+                canvas.drawRoundRect(new RectF(1, 1, 49, 55), 8, 8, paint);
+                paint.setStyle(Paint.Style.FILL);
+            }
+            canvas.restore();
         }
     }
 
@@ -2143,6 +2664,7 @@ public class GameNativeActivity extends NativeActivity {
         ui.removeCallbacks(avatarReadyCheckRunnable);
         stopJoinThumbnailAnimation();
         ui.removeCallbacks(presenceHeartbeat);
+        ui.removeCallbacks(pauseRosterRefresh);
         if (!rotatingToReplacementServer) reportGamePresence(false);
         reportGamePlaySession();
         ui.removeCallbacks(serverRotationWarningRunnable);
@@ -2150,8 +2672,15 @@ public class GameNativeActivity extends NativeActivity {
         if (voiceChat != null) voiceChat.close();
         try { nativeClearAvatarAccessory(); } catch (UnsatisfiedLinkError ignored) { }
         presenceIo.shutdown();
+        pauseAvatarFaceIo.shutdownNow();
+        pauseAvatarFaceCache.clear();
+        pauseAvatarFaceLoads.clear();
         if (chatHudDialog != null && chatHudDialog.isShowing()) chatHudDialog.dismiss();
         if (gameChatDialog != null && gameChatDialog.isShowing()) gameChatDialog.dismiss();
+        if (pauseMenuDialog != null && pauseMenuDialog.isShowing()) pauseMenuDialog.dismiss();
+        pauseMenuDialog = null;
+        pauseMenuPageContent = pauseRosterContainer = null;
+        pauseRosterStatus = pausePeopleTab = pauseSettingsTab = pauseHelpTab = null;
         if (joiningThumbnailStack != null) joiningThumbnailStack.animate().cancel();
         if (joiningDialog != null && joiningDialog.getWindow() != null) {
             joiningDialog.getWindow().getDecorView().animate().cancel();

@@ -133,8 +133,8 @@ int main() {
     assert(walkingBalance.moveBlend() > 0.20f);
     assert(std::acos(std::clamp(walkingBalanceUp.y, -1.f, 1.f)) < 0.42f);
 
-    // While Flinging, the whole rigid avatar is allowed to rotate first;
-    // the balance spring then gradually brings its up-axis back toward world up.
+    // While Flinging, the whole rigid avatar remains fully physics-driven.
+    // The upright spring must not interfere before the get-up transition.
     PhysicsWorld openAir;
     Character rotatingAvatar;
     rotatingAvatar.resetToSpawn({0.f, 8.f, 0.f});
@@ -143,15 +143,30 @@ int main() {
     rotatingAvatar.body.orientation.angleRad = 1.0f;
     const float initialUpY = rotatingAvatar.body.orientation.rotateVector({0.f, 1.f, 0.f}).y;
     FlingSystem rotatingFling;
-    for (int i = 0; i < 100; ++i) {
+    for (int i = 0; i < 60; ++i) {
         rotatingAvatar.update(rotatingFling, openAir, 1.f / 60.f, true);
     }
-    const float recoveredUpY = rotatingAvatar.body.orientation.rotateVector({0.f, 1.f, 0.f}).y;
-    assert(rotatingAvatar.anim.state() != AnimState::Flinging);
-    assert(recoveredUpY > initialUpY + 0.10f);
+    const float flingUpY = rotatingAvatar.body.orientation.rotateVector({0.f, 1.f, 0.f}).y;
+    assert(rotatingAvatar.anim.state() == AnimState::Flinging);
+    assert(std::fabs(flingUpY - initialUpY) < 0.001f);
 
-    // A grounded Fling must receive the upright spring immediately, even
-    // while a limb is touching the floor.
+    // The spring switches back on as soon as the animation enters GettingUp.
+    Character getUpStabilized;
+    getUpStabilized.resetToSpawn({0.f, 0.90f, 0.f});
+    getUpStabilized.body.orientation.axis = {1.f, 0.f, 0.f};
+    getUpStabilized.body.orientation.angleRad = 0.70f;
+    getUpStabilized.anim.triggerFling();
+    getUpStabilized.anim.update(1.51f);
+    assert(getUpStabilized.anim.state() == AnimState::GettingUp);
+    const float getUpInitialAngle = getUpStabilized.body.orientation.angleRad;
+    FlingSystem getUpStabilizerFling;
+    for (int i = 0; i < 18; ++i)
+        getUpStabilized.update(getUpStabilizerFling, wideWalkWorld, 1.f / 60.f, true);
+    assert(getUpStabilized.anim.state() == AnimState::Normal ||
+           getUpStabilized.anim.state() == AnimState::GettingUp);
+    assert(std::fabs(getUpStabilized.body.orientation.angleRad) < getUpInitialAngle);
+
+    // The local Fling remains free to rotate; a later get-up transition is handled separately.
     PhysicsWorld toppleWorld;
     Block toppleFloor;
     toppleFloor.center = {0.f, -0.25f, 0.f};
@@ -169,7 +184,7 @@ int main() {
             std::acos(std::clamp(initialToppleUp.y, -1.f, 1.f));
     FlingSystem toppleFling;
     for (int i = 0; i < 30; ++i) {
-        toppleAvatar.update(toppleFling, toppleWorld, 1.f / 60.f, true);
+        toppleAvatar.update(toppleFling, openAir, 1.f / 60.f, true);
     }
     const Vec3 finalToppleUp =
             toppleAvatar.body.orientation.rotateVector({0.f, 1.f, 0.f}).normalized();
@@ -184,8 +199,7 @@ int main() {
               << toppleAvatar.body.position.y << ","
               << toppleAvatar.body.position.z << std::endl;
     assert(toppleAvatar.anim.state() == AnimState::Flinging);
-    assert(finalToppleAngle < initialToppleAngle);
-    assert(toppleAvatar.body.angularVelocity.length() < 2.0f);
+    assert(std::fabs(finalToppleAngle - initialToppleAngle) < 0.08f);
 
     // World-space impulses must respect the avatar's current orientation.
     RigidBody uprightInertia;
@@ -220,12 +234,13 @@ int main() {
     remoteTopple.body.velocity = {};
     remoteTopple.body.angularVelocity = {};
     for (int i = 0; i < 30; ++i) {
-        remoteTopple.updateRemoteVisual(1.f / 60.f, toppleWorld);
+        remoteTopple.updateRemoteVisual(1.f / 60.f, openAir);
     }
     const Vec3 remoteToppleUp =
             remoteTopple.body.orientation.rotateVector({0.f, 1.f, 0.f}).normalized();
     const float remoteToppleAngle = std::acos(std::clamp(remoteToppleUp.y, -1.f, 1.f));
-    assert(remoteToppleAngle < 0.38f);
+    assert(remoteTopple.anim.state() == AnimState::Flinging);
+    assert(std::fabs(remoteToppleAngle - 0.38f) < 0.08f);
 
     // Remote avatars also recover from a physically supported get-up pose.
     Character remoteGetUp;

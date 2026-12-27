@@ -222,10 +222,9 @@ public:
             }
         }
 
-        // Apply after local collision resolution too, so offline contacts cannot
-        // leave a normally standing avatar tilted. Fling/get-up states are untouched.
-        applyUprightStabilizer(dt, offlineMode, world,
-                              flingSystem.hasRecentSupportContact());
+        // Apply after local collision resolution too. Normal movement and
+        // GettingUp always receive balance correction; Flinging is excluded inside the helper.
+        applyUprightStabilizer(dt, offlineMode, world);
 
         updateJumpPoseBlend(dt);
         if (anim.state() == AnimState::Normal && std::fabs(body.orientation.angleRad) < 0.015f) {
@@ -375,8 +374,7 @@ public:
         if (!physicsDrivenAtStart) {
             body.orientation.integrate(body.angularVelocity, dt);
         }
-        applyUprightStabilizer(dt, false, world,
-                remoteFlingSystem_.hasRecentSupportContact());
+        applyUprightStabilizer(dt, false, world);
         updateJumpPoseBlend(dt);
     }
 
@@ -419,13 +417,11 @@ private:
         jumpPoseBlend_ = std::clamp(jumpPoseBlend_, 0.f, 1.f);
     }
 
-    void applyUprightStabilizer(float dt, bool offlineMode, const PhysicsWorld& world,
-                                bool recentPartSupport) {
+    void applyUprightStabilizer(float dt, bool offlineMode, const PhysicsWorld& world) {
         const AnimState state = anim.state();
-        if (dt <= 0.f || state == AnimState::Ragdoll) return;
-
-        // Keep the balance spring active while walking and immediately after
-        // high-speed impacts. Floor contact no longer disables the righting torque.
+        // A Fling must remain fully physical. The upright spring stays enabled
+        // during ordinary movement and returns immediately when GettingUp begins.
+        if (dt <= 0.f || state == AnimState::Flinging || state == AnimState::Ragdoll) return;
         const float recovery = 1.f;
         const Vec3 worldUp{0.f, 1.f, 0.f};
         Vec3 currentUp = body.orientation.rotateVector(worldUp).normalized();
@@ -442,15 +438,7 @@ private:
         float springStrength = offlineMode ? 84.f : 68.f;
         float tiltDamping = offlineMode ? 18.f : 16.f;
         float yawDamping = 2.2f;
-        if (state == AnimState::Flinging) {
-            springStrength = offlineMode ? 42.f : 36.f;
-            tiltDamping = offlineMode ? 12.f : 11.f;
-            yawDamping = 0.45f;
-            if (recentPartSupport) {
-                springStrength *= 1.15f;
-                tiltDamping *= 1.10f;
-            }
-        } else if (state == AnimState::GettingUp) {
+        if (state == AnimState::GettingUp) {
             springStrength = offlineMode ? 90.f : 76.f;
             tiltDamping = offlineMode ? 18.f : 16.f;
             yawDamping = 1.8f;
@@ -478,7 +466,7 @@ private:
 
         currentUp = body.orientation.rotateVector(worldUp).normalized();
         const float uprightError = Vec3::cross(currentUp, worldUp).length();
-        if (state != AnimState::Flinging && uprightError < 0.012f &&
+        if (uprightError < 0.012f &&
                 body.angularVelocity.length() < 0.12f) {
             body.orientation.angleRad = 0.f;
             body.orientation.axis = worldUp;
