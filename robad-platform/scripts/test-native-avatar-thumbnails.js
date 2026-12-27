@@ -41,6 +41,9 @@ assert.match(nativeMain, /onAvatarThumbnailReady/);
 
 // Android displays the PNG and only the owning player uploads it to their current presence.
 assert.doesNotMatch(activity, /PauseRosterAvatarView|pauseAvatarFaceCache/);
+assert.match(activity, /import android\.graphics\.Canvas;/, 'The native join progress view still uses Canvas');
+assert.match(activity, /import android\.graphics\.Paint;/, 'The native join progress view still uses Paint');
+assert.match(activity, /import android\.graphics\.RectF;/, 'The native join progress view still uses RectF');
 assert.match(activity, /ImageView avatarImage = new ImageView\(this\)/);
 assert.match(activity, /loadPauseAvatarThumbnail\(/);
 assert.match(activity, /Bitmap\.createBitmap\(argb, width, height/);
