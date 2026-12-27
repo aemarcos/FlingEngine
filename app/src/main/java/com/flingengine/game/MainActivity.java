@@ -85,10 +85,13 @@ public class MainActivity extends Activity {
 
     private EditText hostField, portField, userField, passField, ageField;
     private int pendingRegistrationAge = -1;
-    private TextView statusText, accountText, gamesEmptyText, walletBalanceText;
-    private Button coinsButton, friendsButton, supportButton, inviteButton;
+    private TextView statusText, accountText, gamesEmptyText, walletBalanceText, dailyRewardText;
+    private Button coinsButton, friendsButton, supportButton, inviteButton, dailyRewardButton, surpriseGameButton;
     private LinearLayout gamesContainer;
     private Button connectButton, registerButton, loginButton, playButton;
+    private boolean dailyRewardRequestInFlight = false;
+    private boolean dailyRewardLoaded = false;
+    private boolean dailyRewardClaimAvailable = false;
     private ScrollView scrollView;
 
     private volatile boolean connected = false;
@@ -722,6 +725,25 @@ public class MainActivity extends Activity {
         communityCard.addView(communityRow);
         root.addView(communityCard);
 
+        LinearLayout dailyRewardCard = card();
+        dailyRewardCard.addView(sectionTitle("🔥 RACHA DIARIA"));
+        dailyRewardText = label("Inicia sesión para consultar tu recompensa de hoy.", 13,
+                Color.rgb(218, 226, 238), false);
+        dailyRewardText.setPadding(0, 0, 0, dp(9));
+        dailyRewardCard.addView(dailyRewardText);
+        dailyRewardButton = actionButton("Consultar recompensa diaria", Color.rgb(164, 112, 28));
+        dailyRewardButton.setOnClickListener(v -> {
+            if (!dailyRewardLoaded) {
+                requestDailyReward(false);
+            } else if (dailyRewardClaimAvailable) {
+                requestDailyReward(true);
+            } else {
+                requestDailyReward(false);
+            }
+        });
+        dailyRewardCard.addView(dailyRewardButton, new LinearLayout.LayoutParams(-1, dp(48)));
+        root.addView(dailyRewardCard);
+
         TextView quickTitle = label("ACCESOS RÁPIDOS", 16, Color.WHITE, true);
         quickTitle.setPadding(dp(3), dp(16), dp(3), dp(8));
         root.addView(quickTitle);
@@ -803,6 +825,11 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams inviteParams = new LinearLayout.LayoutParams(-1, dp(48));
         inviteParams.topMargin = dp(8);
         gamesCard.addView(inviteButton, inviteParams);
+        surpriseGameButton = actionButton("🎲 Elegir un juego sorpresa", Color.rgb(111, 77, 160));
+        surpriseGameButton.setOnClickListener(v -> selectSurpriseGame());
+        LinearLayout.LayoutParams surpriseParams = new LinearLayout.LayoutParams(-1, dp(48));
+        surpriseParams.topMargin = dp(8);
+        gamesCard.addView(surpriseGameButton, surpriseParams);
         root.addView(gamesCard);
 
         TextView footer = label("Robad · Juego nativo C++ · API HTTPS / WSS", 11, Color.rgb(130, 151, 174), false);
@@ -1417,6 +1444,107 @@ public class MainActivity extends Activity {
         syncRobadApiSession(username, password, register);
     }
 
+    private void requestDailyReward(boolean claim) {
+        if (!apiReady || apiBase == null || apiToken == null || offlineMode) {
+            if (dailyRewardText != null) dailyRewardText.setText("Inicia sesión para reclamar Robad Coins diarios.");
+            return;
+        }
+        if (dailyRewardRequestInFlight) return;
+        if (claim && (!dailyRewardLoaded || !dailyRewardClaimAvailable)) {
+            requestDailyReward(false);
+            return;
+        }
+
+        dailyRewardRequestInFlight = true;
+        updateAuthControls();
+        final String base = apiBase;
+        final String token = apiToken;
+        io.execute(() -> {
+            JSONObject response = null;
+            String failure = null;
+            try {
+                response = RobadApiClient.request(base,
+                        claim ? "/api/daily-reward/claim" : "/api/daily-reward",
+                        claim ? "POST" : "GET",
+                        claim ? new JSONObject() : null, token);
+            } catch (Exception error) {
+                failure = error.getMessage() == null ? "Error de conexión." : error.getMessage();
+            }
+            final JSONObject result = response;
+            final String errorMessage = failure;
+            runOnUiThread(() -> {
+                dailyRewardRequestInFlight = false;
+                if (isFinishing()) return;
+                if (!base.equals(apiBase) || !token.equals(apiToken)) {
+                    updateAuthControls();
+                    return;
+                }
+                if (errorMessage != null || result == null) {
+                    if (!claim) dailyRewardLoaded = false;
+                    if (dailyRewardText != null) {
+                        dailyRewardText.setText("No se pudo cargar la recompensa diaria. Comprueba la conexión y vuelve a intentarlo.");
+                    }
+                    if (dailyRewardButton != null) dailyRewardButton.setText("Reintentar recompensa");
+                    Log.w("RobadDailyReward", "No se pudo consultar o reclamar la recompensa diaria: " + errorMessage);
+                    updateAuthControls();
+                    return;
+                }
+
+                dailyRewardLoaded = true;
+                boolean claimedToday = result.optBoolean("claimedToday", false);
+                dailyRewardClaimAvailable = !claimedToday;
+                int streak = Math.max(0, result.optInt("streak", 0));
+                int nextStreak = Math.max(1, result.optInt("nextStreak", 1));
+                int nextReward = Math.max(0, result.optInt("nextReward", 25));
+                if (dailyRewardText != null) {
+                    if (claimedToday) {
+                        dailyRewardText.setText("✅ Recompensa de hoy reclamada. 🔥 Racha actual: "
+                                + streak + (streak == 1 ? " día." : " días.")
+                                + "\nVuelve mañana para continuar tu racha.");
+                    } else {
+                        String streakText = streak == 0
+                                ? "Empieza hoy tu racha."
+                                : "🔥 Racha actual: " + streak + (streak == 1 ? " día." : " días.");
+                        dailyRewardText.setText(streakText + " Mañana llegarías a " + nextStreak
+                                + (nextStreak == 1 ? " día." : " días.")
+                                + " Reclama hoy " + nextReward + " Robad Coins.");
+                    }
+                }
+                if (dailyRewardButton != null) {
+                    dailyRewardButton.setText(claimedToday
+                            ? "RECOMPENSA RECLAMADA ✓"
+                            : "RECLAMAR +" + nextReward + " ROBAD COINS");
+                }
+                int updatedCoins = result.optInt("coins", -1);
+                if (updatedCoins >= 0 && walletBalanceText != null) {
+                    walletBalanceText.setText("Saldo: " + updatedCoins + " Robad Coins");
+                }
+                if (claim && result.optBoolean("claimed", false)) {
+                    Toast.makeText(this, result.optString("message", "¡Recompensa diaria recibida!"),
+                            Toast.LENGTH_LONG).show();
+                } else if (claim) {
+                    Toast.makeText(this, result.optString("message", "La recompensa de hoy ya fue reclamada."),
+                            Toast.LENGTH_SHORT).show();
+                }
+                updateAuthControls();
+            });
+        });
+    }
+
+    private void selectSurpriseGame() {
+        if (games.isEmpty()) {
+            Toast.makeText(this, "Todavía no hay juegos para elegir. Conéctate o activa el modo offline.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        int index = (int) (Math.random() * games.size());
+        if (games.size() > 1 && index == selectedGameIndex) index = (index + 1) % games.size();
+        selectedGameIndex = index;
+        selectedServerInstanceId = null;
+        setStatus("🎲 Tu juego sorpresa: " + games.get(index)[1], false);
+        openGameDetails(index);
+    }
+
     private void updateAuthControls() {
         if (registerButton != null) registerButton.setEnabled(connected && !connecting && !apiSyncInFlight);
         if (loginButton != null) loginButton.setEnabled(connected && !connecting && !apiSyncInFlight);
@@ -1433,6 +1561,9 @@ public class MainActivity extends Activity {
         if (coinsButton != null) coinsButton.setEnabled(apiReady && !offlineMode);
         if (friendsButton != null) friendsButton.setEnabled(apiReady && !offlineMode);
         if (supportButton != null) supportButton.setEnabled(apiReady && !offlineMode);
+        if (dailyRewardButton != null) dailyRewardButton.setEnabled(apiReady && !offlineMode
+                && !dailyRewardRequestInFlight);
+        if (surpriseGameButton != null) surpriseGameButton.setEnabled(!games.isEmpty());
         if (inviteButton != null) inviteButton.setEnabled(apiReady && !offlineMode && selectedGameIndex >= 0
                 && apiBase != null && apiBase.startsWith("https://"));
     }
@@ -2887,6 +3018,7 @@ public class MainActivity extends Activity {
                 }
                 if (lanDiscovery != null) lanDiscovery.advertiseIfLocalServerAvailable(io);
                 updateAuthControls();
+                requestDailyReward(false);
                 if ("aemarcos".equalsIgnoreCase(loggedInUser)) handler.post(supportNotificationPoll);
                 friendPresencePrimed = false;
                 lastFriendGameByUsername.clear();
@@ -2906,6 +3038,7 @@ public class MainActivity extends Activity {
         if (apiReady) {
             handler.removeCallbacks(friendPresencePoll);
             handler.post(friendPresencePoll);
+            requestDailyReward(false);
         } else if (connected && socketAuthenticated && loggedInUser != null && activePassword != null
                 && !apiSyncInFlight) {
             handler.removeCallbacks(apiSyncRetry);
