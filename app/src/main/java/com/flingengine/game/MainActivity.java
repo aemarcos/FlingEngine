@@ -331,6 +331,12 @@ public class MainActivity extends Activity {
         connectButton.setOnClickListener(v -> connectToServer(true));
         root.addView(connectButton, new LinearLayout.LayoutParams(-1, dp(50)));
 
+        Button publicServerButton = actionButton("Introducir enlace público", Color.rgb(230, 126, 34));
+        publicServerButton.setOnClickListener(v -> showPublicServerDialog());
+        LinearLayout.LayoutParams publicServerParams = new LinearLayout.LayoutParams(-1, dp(48));
+        publicServerParams.topMargin = dp(8);
+        root.addView(publicServerButton, publicServerParams);
+
         Button offlineButton = actionButton("Probar juegos oficiales sin conexión", Color.rgb(27, 145, 104));
         offlineButton.setOnClickListener(v -> enterOfflineMode());
         LinearLayout.LayoutParams offlineParams = new LinearLayout.LayoutParams(-1, dp(50));
@@ -388,6 +394,12 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams retryParams = new LinearLayout.LayoutParams(-1, dp(50));
         retryParams.topMargin = dp(8);
         root.addView(connectButton, retryParams);
+
+        Button publicServerButton = actionButton("Introducir enlace público", Color.rgb(230, 126, 34));
+        publicServerButton.setOnClickListener(v -> showPublicServerDialog());
+        LinearLayout.LayoutParams publicServerParams = new LinearLayout.LayoutParams(-1, dp(48));
+        publicServerParams.topMargin = dp(8);
+        root.addView(publicServerButton, publicServerParams);
 
         Button otherAccount = actionButton("Usar otra cuenta", Color.rgb(68, 72, 88));
         otherAccount.setOnClickListener(v -> signOutAndShowAuth());
@@ -636,6 +648,19 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams connectParams = new LinearLayout.LayoutParams(-1, dp(50));
         connectParams.topMargin = dp(9);
         serverCard.addView(connectButton, connectParams);
+
+        Button publicServerButton = actionButton("Introducir enlace público", Color.rgb(230, 126, 34));
+        publicServerButton.setOnClickListener(v -> showPublicServerDialog());
+        LinearLayout.LayoutParams publicServerParams = new LinearLayout.LayoutParams(-1, dp(46));
+        publicServerParams.topMargin = dp(8);
+        serverCard.addView(publicServerButton, publicServerParams);
+
+        Button shareServerButton = actionButton("Compartir enlace de este servidor", Color.rgb(68, 72, 88));
+        shareServerButton.setOnClickListener(v -> sharePublicServerLink());
+        LinearLayout.LayoutParams shareServerParams = new LinearLayout.LayoutParams(-1, dp(46));
+        shareServerParams.topMargin = dp(7);
+        serverCard.addView(shareServerButton, shareServerParams);
+
         root.addView(serverCard);
 
         LinearLayout accountCard = card();
@@ -1222,6 +1247,70 @@ public class MainActivity extends Activity {
         Uri parsed = Uri.parse(value);
         return "https".equalsIgnoreCase(parsed.getScheme())
                 && parsed.getHost() != null && parsed.getUserInfo() == null;
+    }
+
+    /**
+     * Allows a second Android device to join a Termux-hosted Quick Tunnel.
+     * A Cloudflare Quick Tunnel hostname is random and cannot be discovered
+     * from another device via 127.0.0.1 or LAN multicast, so the owner shares
+     * the HTTPS origin and the receiving device saves it here.
+     */
+    private void showPublicServerDialog() {
+        EditText urlField = editField("https://xxxxx.trycloudflare.com",
+                InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        String current = apiBase;
+        if (!isHttpsApiBase(current)) {
+            current = getSharedPreferences(PREFS, MODE_PRIVATE).getString("api_base", "");
+        }
+        if (isHttpsApiBase(current)) urlField.setText(current);
+
+        new AlertDialog.Builder(this)
+                .setTitle("Enlace público de Robad")
+                .setMessage("En el teléfono que ejecuta Termux, copia la dirección HTTPS que aparece como Servidor público Robad y pégala aquí. No pegues una IP local ni el puerto 7777.")
+                .setView(urlField)
+                .setPositiveButton("Guardar y conectar", (dialog, which) -> {
+                    String entered = urlField.getText() == null ? "" : urlField.getText().toString().trim();
+                    if (!entered.contains("://") && !entered.isEmpty()) entered = "https://" + entered;
+                    Uri parsed = Uri.parse(entered);
+                    String path = parsed.getPath();
+                    if (!isHttpsApiBase(entered)
+                            || (path != null && !path.isEmpty() && !"/".equals(path))
+                            || parsed.getQuery() != null || parsed.getFragment() != null) {
+                        Toast.makeText(this, "Usa el enlace HTTPS completo del servidor Robad, sin rutas ni parámetros.",
+                                Toast.LENGTH_LONG).show();
+                        return;
+                    }
+
+                    final String normalized;
+                    try {
+                        normalized = RobadApiClient.baseUrlForHost(entered);
+                    } catch (IllegalArgumentException invalidUrl) {
+                        Toast.makeText(this, "El enlace del servidor no es válido.", Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    getSharedPreferences(PREFS, MODE_PRIVATE).edit()
+                            .putString("api_base", normalized)
+                            .apply();
+                    apiBase = normalized;
+                    pendingDeepLinkApiBase = normalized;
+                    connectToServer(true);
+                })
+                .setNegativeButton("Cancelar", null)
+                .show();
+    }
+
+    private void sharePublicServerLink() {
+        String publicUrl = apiBase;
+        if (!isHttpsApiBase(publicUrl)) {
+            Toast.makeText(this, "Primero conecta Robad en este teléfono para obtener el enlace público.",
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+        Intent share = new Intent(Intent.ACTION_SEND);
+        share.setType("text/plain");
+        share.putExtra(Intent.EXTRA_SUBJECT, "Servidor público de Robad");
+        share.putExtra(Intent.EXTRA_TEXT, publicUrl);
+        startActivity(Intent.createChooser(share, "Compartir enlace de Robad"));
     }
 
     private static boolean isRememberedApiBase(String value) {
