@@ -173,7 +173,7 @@ public class GameNativeActivity extends NativeActivity {
         }
     };
 
-    private static native void nativeSendChat(String message);
+    // NativeActivity loads the engine for android_main; explicitly load it through this\n    // Activity class loader as well so Java native methods resolve against this library.\n    static { System.loadLibrary("flingengine"); }\n\n    private static native void nativeSendChat(String message);
     private static native void nativeSetFaceBitmap(Bitmap bitmap);
     private static native void nativeSetAvatarAccessory(float[] vertices, int[] indices, float[] placement);
     private static native void nativeClearAvatarAccessory();
