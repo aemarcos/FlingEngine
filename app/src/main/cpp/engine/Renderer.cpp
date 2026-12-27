@@ -495,13 +495,19 @@ void Renderer::uploadDefaultAvatarMesh() {
         indices.size() < 3 || indices.size() % 3 != 0 ||
         vertices.size() / FLOATS_PER_VERTEX > 20000 ||
         indices.size() > 90000) {
-        LOGW("Static Robad avatar mesh rejected: invalid or oversized data");
+        const std::string error = "La malla Bacon R6 tiene cantidades o atributos inválidos.";
+        setDefaultAvatarGpuStatus(false, error);
+        LOGE("%s", error.c_str());
+        defaultAvatarUploadAttempted_ = false;
         return;
     }
     const size_t vertexCount = vertices.size() / FLOATS_PER_VERTEX;
     for (uint32_t index : indices) {
         if (index >= vertexCount) {
-            LOGW("Static Robad avatar mesh rejected: out-of-range index");
+            const std::string error = "La malla Bacon R6 contiene un índice fuera del rango de vértices.";
+            setDefaultAvatarGpuStatus(false, error);
+            LOGE("%s", error.c_str());
+            defaultAvatarUploadAttempted_ = false;
             return;
         }
     }
@@ -511,7 +517,9 @@ void Renderer::uploadDefaultAvatarMesh() {
     glGenBuffers(1, &defaultAvatarVbo_);
     glGenBuffers(1, &defaultAvatarEbo_);
     if (!defaultAvatarVao_ || !defaultAvatarVbo_ || !defaultAvatarEbo_) {
-        LOGE("Bacon R6 GPU allocation failed (VAO/VBO/EBO).");
+        const std::string error = "La GPU no pudo reservar VAO/VBO/EBO para Bacon R6.";
+        setDefaultAvatarGpuStatus(false, error);
+        LOGE("%s", error.c_str());
         if (defaultAvatarEbo_) glDeleteBuffers(1, &defaultAvatarEbo_);
         if (defaultAvatarVbo_) glDeleteBuffers(1, &defaultAvatarVbo_);
         if (defaultAvatarVao_) glDeleteVertexArrays(1, &defaultAvatarVao_);
@@ -557,7 +565,13 @@ void Renderer::uploadDefaultAvatarMesh() {
         uploadedIndexBytes != expectedIndexBytes ||
         !glIsBuffer(defaultAvatarVbo_) || !glIsBuffer(defaultAvatarEbo_) ||
         !glIsVertexArray(defaultAvatarVao_)) {
-        LOGE("Bacon R6 GPU upload verification failed (GL error 0x%04x, VBO %d/%d bytes, EBO %d/%d bytes).", uploadError, uploadedVertexBytes, expectedVertexBytes, uploadedIndexBytes, expectedIndexBytes);
+        char errorMessage[256];
+        std::snprintf(errorMessage, sizeof(errorMessage),
+                      "Falló la carga de Bacon R6 en GPU: GL=0x%04x, VBO=%d/%d bytes, EBO=%d/%d bytes.",
+                      uploadError, uploadedVertexBytes, expectedVertexBytes,
+                      uploadedIndexBytes, expectedIndexBytes);
+        setDefaultAvatarGpuStatus(false, errorMessage);
+        LOGE("%s", errorMessage);
         glDeleteBuffers(1, &defaultAvatarEbo_);
         glDeleteBuffers(1, &defaultAvatarVbo_);
         glDeleteVertexArrays(1, &defaultAvatarVao_);
@@ -566,6 +580,7 @@ void Renderer::uploadDefaultAvatarMesh() {
         return;
     }
     defaultAvatarIndexCount_ = static_cast<GLsizei>(indices.size());
+    setDefaultAvatarGpuStatus(true, "Bacon R6 cargado y verificado en la GPU.");
     LOGI("Bacon R6 ready: %zu vertices, %d triangles",
          vertexCount, defaultAvatarIndexCount_ / 3);
 }
@@ -761,17 +776,11 @@ void Renderer::drawBaconFallbackAvatar(const Mat4& root, const Character& charac
 }
 
 void Renderer::drawAvatar(const Character& character, bool localPlayer) {
-    const Mat4 root = character.rigidWorldMatrix();
-    if (!defaultAvatarVao_ || defaultAvatarIndexCount_ <= 0) {
-        if (!defaultAvatarFallbackLogged_) {
-            LOGE("Bacon R6 GLB is not drawable; showing the Bacon-only 3D safety mesh. Check RobadAvatar and GPU upload logs.");
-            defaultAvatarFallbackLogged_ = true;
-        }
-        drawBaconFallbackAvatar(root, character, localPlayer);
-        return;
-    }
+    // Never replace the requested Bacon GLB with a recreated/classic body.
+    // The join overlay remains visible until the real mesh is GPU-ready.
+    if (!defaultAvatarVao_ || defaultAvatarIndexCount_ <= 0) return;
 
-    defaultAvatarFallbackLogged_ = false;
+    const Mat4 root = character.rigidWorldMatrix();
     drawDefaultAvatar(root);
     drawFaceDecal(root, {0.f, 0.91f, 0.f}, 0.337f, {0.32f, 0.30f, 1.f});
     drawDefaultAvatarTool(root, character);
