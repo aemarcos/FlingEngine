@@ -154,10 +154,10 @@ final class RobadBaconAvatarLoader {
                 meshVertices[p] = x; meshVertices[p + 1] = y; meshVertices[p + 2] = z;
                 float t = (y + 0.925f) / 1.85f;
                 float r, g, b;
-                if (t > 0.82f) { r = 0.34f; g = 0.18f; b = 0.08f; }
-                else if (t > 0.68f) { r = 0.93f; g = 0.72f; b = 0.52f; }
-                else if (t > 0.34f) { r = 1.f; g = 0.43f; b = 0.08f; }
-                else { r = 0.035f; g = 0.045f; b = 0.065f; }
+                if (t > 0.82f) { r = 0.34f; g = 0.18f; b = 0.08f; } // Bacon hair
+                else if (t > 0.68f) { r = 0.93f; g = 0.72f; b = 0.52f; } // Head/skin
+                else if (t > 0.34f) { r = 1.f; g = 0.43f; b = 0.08f; } // Orange torso
+                else { r = 0.035f; g = 0.045f; b = 0.065f; } // Black legs
                 meshVertices[p + 6] = r; meshVertices[p + 7] = g;
                 meshVertices[p + 8] = b; meshVertices[p + 9] = 1.f;
             }

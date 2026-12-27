@@ -90,7 +90,7 @@ const avatarDrawStart = nativeRenderer.indexOf('void Renderer::drawAvatar(');
 const avatarDrawEnd = nativeRenderer.indexOf('void Renderer::renderFrame(', avatarDrawStart);
 assert.ok(avatarDrawStart >= 0 && avatarDrawEnd > avatarDrawStart, "Android Bacon draw path must exist");
 const androidAvatarDraw = nativeRenderer.slice(avatarDrawStart, avatarDrawEnd);
-assert.ok(androidAvatarDraw.includes("drawDefaultAvatar(root)"), "Android renderer must draw the 3D Bacon GLB");
+assert.ok(androidAvatarDraw.includes("drawDefaultAvatar(root, character)"), "Android renderer must draw the articulated 3D Bacon GLB with the current gait pose");
 assert.ok(!androidAvatarDraw.includes("drawBaconHair("), "Android renderer must not substitute procedural hair for the GLB mesh");
 assert.ok(!androidAvatarDraw.includes("drawLimb("), "Android renderer must not substitute procedural classic limbs");
 console.log(`Avatar motion tests: ${passed}/${passed} passed`);
