@@ -356,3 +356,43 @@ Java_com_flingengine_game_GameNativeActivity_nativeGetDefaultAvatarError(JNIEnv*
     const std::string error = fling::getDefaultAvatarGpuError();
     return env->NewStringUTF(error.c_str());
 }
+
+// Bind the readiness methods explicitly. NativeActivity's native loader alone does
+// not reliably associate its dlopen handle with this Java Activity class loader.
+extern "C" JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void*) {
+    JNIEnv* env = nullptr;
+    if (vm->GetEnv(reinterpret_cast<void**>(&env), JNI_VERSION_1_6) != JNI_OK || !env) {
+        return JNI_ERR;
+    }
+
+    jclass activity = env->FindClass("com/flingengine/game/GameNativeActivity");
+    if (!activity) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        __android_log_print(ANDROID_LOG_ERROR, "RobadAvatar",
+                            "JNI_OnLoad: no se encontró GameNativeActivity para registrar el estado de Bacon R6.");
+        return JNI_ERR;
+    }
+
+    const JNINativeMethod methods[] = {
+        {const_cast<char*>("nativeIsDefaultAvatarReady"),
+         const_cast<char*>("()Z"),
+         reinterpret_cast<void*>(Java_com_flingengine_game_GameNativeActivity_nativeIsDefaultAvatarReady)},
+        {const_cast<char*>("nativeGetDefaultAvatarError"),
+         const_cast<char*>("()Ljava/lang/String;"),
+         reinterpret_cast<void*>(Java_com_flingengine_game_GameNativeActivity_nativeGetDefaultAvatarError)}
+    };
+
+    const jint result = env->RegisterNatives(
+            activity, methods, static_cast<jint>(sizeof(methods) / sizeof(methods[0])));
+    env->DeleteLocalRef(activity);
+    if (result != JNI_OK) {
+        if (env->ExceptionCheck()) env->ExceptionClear();
+        __android_log_print(ANDROID_LOG_ERROR, "RobadAvatar",
+                            "JNI_OnLoad: RegisterNatives falló para Bacon R6 (code=%d).", result);
+        return JNI_ERR;
+    }
+
+    __android_log_print(ANDROID_LOG_INFO, "RobadAvatar",
+                        "JNI_OnLoad: estado de Bacon R6 registrado correctamente.");
+    return JNI_VERSION_1_6;
+}
