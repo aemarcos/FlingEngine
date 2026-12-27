@@ -115,7 +115,6 @@ struct GameState {
     std::string loginPayload;
     bool jumpQueued = false;
     bool resetQueued = false;
-    bool chatQueued = false;
     float moveX = 0.f, moveZ = 0.f;
     int32_t cameraPointerId = -1;
     float cameraLastX = 0.f, cameraLastY = 0.f;
@@ -1956,6 +1955,20 @@ void handleNetMessages(GameState& gs, android_app* app) {
                     const std::string playerName = msg.payload.substr(0, separator);
                     const std::string text = msg.payload.substr(separator + 1);
                     if (!playerName.empty() && !text.empty()) {
+                        Character* sender = nullptr;
+                        if (playerName == gs.player.playerName) {
+                            sender = &gs.player;
+                        } else {
+                            auto found = gs.remoteIndices.find(playerName);
+                            if (found == gs.remoteIndices.end()) {
+                                const size_t index = gs.remotePlayers.size();
+                                gs.remotePlayers.push_back(makeRemoteCharacter(playerName));
+                                gs.remoteIndices.emplace(playerName, index);
+                                found = gs.remoteIndices.find(playerName);
+                            }
+                            if (found != gs.remoteIndices.end()) sender = &gs.remotePlayers[found->second];
+                        }
+                        if (sender) sender->setChatBubble(text);
                         showJavaChatMessage(app, playerName + ": " + text);
                     }
                 }
@@ -1997,15 +2010,12 @@ int32_t onInput(struct android_app* app, AInputEvent* event) {
                     (gs->offlineMurder.playerRole == OfflineMurderRole::Killer ||
                      gs->offlineMurder.playerRole == OfflineMurderRole::Sheriff);
             const bool canMurderTap = offlineMurderCanAct || gs->murderOnlineCanAct;
-            const bool isChatTap = x < screenW * 0.22f && y < screenH * 0.18f;
             const bool isResetTap = x > screenW * 0.78f && y < screenH * 0.23f;
             const bool isShiftLockTap = x > screenW * 0.76f &&
                                         y >= screenH * 0.26f && y <= screenH * 0.38f;
             const bool isJumpTap = x > screenW * 0.76f && x < screenW * 0.94f &&
                                    y > screenH * 0.70f && y < screenH * 0.96f;
-            if (isChatTap) {
-                gs->chatQueued = true;
-            } else if (isResetTap) {
+            if (isResetTap) {
                 gs->resetQueued = true;
             } else if (isShiftLockTap) {
                 gs->camera.toggleShiftLock();
@@ -2358,11 +2368,6 @@ void android_main(struct android_app* app) {
                 }
             }
         }
-        if (gs.chatQueued) {
-            gs.chatQueued = false;
-            callActivityVoid(app, "requestChatInput");
-        }
-
         // Advance objects with assigned velocities before character contact.
         gs.world.advanceMovingBlocks(dt);
 

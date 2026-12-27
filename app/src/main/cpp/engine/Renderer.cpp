@@ -8,6 +8,7 @@
 #include <cstring>
 #include <iterator>
 #include <cstdio>
+#include <cctype>
 
 #define LOG_TAG "FlingRenderer"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -586,6 +587,9 @@ void Renderer::drawDefaultAvatar(const Mat4& root, const Character& character) {
         const float gait=character.walkSwing(), idle=character.classicLimbWobble();
         leftArm=-gait*0.62f+idle; rightArm=gait*0.62f-idle;
         leftLeg=gait*0.66f; rightLeg=-gait*0.66f;
+        const float jumpPose=character.jumpPoseBlend();
+        leftArm-=0.88f*jumpPose; rightArm-=0.88f*jumpPose;
+        leftLeg-=0.07f*jumpPose; rightLeg-=0.07f*jumpPose;
         if(state==AnimState::GettingUp){
             const float progress=std::clamp(character.anim.stateTime()/
                 std::max(0.001f,character.anim.getUpDurationSeconds()),0.f,1.f);
@@ -789,9 +793,9 @@ void Renderer::drawAvatar(const Character& character, bool localPlayer) {
     // idle bob, walk bounce and torso sway instead of remaining perfectly rigid.
     const Mat4 root = character.worldMatrix();
     drawDefaultAvatar(root, character);
-    // The face decal was sitting too close to the hairline; lower it slightly
-    // while keeping it attached to the same head-facing plane.
-    drawFaceDecal(root, {0.f, 0.85f, 0.f}, 0.337f, {0.32f, 0.30f, 1.f});
+    // Keep the decal on the face plane, lower inside the head so it no longer
+    // floats at the hairline on the Bacon R6 mesh.
+    drawFaceDecal(root, {0.f, 0.72f, 0.f}, 0.337f, {0.32f, 0.30f, 1.f});
     drawDefaultAvatarTool(root, character);
     if (localPlayer) drawAvatarAccessory(root, {0.f, 0.85f, 0.f});
 }
@@ -853,10 +857,197 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
     }
 
     drawTouchControls(stickX, stickZ, shiftLockEnabled);
+    drawChatBubbles(character, remotePlayers);
     if (!eglSwapBuffers(display_, surface_)) {
         const EGLint error = eglGetError();
         LOGE("eglSwapBuffers failed: 0x%04x", error);
     }
+}
+
+static std::array<uint8_t, 5> chatGlyph3x5(char value) {
+    switch (value) {
+        case 'A': return {2,5,7,5,5}; case 'B': return {6,5,6,5,6};
+        case 'C': return {3,4,4,4,3}; case 'D': return {6,5,5,5,6};
+        case 'E': return {7,4,6,4,7}; case 'F': return {7,4,6,4,4};
+        case 'G': return {3,4,5,5,3}; case 'H': return {5,5,7,5,5};
+        case 'I': return {7,2,2,2,7}; case 'J': return {1,1,1,5,2};
+        case 'K': return {5,5,6,5,5}; case 'L': return {4,4,4,4,7};
+        case 'M': return {5,7,7,5,5}; case 'N': return {5,7,7,7,5};
+        case 'O': return {2,5,5,5,2}; case 'P': return {6,5,6,4,4};
+        case 'Q': return {2,5,5,7,3}; case 'R': return {6,5,6,5,5};
+        case 'S': return {3,4,2,1,6}; case 'T': return {7,2,2,2,2};
+        case 'U': return {5,5,5,5,7}; case 'V': return {5,5,5,5,2};
+        case 'W': return {5,5,7,7,5}; case 'X': return {5,5,2,5,5};
+        case 'Y': return {5,5,2,2,2}; case 'Z': return {7,1,2,4,7};
+        case '0': return {7,5,5,5,7}; case '1': return {2,6,2,2,7};
+        case '2': return {6,1,2,4,7}; case '3': return {6,1,2,1,6};
+        case '4': return {5,5,7,1,1}; case '5': return {7,4,6,1,6};
+        case '6': return {3,4,7,5,7}; case '7': return {7,1,2,2,2};
+        case '8': return {7,5,7,5,7}; case '9': return {7,5,7,1,6};
+        case '.': return {0,0,0,0,2}; case ',': return {0,0,0,2,4};
+        case '!': return {2,2,2,0,2}; case '?': return {6,1,2,0,2};
+        case ':': return {0,2,0,2,0}; case '-': return {0,0,7,0,0};
+        case 39: return {2,2,0,0,0}; case '/': return {1,1,2,4,4};
+        case '+': return {0,2,7,2,0}; case '(': return {1,2,2,2,1};
+        case ')': return {4,2,2,2,4}; case ' ': return {0,0,0,0,0};
+        default: return {7,1,2,0,2};
+    }
+}
+
+static std::string normalizeChatBubbleText(const std::string& source) {
+    std::string result;
+    result.reserve(source.size());
+    for (size_t i = 0; i < source.size(); ++i) {
+        const unsigned char value = static_cast<unsigned char>(source[i]);
+        if (value < 0x80) {
+            result.push_back(static_cast<char>(std::toupper(value)));
+        } else if (value == 0xC3 && i + 1 < source.size()) {
+            const unsigned char next = static_cast<unsigned char>(source[++i]);
+            switch (next) {
+                case 0x81: case 0xA1: result.push_back('A'); break;
+                case 0x89: case 0xA9: result.push_back('E'); break;
+                case 0x8D: case 0xAD: result.push_back('I'); break;
+                case 0x93: case 0xB3: result.push_back('O'); break;
+                case 0x9A: case 0xBA: case 0x9C: case 0xBC: result.push_back('U'); break;
+                case 0x91: case 0xB1: result.push_back('N'); break;
+                default: result.push_back('?'); break;
+            }
+        } else if (value == 0xC2 && i + 1 < source.size()) {
+            const unsigned char next = static_cast<unsigned char>(source[++i]);
+            if (next == 0xA1) result.push_back('!');
+            else if (next == 0xBF) result.push_back('?');
+        } else {
+            result.push_back('?');
+        }
+    }
+    return result;
+}
+
+static void wrapChatBubbleText(const std::string& source,
+                               std::array<std::string, 2>& lines, int& lineCount) {
+    const std::string text = normalizeChatBubbleText(source);
+    size_t start = 0;
+    lineCount = 0;
+    while (start < text.size() && lineCount < 2) {
+        size_t end = std::min(start + 22, text.size());
+        if (end < text.size()) {
+            const size_t space = text.rfind(' ', end);
+            if (space != std::string::npos && space > start) end = space;
+        }
+        lines[static_cast<size_t>(lineCount++)] = text.substr(start, end - start);
+        start = end;
+        while (start < text.size() && text[start] == ' ') ++start;
+    }
+    if (start < text.size() && lineCount > 0) {
+        std::string& last = lines[static_cast<size_t>(lineCount - 1)];
+        if (last.size() > 19) last.resize(19);
+        last += "...";
+    }
+}
+
+void Renderer::drawChatBubbles(const Character& character,
+                               const std::vector<Character>& remotePlayers) {
+    if (uiProgram_ == 0 || uiVbo_ == 0 || width_ <= 0 || height_ <= 0) return;
+    const Mat4 viewProjection = Mat4::multiply(currentProjection_, currentView_);
+    const float ndcPerPixelX = 2.f / static_cast<float>(width_);
+    const float ndcPerPixelY = 2.f / static_cast<float>(height_);
+    std::vector<float> glyphVertices;
+    glyphVertices.reserve(4096);
+
+    glDisable(GL_DEPTH_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glUseProgram(uiProgram_);
+    glBindBuffer(GL_ARRAY_BUFFER, uiVbo_);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), nullptr);
+
+    auto appendGlyphPixel = [&glyphVertices](float cx, float cy, float halfW, float halfH) {
+        const float vertices[] = {
+            cx-halfW, cy-halfH, cx+halfW, cy-halfH, cx+halfW, cy+halfH,
+            cx-halfW, cy-halfH, cx+halfW, cy+halfH, cx-halfW, cy+halfH
+        };
+        glyphVertices.insert(glyphVertices.end(), std::begin(vertices), std::end(vertices));
+    };
+    auto drawForCharacter = [&](const Character& avatar) {
+        if (avatar.chatBubbleTimer <= 0.f || avatar.chatBubbleText.empty()) return;
+        const Vec3 anchor{avatar.body.position.x,
+                          avatar.body.position.y + avatar.body.height * 0.5f + 0.42f,
+                          avatar.body.position.z};
+        const float clipX = viewProjection.m[0] * anchor.x + viewProjection.m[4] * anchor.y +
+                            viewProjection.m[8] * anchor.z + viewProjection.m[12];
+        const float clipY = viewProjection.m[1] * anchor.x + viewProjection.m[5] * anchor.y +
+                            viewProjection.m[9] * anchor.z + viewProjection.m[13];
+        const float clipW = viewProjection.m[3] * anchor.x + viewProjection.m[7] * anchor.y +
+                            viewProjection.m[11] * anchor.z + viewProjection.m[15];
+        if (clipW <= 0.001f) return;
+        const float screenX = clipX / clipW;
+        const float screenY = clipY / clipW;
+        if (screenX < -1.25f || screenX > 1.25f || screenY < -1.25f || screenY > 1.25f) return;
+
+        std::array<std::string, 2> lines{};
+        int lineCount = 0;
+        wrapChatBubbleText(avatar.chatBubbleText, lines, lineCount);
+        if (lineCount == 0) return;
+        size_t longest = 0;
+        for (int line = 0; line < lineCount; ++line)
+            longest = std::max(longest, lines[static_cast<size_t>(line)].size());
+
+        constexpr float glyphScale = 2.f;
+        constexpr float characterAdvance = 8.f;
+        constexpr float paddingX = 6.f;
+        constexpr float paddingY = 4.f;
+        const float bubbleWidthPx = std::max(44.f, static_cast<float>(longest) * characterAdvance + paddingX * 2.f);
+        const float bubbleHeightPx = static_cast<float>(lineCount) * 12.f + paddingY * 2.f;
+        const float halfW = bubbleWidthPx * ndcPerPixelX * 0.5f;
+        const float halfH = bubbleHeightPx * ndcPerPixelY * 0.5f;
+        const float centerX = std::clamp(screenX, -1.f + halfW + 2.f * ndcPerPixelX,
+                                                 1.f - halfW - 2.f * ndcPerPixelX);
+        const float centerY = std::clamp(screenY + halfH + 8.f * ndcPerPixelY,
+                                        -1.f + halfH, 1.f - halfH);
+        const float opacity = std::clamp(avatar.chatBubbleTimer / 1.1f, 0.12f, 1.f);
+        const float border[4] = {1.f, 0.67f, 0.18f, opacity};
+        const float background[4] = {0.035f, 0.075f, 0.12f, 0.94f * opacity};
+        drawRect(centerX, centerY, halfW + ndcPerPixelX, halfH + ndcPerPixelY, border);
+        drawRect(centerX, centerY, halfW, halfH, background);
+        drawRect(centerX, centerY - halfH - 2.5f * ndcPerPixelY,
+                 2.1f * ndcPerPixelX, 2.8f * ndcPerPixelY, background);
+
+        const float left = centerX - halfW + paddingX * ndcPerPixelX;
+        const float top = centerY + halfH - paddingY * ndcPerPixelY;
+        for (int line = 0; line < lineCount; ++line) {
+            const std::string& value = lines[static_cast<size_t>(line)];
+            for (size_t characterIndex = 0; characterIndex < value.size(); ++characterIndex) {
+                const auto glyph = chatGlyph3x5(value[characterIndex]);
+                const float charLeft = left + static_cast<float>(characterIndex) * characterAdvance * ndcPerPixelX;
+                for (int row = 0; row < 5; ++row) {
+                    for (int column = 0; column < 3; ++column) {
+                        if ((glyph[static_cast<size_t>(row)] & (1u << (2 - column))) == 0) continue;
+                        const float px = charLeft + (static_cast<float>(column) + 0.5f) * glyphScale * ndcPerPixelX;
+                        const float py = top - (static_cast<float>(line) * 12.f +
+                                                (static_cast<float>(row) + 0.5f) * glyphScale) * ndcPerPixelY;
+                        appendGlyphPixel(px, py, glyphScale * ndcPerPixelX * 0.5f,
+                                         glyphScale * ndcPerPixelY * 0.5f);
+                    }
+                }
+            }
+        }
+    };
+
+    for (const Character& remote : remotePlayers) drawForCharacter(remote);
+    drawForCharacter(character);
+    if (!glyphVertices.empty()) {
+        const float textColor[4] = {1.f, 1.f, 1.f, 1.f};
+        glUniform4fv(uiColorLoc_, 1, textColor);
+        glBufferData(GL_ARRAY_BUFFER, glyphVertices.size() * sizeof(float),
+                     glyphVertices.data(), GL_STREAM_DRAW);
+        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(glyphVertices.size() / 2));
+    }
+    glDisableVertexAttribArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glDisable(GL_BLEND);
+    glEnable(GL_DEPTH_TEST);
+    shader_.use();
 }
 
 void Renderer::drawCircle(float cx, float cy, float rx, float ry, const float color[4]) {
@@ -902,10 +1093,6 @@ void Renderer::drawTouchControls(float stickX, float stickZ, bool shiftLockEnabl
     const float jumpInner[4] = {0.22f, 0.78f, 0.36f, 0.92f};
     const float resetBase[4] = {0.82f, 0.25f, 0.12f, 0.78f};
     const float resetMark[4] = {1.f, 1.f, 1.f, 0.96f};
-    const float chatBase[4] = {0.035f, 0.10f, 0.18f, 0.82f};
-    const float chatMark[4] = {0.92f, 0.96f, 1.f, 0.98f};
-    const float chatInner[4] = {0.08f, 0.18f, 0.27f, 1.f};
-
     glDisable(GL_DEPTH_TEST);
     glEnable(GL_BLEND);
     glUseProgram(uiProgram_);
@@ -918,10 +1105,6 @@ void Renderer::drawTouchControls(float stickX, float stickZ, bool shiftLockEnabl
     const float knobX = leftX + std::max(-1.f, std::min(1.f, stickX)) * joystickRx * 0.52f;
     const float knobY = centerY - std::max(-1.f, std::min(1.f, stickZ)) * joystickRy * 0.52f;
     drawCircle(knobX, knobY, joystickRx * 0.43f, joystickRy * 0.43f, knob);
-    drawCircle(-0.84f, 0.82f, 0.095f, 0.095f * aspect, chatBase);
-    drawRect(-0.84f, 0.825f, 0.052f, 0.032f * aspect, chatMark);
-    drawRect(-0.84f, 0.825f, 0.040f, 0.021f * aspect, chatInner);
-    drawRect(-0.875f, 0.785f, 0.013f, 0.014f * aspect, chatMark);
     drawCircle(0.68f, centerY, jumpRx, jumpRy, jumpBase);
     drawCircle(0.68f, centerY, jumpRx * 0.72f, jumpRy * 0.72f, jumpInner);
 

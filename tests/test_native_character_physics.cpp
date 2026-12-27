@@ -20,6 +20,32 @@ int main() {
     assert(std::fabs(supportTop) < 0.001f);
     assert(!world.findSupportHeight(4.f, 0.f, 0.34f, supportTop));
 
+    Character jumpAnimation;
+    jumpAnimation.resetToSpawn({0.f, 0.90f, 0.f});
+    assert(jumpAnimation.tryJump(world));
+    FlingSystem jumpAnimationFling;
+    jumpAnimation.update(jumpAnimationFling, world, 1.f / 60.f, true);
+    const float firstJumpBlend = jumpAnimation.jumpPoseBlend();
+    assert(firstJumpBlend > 0.f && firstJumpBlend < 0.20f);
+    for (int frame = 0; frame < 8; ++frame)
+        jumpAnimation.update(jumpAnimationFling, world, 1.f / 60.f, true);
+    assert(jumpAnimation.jumpPoseBlend() > firstJumpBlend);
+    assert(jumpAnimation.jumpPoseBlend() <= 1.f);
+
+    Character chatBubble;
+    chatBubble.resetToSpawn({0.f, 0.90f, 0.f});
+    chatBubble.setChatBubble("Hola, jugador!");
+    assert(chatBubble.chatBubbleText == "Hola, jugador!");
+    assert(std::fabs(chatBubble.chatBubbleTimer - 15.f) < 0.001f);
+    FlingSystem chatBubbleFling;
+    for (int frame = 0; frame < 280; ++frame)
+        chatBubble.update(chatBubbleFling, world, 0.05f, true);
+    assert(chatBubble.chatBubbleTimer > 0.f);
+    for (int frame = 0; frame < 30; ++frame)
+        chatBubble.update(chatBubbleFling, world, 0.05f, true);
+    assert(chatBubble.chatBubbleTimer <= 0.f);
+    assert(chatBubble.chatBubbleText.empty());
+
     Vec3 edgeNormal{};
     assert(world.findSupportEdge(1.24f, 0.f, 0.34f, supportTop, edgeNormal));
     assert(edgeNormal.x > 0.9f);

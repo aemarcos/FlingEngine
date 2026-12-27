@@ -704,6 +704,7 @@ public class MainActivity extends Activity {
         LinearLayout quickRow = new LinearLayout(this);
         quickRow.setGravity(Gravity.CENTER_VERTICAL);
         quickRow.addView(actionTile(R.drawable.play_button_icon, "Juegos", () -> showGames()));
+        quickRow.addView(actionTile(R.drawable.play_button_icon, "Shorts", () -> openShorts()));
         quickRow.addView(actionTile(R.drawable.classic_avatar, "Avatar 3D", () -> openAvatarEditor()));
         quickRow.addView(actionTile(R.drawable.profile_button_icon, "Tu año", () -> openYearInReview()));
         quickRow.addView(actionTile(R.drawable.profile_button_icon, "Catálogo 3D", () -> openNativeCatalog()));
@@ -2367,6 +2368,18 @@ public class MainActivity extends Activity {
             intent.putExtra("api_base", apiBase);
             intent.putExtra("api_token", apiToken);
         }
+        startActivity(intent);
+    }
+
+    private void openShorts() {
+        if (offlineMode || !apiReady || apiBase == null || apiToken == null || apiToken.isEmpty()) {
+            requireApiSession();
+            return;
+        }
+        Intent intent = new Intent(this, ShortsActivity.class);
+        intent.putExtra("api_base", apiBase);
+        intent.putExtra("api_token", apiToken);
+        intent.putExtra("username", loggedInUser);
         startActivity(intent);
     }
 

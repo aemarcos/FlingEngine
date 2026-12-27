@@ -72,6 +72,7 @@ private:
     Vec3 currentCameraPosition_;
 
     void drawTouchControls(float stickX, float stickZ, bool shiftLockEnabled);
+    void drawChatBubbles(const Character& character, const std::vector<Character>& remotePlayers);
     void drawCircle(float cx, float cy, float rx, float ry, const float color[4]);
     void drawRect(float cx, float cy, float halfW, float halfH, const float color[4]);
     void drawBox(const Mat4& root, const Vec3& center, const Vec3& size, const Vec3& color);

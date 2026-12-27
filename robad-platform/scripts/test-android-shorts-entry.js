@@ -1,0 +1,42 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const root = path.resolve(__dirname, '../..');
+const read = (relative) => fs.readFileSync(path.join(root, relative), 'utf8');
+
+const main = read('app/src/main/java/com/flingengine/game/MainActivity.java');
+const activity = read('app/src/main/java/com/flingengine/game/ShortsActivity.java');
+const manifest = read('app/src/main/AndroidManifest.xml');
+const index = read('robad-platform/public/index.html');
+const client = read('robad-platform/public/client.js');
+const server = read('robad-platform/server.js');
+
+assert.ok(main.includes('actionTile(R.drawable.play_button_icon, "Shorts", () -> openShorts())'));
+assert.ok(main.includes('new Intent(this, ShortsActivity.class)'));
+assert.ok(main.includes('intent.putExtra("api_token", apiToken)'));
+assert.ok(activity.includes('WebView'));
+assert.ok(activity.includes("localStorage.setItem('aemarcos_token'"));
+assert.ok(activity.includes('shortsLauncher'));
+assert.ok(activity.includes('onShowFileChooser'));
+assert.ok(activity.includes('video/mp4'));
+assert.ok(activity.includes('RobadNativeShare'));
+assert.ok(activity.includes('Intent.ACTION_SEND'));
+assert.ok(activity.includes('Object.defineProperty(window.navigator'));
+assert.ok(manifest.includes('android:name=".ShortsActivity"'));
+assert.ok(index.includes('id="shortsLauncher"'));
+assert.ok(index.includes('id="shortsFeed"'));
+assert.ok(index.includes('id="shortsCommentsPanel"'));
+assert.ok(client.includes('async function refreshShorts()'));
+assert.ok(client.includes('async function reactToShort('));
+assert.ok(client.includes('async function submitShortComment('));
+assert.ok(client.includes('navigator.share'));
+assert.ok(server.includes("app.get('/api/shorts/recommendations'"));
+assert.ok(server.includes("app.post('/api/shorts/:id/feedback'"));
+assert.ok(server.includes("app.post('/api/shorts/:id/reaction'"));
+assert.ok(server.includes("app.post('/api/shorts/:id/comments'"));
+assert.ok(main.includes('"robad".equalsIgnoreCase(uri.getScheme())'));
+assert.ok(main.includes('"game".equalsIgnoreCase(uri.getHost())'));
+assert.ok(main.includes('new Intent(this, GameNativeActivity.class)'));
+console.log('Android Shorts entry, existing recommender/interactions and native game deep-link checks passed.');

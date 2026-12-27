@@ -685,6 +685,23 @@ public class GameNativeActivity extends NativeActivity {
         controls.setPadding(dp(3), dp(3), dp(3), dp(3));
         controls.setBackgroundColor(Color.TRANSPARENT);
 
+        LinearLayout topActions = new LinearLayout(this);
+        topActions.setOrientation(LinearLayout.HORIZONTAL);
+        topActions.setGravity(Gravity.CENTER);
+
+        ImageView exitButton = new ImageView(this);
+        exitButton.setImageResource(R.drawable.robad_logo);
+        exitButton.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        exitButton.setPadding(dp(8), dp(8), dp(8), dp(8));
+        exitButton.setBackground(rounded(0xE51A2535, 0xFFFFB82E));
+        exitButton.setContentDescription("Salir del juego y volver a Robad");
+        exitButton.setClickable(true);
+        exitButton.setFocusable(true);
+        exitButton.setOnClickListener(v -> finish());
+        LinearLayout.LayoutParams exitParams = new LinearLayout.LayoutParams(dp(48), dp(48));
+        exitParams.rightMargin = dp(5);
+        topActions.addView(exitButton, exitParams);
+
         ImageView chatButton = new ImageView(this);
         chatButton.setImageResource(R.drawable.robad_chat_icon);
         chatButton.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -694,7 +711,8 @@ public class GameNativeActivity extends NativeActivity {
         chatButton.setClickable(true);
         chatButton.setFocusable(true);
         chatButton.setOnClickListener(v -> requestChatInput());
-        controls.addView(chatButton, new LinearLayout.LayoutParams(dp(56), dp(56)));
+        topActions.addView(chatButton, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        controls.addView(topActions);
 
         voiceToggleButton = new TextView(this);
         voiceToggleButton.setText("MIC OFF");
@@ -743,7 +761,7 @@ public class GameNativeActivity extends NativeActivity {
             window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                     | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                     | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN);
-            window.setLayout(dp(82), dp(190));
+            window.setLayout(dp(112), dp(190));
             WindowManager.LayoutParams attributes = window.getAttributes();
             attributes.gravity = Gravity.TOP | Gravity.RIGHT;
             attributes.x = dp(8);

@@ -12,6 +12,7 @@ const progression = read('robad-platform/scripts/player-progression.js');
 const index = read('robad-platform/public/index.html');
 const friends = read('app/src/main/java/com/flingengine/game/FriendsActivity.java');
 const main = read('app/src/main/java/com/flingengine/game/MainActivity.java');
+const nativeMain = read('app/src/main/cpp/main.cpp');
 const studio = read('app/src/main/java/com/flingengine/game/RobadStudioActivity.java');
 const yearActivity = read('app/src/main/java/com/flingengine/game/YearInReviewActivity.java');
 const nativeActivity = read('app/src/main/java/com/flingengine/game/GameNativeActivity.java');
@@ -78,6 +79,18 @@ assert.match(friends, /R\.drawable\.robad_chat_icon/,
   'Friend cards must use the new native chat icon');
 assert.match(nativeActivity, /chatHudDialog = new Dialog\(this\)/,
   'The in-game chat icon must be displayed in a window above the EGL surface');
+assert.match(nativeActivity, /R\.drawable\.robad_logo/,
+  'The in-game HUD must provide a Robad-logo exit control');
+assert.match(nativeActivity, /topActions\.addView\(chatButton/,
+  'The newer orange Android chat icon must remain beside the exit logo');
+assert.doesNotMatch(renderer, /drawCircle\(-0\.84f, 0\.82f[\s\S]{0,220}chatMark/,
+  'The old C++ chat icon must not remain as a duplicate');
+assert.match(nativeMain, /sender->setChatBubble\(text\)/,
+  'Chat broadcasts must be attached to the sender avatar for every client');
+assert.match(character, /chatBubbleTimer = 15\.f/,
+  'Chat bubbles must expire after fifteen seconds');
+assert.match(renderer, /drawChatBubbles\(character, remotePlayers\)/,
+  'Chat messages must be rendered above 3D avatars');
 assert.match(nativeActivity, /gameChatDialog = new Dialog\(this\)/,
   'The in-game conversation must use a custom Robad chat panel');
 assert.match(nativeActivity, /CHAT DE ROBAD/,

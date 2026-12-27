@@ -128,9 +128,19 @@ assert.ok(baconDrawStart >= 0 && baconDrawEnd > baconDrawStart, 'Bacon draw path
 const baconDrawBody = renderer.slice(baconDrawStart, baconDrawEnd);
 assert.ok(baconDrawBody.includes("character.worldMatrix()"),
   'Bacon R6 must use the existing idle/walk animation root');
-assert.ok(baconDrawBody.includes("drawFaceDecal(root, {0.f, 0.85f, 0.f}"),
-  'Bacon face decal must be lowered slightly');
+assert.ok(baconDrawBody.includes("drawFaceDecal(root, {0.f, 0.72f, 0.f}"),
+  'Bacon face decal must be lowered further inside the head');
+assert.ok(renderer.includes("character.jumpPoseBlend()"),
+  'Bacon arms must ease into the raised jump pose instead of snapping instantly');
+assert.ok(renderer.includes("drawChatBubbles(character, remotePlayers)"),
+  'The 3D renderer must draw player chat bubbles above avatars');
+assert.ok(renderer.includes("case 'A': return {2,5,7,5,5}"),
+  'The native renderer must contain a compact readable chat font');
+assert.ok(renderer.includes("drawFaceDecal(root, {0.f, 0.72f, 0.f}"),
+  'The lower decal position must be used by the live Bacon renderer');
+assert.ok(!renderer.includes("drawCircle(-0.84f, 0.82f"),
+  'The obsolete C++ chat button must be removed from the gameplay HUD');
 assert.ok(!baconDrawBody.includes("rigidWorldMatrix()"),
   'Bacon R6 must not bypass the movement animation root');
 
-console.log('Robad Bacon R6 checks passed (7 independently animated GLB parts, joint pivots, JNI upload and GPU draw path).');
+console.log('Robad Bacon R6 checks passed (7 independently animated GLB parts, joint pivots, JNI upload, smooth jump pose, chat bubbles and GPU draw path).');

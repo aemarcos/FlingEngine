@@ -24,6 +24,21 @@ public:
     CharacterTool equippedTool = CharacterTool::None;
     // Accumulated pressure from sustained contact with other avatars.
     float collisionPressure = 0.f;
+    std::string chatBubbleText;
+    float chatBubbleTimer = 0.f;
+
+    void setChatBubble(const std::string& text) {
+        if (text.empty()) return;
+        chatBubbleText = text.substr(0, 72);
+        chatBubbleTimer = 15.f;
+    }
+
+    void updateChatBubble(float dt) {
+        chatBubbleTimer = std::max(0.f, chatBubbleTimer - std::max(0.f, dt));
+        if (chatBubbleTimer <= 0.f) chatBubbleText.clear();
+    }
+
+    float jumpPoseBlend() const { return jumpPoseBlend_; }
 
     // Classic 2014 palette: yellow head/arms, blue shirt, green legs.
     Vec3 headColor{0.72f, 0.72f, 0.72f};
@@ -91,6 +106,7 @@ public:
 
     void update(FlingSystem& flingSystem, const PhysicsWorld& world, float dt, bool offlineMode = false) {
         dt = std::max(0.f, std::min(dt, 0.05f));
+        updateChatBubble(dt);
         toolAttackTimer_ = std::max(0.f, toolAttackTimer_ - dt);
         const bool flingingAtStart = anim.isPhysicsDriven();
         const Vec3 previousPosition = body.position;
@@ -211,6 +227,7 @@ public:
         applyUprightStabilizer(dt, offlineMode, world,
                               flingSystem.hasRecentSupportContact());
 
+        updateJumpPoseBlend(dt);
         if (anim.state() == AnimState::Normal && std::fabs(body.orientation.angleRad) < 0.015f) {
             body.orientation.angleRad = 0.f;
         }
@@ -333,6 +350,7 @@ public:
 
     void updateRemoteVisual(float dt, const PhysicsWorld& world) {
         dt = std::max(0.f, std::min(dt, 0.05f));
+        updateChatBubble(dt);
         if (anim.state() == AnimState::Normal) {
             updateRemoteVisual(dt);
             return;
@@ -359,6 +377,7 @@ public:
         }
         applyUprightStabilizer(dt, false, world,
                 remoteFlingSystem_.hasRecentSupportContact());
+        updateJumpPoseBlend(dt);
     }
 
     void updateRemoteVisual(float dt) {
@@ -385,11 +404,21 @@ public:
             body.orientation.angleRad *= std::exp(-6.f * dt);
         }
         anim.update(dt);
+        updateJumpPoseBlend(dt);
     }
 
     float facingYaw = 0.f;
 
 private:
+    void updateJumpPoseBlend(float dt) {
+        const float target = anim.state() == AnimState::Normal && body.velocity.y > 0.18f
+                ? 1.f : 0.f;
+        const float response = target > jumpPoseBlend_ ? 4.6f : 5.8f;
+        const float blend = 1.f - std::exp(-response * std::max(0.f, dt));
+        jumpPoseBlend_ += (target - jumpPoseBlend_) * blend;
+        jumpPoseBlend_ = std::clamp(jumpPoseBlend_, 0.f, 1.f);
+    }
+
     void applyUprightStabilizer(float dt, bool offlineMode, const PhysicsWorld& world,
                                 bool recentPartSupport) {
         const AnimState state = anim.state();
@@ -478,6 +507,7 @@ private:
     float gaitBlend_ = 0.f;
     float runBlend_ = 0.f;
     float idleTime_ = 0.f;
+    float jumpPoseBlend_ = 0.f;
     bool shiftLockEnabled_ = false;
     float cameraFacingYaw_ = 0.f;
     bool flingControlEnabled_ = true;
