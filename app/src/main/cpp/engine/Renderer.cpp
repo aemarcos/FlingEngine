@@ -537,10 +537,27 @@ void Renderer::uploadDefaultAvatarMesh() {
     glEnableVertexAttribArray(2);
     glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, stride,
                           reinterpret_cast<void*>(6 * sizeof(float)));
+    // Force the driver to submit and complete the one-time avatar upload before
+    // declaring the Bacon mesh GPU-ready. Also verify the actual buffer storage,
+    // not only that OpenGL returned non-zero object names.
+    GLint uploadedVertexBytes = 0;
+    GLint uploadedIndexBytes = 0;
+    glBindBuffer(GL_ARRAY_BUFFER, defaultAvatarVbo_);
+    glGetBufferParameteriv(GL_ARRAY_BUFFER, GL_BUFFER_SIZE, &uploadedVertexBytes);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, defaultAvatarEbo_);
+    glGetBufferParameteriv(GL_ELEMENT_ARRAY_BUFFER, GL_BUFFER_SIZE, &uploadedIndexBytes);
     glBindVertexArray(0);
+    glFlush();
+    glFinish();
     const GLenum uploadError = glGetError();
-    if (uploadError != GL_NO_ERROR) {
-        LOGE("Bacon R6 GPU upload failed (OpenGL error 0x%04x).", uploadError);
+    const GLint expectedVertexBytes = static_cast<GLint>(vertices.size() * sizeof(float));
+    const GLint expectedIndexBytes = static_cast<GLint>(indices.size() * sizeof(uint32_t));
+    if (uploadError != GL_NO_ERROR ||
+        uploadedVertexBytes != expectedVertexBytes ||
+        uploadedIndexBytes != expectedIndexBytes ||
+        !glIsBuffer(defaultAvatarVbo_) || !glIsBuffer(defaultAvatarEbo_) ||
+        !glIsVertexArray(defaultAvatarVao_)) {
+        LOGE("Bacon R6 GPU upload verification failed (GL error 0x%04x, VBO %d/%d bytes, EBO %d/%d bytes).", uploadError, uploadedVertexBytes, expectedVertexBytes, uploadedIndexBytes, expectedIndexBytes);
         glDeleteBuffers(1, &defaultAvatarEbo_);
         glDeleteBuffers(1, &defaultAvatarVbo_);
         glDeleteVertexArrays(1, &defaultAvatarVao_);
