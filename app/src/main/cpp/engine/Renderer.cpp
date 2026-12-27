@@ -724,13 +724,37 @@ void Renderer::drawSheriffBeam(const Vec3& from, const Vec3& to, float intensity
             {1.f, 0.83f, 0.30f});
 }
 
-void Renderer::drawAvatar(const Character& character, bool localPlayer) {
-    // Bacon R6 is the only default avatar. If its GLB has not reached the GPU
-    // yet, wait for uploadDefaultAvatarMesh() on the next frame; never show
-    // the old procedural/classic avatar as a substitute.
-    if (!defaultAvatarVao_ || defaultAvatarIndexCount_ <= 0) return;
+void Renderer::drawBaconFallbackAvatar(const Mat4& root, const Character& character, bool localPlayer) {
+    // Emergency Bacon R6 body. This is deliberately not the retired blue/yellow
+    // classic avatar; it keeps the player visible if GLB parsing or GPU upload fails.
+    const Vec3 skin{0.91f, 0.70f, 0.51f};
+    const Vec3 orange{1.00f, 0.34f, 0.045f};
+    const Vec3 black{0.035f, 0.045f, 0.065f};
 
+    drawBox(root, {0.f, 0.15f, 0.f}, {0.72f, 0.72f, 0.38f}, orange);
+    drawBox(root, {0.f, 0.83f, 0.f}, {0.58f, 0.58f, 0.58f}, skin);
+    drawBox(root, {-0.48f, 0.16f, 0.f}, {0.24f, 0.72f, 0.30f}, black);
+    drawBox(root, { 0.48f, 0.16f, 0.f}, {0.24f, 0.72f, 0.30f}, black);
+    drawBox(root, {-0.20f, -0.55f, 0.f}, {0.30f, 0.72f, 0.34f}, black);
+    drawBox(root, { 0.20f, -0.55f, 0.f}, {0.30f, 0.72f, 0.34f}, black);
+    drawBaconHair(root, {0.f, 0.83f, 0.f});
+    drawFaceDecal(root, {0.f, 0.83f, 0.f}, 0.296f, {0.32f, 0.30f, 1.f});
+    drawDefaultAvatarTool(root, character);
+    if (localPlayer) drawAvatarAccessory(root, {0.f, 0.83f, 0.f});
+}
+
+void Renderer::drawAvatar(const Character& character, bool localPlayer) {
     const Mat4 root = character.rigidWorldMatrix();
+    if (!defaultAvatarVao_ || defaultAvatarIndexCount_ <= 0) {
+        if (!defaultAvatarFallbackLogged_) {
+            LOGE("Bacon R6 GLB is not drawable; showing the Bacon-only 3D safety mesh. Check RobadAvatar and GPU upload logs.");
+            defaultAvatarFallbackLogged_ = true;
+        }
+        drawBaconFallbackAvatar(root, character, localPlayer);
+        return;
+    }
+
+    defaultAvatarFallbackLogged_ = false;
     drawDefaultAvatar(root);
     drawFaceDecal(root, {0.f, 0.91f, 0.f}, 0.337f, {0.32f, 0.30f, 1.f});
     drawDefaultAvatarTool(root, character);
