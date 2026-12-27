@@ -59,6 +59,7 @@ private:
     GLuint defaultAvatarEbo_ = 0;
     GLsizei defaultAvatarIndexCount_ = 0;
     bool defaultAvatarUploadAttempted_ = false;
+    bool defaultAvatarFallbackLogged_ = false;
     GLuint avatarAccessoryVao_ = 0;
     GLuint avatarAccessoryVbo_ = 0;
     GLuint avatarAccessoryEbo_ = 0;
@@ -78,6 +79,7 @@ private:
     void uploadNoobFaceTexture();
     void uploadDefaultAvatarMesh();
     void drawDefaultAvatar(const Mat4& root);
+    void drawBaconFallbackAvatar(const Mat4& root, const Character& character, bool localPlayer);
     void drawDefaultAvatarTool(const Mat4& root, const Character& character);
     void uploadAvatarAccessoryMesh();
     void drawAvatarAccessory(const Mat4& root, const Vec3& headCenter);
