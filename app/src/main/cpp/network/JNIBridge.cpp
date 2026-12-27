@@ -83,9 +83,13 @@ std::string g_defaultAvatarGpuError = "El motor 3D todavía no ha confirmado la 
 
 void publishDefaultAvatarMesh(std::vector<float> vertices,
                               std::vector<uint32_t> indices) {
-    std::lock_guard<std::mutex> lock(g_defaultAvatarMutex);
-    g_defaultAvatarVertices = std::move(vertices);
-    g_defaultAvatarIndices = std::move(indices);
+    {
+        std::lock_guard<std::mutex> lock(g_defaultAvatarMutex);
+        g_defaultAvatarVertices = std::move(vertices);
+        g_defaultAvatarIndices = std::move(indices);
+    }
+    setDefaultAvatarGpuStatus(false,
+            "Bacon R6 está publicado; esperando que OpenGL termine la carga en la GPU.");
 }
 
 bool copyDefaultAvatarMesh(std::vector<float>& vertices,
