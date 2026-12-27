@@ -38,6 +38,15 @@ assert.match(launcher, /AEMARCOS_PUBLIC_ORIGIN_FILE="\$PUBLIC_PANEL_URL_FILE"/,
   'The API must read the URL generated for this Termux session.');
 assert.match(launcher, /cloudflared tunnel --url "http:\/\/127\.0\.0\.1:\$WEB_PORT"/,
   'Cloudflare must publish the local API over HTTPS/WSS.');
+
+const nativeServerStart = launcher.indexOf('nohup bash "$GAME/start-server-termux.sh"');
+const publicTunnelStart = launcher.indexOf('nohup cloudflared tunnel');
+assert.ok(nativeServerStart >= 0 && publicTunnelStart > nativeServerStart,
+  'The native TCP game server must be started and verified before the public tunnel URL is shown.');
+assert.match(launcher, /api\/native-bridge\/health/,
+  'The launcher must wait for the native TCP health endpoint before publishing the HTTPS URL.');
+assert.match(launcher, /NATIVE_READY/,
+  'The launcher must stop instead of publishing a URL when the native game listener is unavailable.');
 assert.match(launcher, /El enlace temporal cambiará cuando reinicies este servidor/,
   'The launcher must explain that Quick Tunnel URLs are temporary.');
 
