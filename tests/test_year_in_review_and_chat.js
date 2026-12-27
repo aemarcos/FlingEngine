@@ -93,7 +93,7 @@ assert.doesNotMatch(renderer, /Mat4::rotation\(\{0\.f, 0\.f, 1\.f\}, swingRadian
   'The old side-to-side Z-axis limb swing must be removed');
 assert.match(character, /body\.velocity\.y -= world\.gravity \* dt;[\s\S]*body\.position \+= body\.velocity \* dt;/,
   'Falling must be driven by native vertical physics');
-assert.match(renderer, /const Mat4 root = character\.worldMatrix\(\);[\s\S]*drawDefaultAvatar\(root\)/,
+assert.match(renderer, /const Mat4 root = character\.worldMatrix\(\);[\s\S]*drawDefaultAvatar\(root, character\)/,
   'The Bacon GLB must follow the physics-driven character transform and retain its locomotion animation');
 assert.match(character, /runBlend_/,
   'The locomotion system must blend a faster run stride');
