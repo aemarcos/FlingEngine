@@ -160,7 +160,10 @@ assert.match(character, /setCameraFacing/);
 assert.match(character, /flingControlEnabled_/);
 assert.match(character, /AnimState::GettingUp/);
 assert.match(character, /state == AnimState::Flinging/);
-assert.match(character, /springStrength = offlineMode \? 36\.f : 24\.f/);
+assert.match(character, /springStrength = offlineMode \? 52\.f : 42\.f/);
+assert.match(character, /springStrength = offlineMode \? 28\.f : 22\.f/);
+assert.match(character, /springStrength = offlineMode \? 60\.f : 49\.f/);
+assert.match(character, /applyUprightStabilizer\(dt, false, world,/);
 assert.match(character, /body\.orientation\.rotateVector\(worldUp\)/);
 const renderer = read('app/src/main/cpp/engine/Renderer.cpp');
 // The Bacon R6 GLB must use the animated character root, not the

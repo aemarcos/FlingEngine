@@ -180,7 +180,7 @@ public:
             }
         }
 
-        // FlingSystem owns the rigid-body path and the three-second stiff state.
+        // FlingSystem owns the rigid-body path and the short stiff impact phase.
         flingSystem.update(body, anim, world, dt, previousPosition, facingYaw);
         // Normal/get-up motion also integrates angular momentum. Flinging and
         // Ragdoll are already integrated by FlingSystem, so never double-step them.
