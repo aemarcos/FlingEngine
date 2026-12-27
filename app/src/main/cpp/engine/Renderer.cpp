@@ -395,7 +395,7 @@ bool Renderer::init(ANativeWindow* window, int graphicsQuality) {
     glEnable(GL_BLEND);
     glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
     glViewport(0, 0, width_, height_);
-    LOGI("Renderer initialized: %dx%d (classic R6, graphics quality %d)",
+    LOGI("Renderer initialized: %dx%d (Bacon R6, graphics quality %d)",
          width_, height_, graphicsQuality_);
     return true;
 }
