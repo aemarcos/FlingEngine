@@ -410,20 +410,20 @@ private:
             restoringAxis = restoringAxis.normalized();
         }
 
-        float springStrength = offlineMode ? 52.f : 42.f;
-        float tiltDamping = offlineMode ? 22.f : 17.f;
+        float springStrength = offlineMode ? 84.f : 68.f;
+        float tiltDamping = offlineMode ? 18.f : 16.f;
         float yawDamping = 2.2f;
         if (state == AnimState::Flinging) {
-            springStrength = offlineMode ? 28.f : 22.f;
-            tiltDamping = offlineMode ? 10.f : 8.f;
+            springStrength = offlineMode ? 42.f : 36.f;
+            tiltDamping = offlineMode ? 12.f : 11.f;
             yawDamping = 0.45f;
             if (recentPartSupport) {
                 springStrength *= 1.15f;
                 tiltDamping *= 1.10f;
             }
         } else if (state == AnimState::GettingUp) {
-            springStrength = offlineMode ? 60.f : 49.f;
-            tiltDamping = offlineMode ? 25.f : 21.f;
+            springStrength = offlineMode ? 90.f : 76.f;
+            tiltDamping = offlineMode ? 18.f : 16.f;
             yawDamping = 1.8f;
         }
 
