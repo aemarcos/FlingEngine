@@ -160,6 +160,10 @@ public class GameNativeActivity extends NativeActivity {
     };
     private boolean accessoryLoadStarted = false;
     private boolean rendererErrorShown;
+    private String avatarLoadError = "";
+    private boolean avatarMeshPublished;
+    private final Runnable avatarRetryRunnable = this::loadRobadDefaultAvatar;
+    private final Runnable avatarReadyCheckRunnable = this::checkBaconAvatarReady;
 
     private final Runnable presenceHeartbeat = new Runnable() {
         @Override public void run() {
@@ -174,6 +178,8 @@ public class GameNativeActivity extends NativeActivity {
     private static native void nativeSetAvatarAccessory(float[] vertices, int[] indices, float[] placement);
     private static native void nativeClearAvatarAccessory();
     private static native boolean nativeSetDefaultAvatar(float[] vertices, int[] indices);
+    private static native boolean nativeIsDefaultAvatarReady();
+    private static native String nativeGetDefaultAvatarError();
     private static native void nativeClearDefaultAvatar();
     private static native void nativeMurderVote(String mapId);
     private static native void nativeMurderAction();
@@ -553,18 +559,27 @@ public class GameNativeActivity extends NativeActivity {
     }
 
     private void loadRobadDefaultAvatar() {
+        if (avatarMeshPublished || isFinishing() || isDestroyed()) return;
         try {
             RobadBaconAvatarLoader.MeshData mesh = RobadBaconAvatarLoader.load(this);
             if (!nativeSetDefaultAvatar(mesh.vertices, mesh.indices)) {
                 throw new IllegalStateException(
                         "El motor nativo rechazó la malla Bacon R6 antes de publicarla al renderizador.");
             }
+            avatarMeshPublished = true;
+            avatarLoadError = "";
+            ui.removeCallbacks(avatarRetryRunnable);
             Log.i("RobadAvatar", "Bacon R6 publicado al motor nativo: " +
                     (mesh.vertices.length / 10) + " vértices, " +
                     (mesh.indices.length / 3) + " triángulos.");
         } catch (Exception | UnsatisfiedLinkError error) {
-            Log.e("RobadAvatar", "No se pudo cargar Bacon R6 desde assets.", error);
-            try { nativeClearDefaultAvatar(); } catch (UnsatisfiedLinkError ignored) { }
+            avatarLoadError = error.getClass().getSimpleName() + ": "
+                    + (error.getMessage() == null ? "sin detalle adicional" : error.getMessage());
+            Log.e("RobadAvatar", "Error real al leer/publicar Bacon R6. Se reintentará.", error);
+            if (SystemClock.uptimeMillis() - joiningStartedAt < 60_000L) {
+                ui.removeCallbacks(avatarRetryRunnable);
+                ui.postDelayed(avatarRetryRunnable, 1000L);
+            }
         }
     }
 
@@ -1871,60 +1886,108 @@ public class GameNativeActivity extends NativeActivity {
         });
     }
 
-    /** Called by native C++ after EGL, world setup and the initial join period are ready. */
+    /** Called by native C++ after EGL and world setup; Bacon must be GPU-ready first. */
     public void onGameReady() {
         ui.post(() -> {
             if (joiningOverlay == null || joinReadyAnimationStarted) return;
-            if (!offlineMode && !gameStartReported) {
-                gameStartReported = true;
-                gameStartedAtElapsed = SystemClock.elapsedRealtime();
-                reportGameStarted();
-            }
-            if (!accessoryLoadStarted && presenceApiBase != null && presenceApiToken != null) {
-                accessoryLoadStarted = true;
-                // Optional catalog accessories are separate from the static Robad body mesh.
-                ui.postDelayed(this::loadEquippedAvatarAccessory, 600L);
-            }
-            long elapsed = SystemClock.uptimeMillis() - joiningStartedAt;
-            long minimumDisplay = 2100L;
-            long delay = Math.max(0L, minimumDisplay - elapsed);
-            ui.postDelayed(() -> {
-                if (joiningOverlay == null || joinReadyAnimationStarted) return;
-                joinReadyAnimationStarted = true;
-                ui.postDelayed(this::loadEquippedAvatarAccessory, 600L);
-                ui.removeCallbacks(joiningStatusCycle);
-
-                // Stop the rocking motion, then shrink and fade the complete
-                // layered game thumbnail away over exactly one second.
-                if (joiningThumbnailSpin != null) {
-                    joiningThumbnailSpin.cancel();
-                    joiningThumbnailSpin = null;
-                }
-                if (joiningThumbnailStack != null) {
-                    joiningThumbnailStack.animate().cancel();
-                    joiningThumbnailStack.animate()
-                            .scaleX(0.12f)
-                            .scaleY(0.12f)
-                            .alpha(0f)
-                            .setDuration(1000L)
-                            .setInterpolator(new AccelerateDecelerateInterpolator())
-                            .start();
-                }
-
-                Window window = joiningDialog == null ? null : joiningDialog.getWindow();
-                if (window != null) {
-                    window.getDecorView().animate().cancel();
-                    window.getDecorView().animate()
-                            .alpha(0f)
-                            .setDuration(1000L)
-                            .setInterpolator(new AccelerateDecelerateInterpolator())
-                            .withEndAction(this::dismissJoinOverlay)
-                            .start();
-                } else {
-                    ui.postDelayed(this::dismissJoinOverlay, 1000L);
-                }
-            }, delay);
+            ui.removeCallbacks(joiningStatusCycle);
+            if (joiningStatusText != null) joiningStatusText.setText("Cargando avatar 3D Bacon R6...");
+            if (waitingServerText != null) waitingServerText.setText("Esperando confirmación del motor gráfico");
+            checkBaconAvatarReady();
         });
+    }
+
+    private void checkBaconAvatarReady() {
+        if (joiningOverlay == null || joinReadyAnimationStarted || isFinishing()) return;
+        boolean ready = false;
+        String gpuError = "";
+        try {
+            ready = nativeIsDefaultAvatarReady();
+            gpuError = nativeGetDefaultAvatarError();
+        } catch (UnsatisfiedLinkError | RuntimeException error) {
+            avatarLoadError = error.getClass().getSimpleName() + ": "
+                    + (error.getMessage() == null ? "falló la consulta JNI" : error.getMessage());
+        }
+        if (ready) {
+            completeGameReadyAnimation();
+            return;
+        }
+
+        long elapsed = SystemClock.uptimeMillis() - joiningStartedAt;
+        if (elapsed >= 60_000L) {
+            joinReadyAnimationStarted = true;
+            ui.removeCallbacks(avatarReadyCheckRunnable);
+            ui.removeCallbacks(avatarRetryRunnable);
+            String detail = !avatarLoadError.isEmpty() ? avatarLoadError
+                    : (gpuError == null || gpuError.trim().isEmpty()
+                        ? "El motor 3D no confirmó la carga de la malla Bacon R6 en la GPU."
+                        : gpuError);
+            Log.e("RobadAvatar", "Fallo al cargar el avatar después de 60 segundos: " + detail);
+            if (joiningStatusText != null) joiningStatusText.setText("Fallo al cargar el avatar");
+            if (waitingServerText != null) waitingServerText.setText("El motor 3D no pudo completar la carga");
+            new AlertDialog.Builder(this)
+                    .setTitle("Fallo al cargar el avatar")
+                    .setMessage("Robad no mostrará un avatar clásico de reemplazo.\n\nError real:\n" + detail)
+                    .setCancelable(false)
+                    .setPositiveButton("Volver al menú", (dialog, which) -> finish())
+                    .show();
+            return;
+        }
+
+        if (!avatarMeshPublished && elapsed < 60_000L) {
+            ui.removeCallbacks(avatarRetryRunnable);
+            ui.postDelayed(avatarRetryRunnable, 1000L);
+        }
+        if (joiningStatusText != null) joiningStatusText.setText("Cargando avatar 3D Bacon R6...");
+        ui.removeCallbacks(avatarReadyCheckRunnable);
+        ui.postDelayed(avatarReadyCheckRunnable, 250L);
+    }
+
+    private void completeGameReadyAnimation() {
+        if (joiningOverlay == null || joinReadyAnimationStarted) return;
+        if (!offlineMode && !gameStartReported) {
+            gameStartReported = true;
+            gameStartedAtElapsed = SystemClock.elapsedRealtime();
+            reportGameStarted();
+        }
+        if (!accessoryLoadStarted && presenceApiBase != null && presenceApiToken != null) {
+            accessoryLoadStarted = true;
+            ui.postDelayed(this::loadEquippedAvatarAccessory, 600L);
+        }
+        long elapsed = SystemClock.uptimeMillis() - joiningStartedAt;
+        long minimumDisplay = 2100L;
+        long delay = Math.max(0L, minimumDisplay - elapsed);
+        ui.postDelayed(() -> {
+            if (joiningOverlay == null || joinReadyAnimationStarted) return;
+            joinReadyAnimationStarted = true;
+            ui.postDelayed(this::loadEquippedAvatarAccessory, 600L);
+            if (joiningThumbnailSpin != null) {
+                joiningThumbnailSpin.cancel();
+                joiningThumbnailSpin = null;
+            }
+            if (joiningThumbnailStack != null) {
+                joiningThumbnailStack.animate().cancel();
+                joiningThumbnailStack.animate()
+                        .scaleX(0.12f)
+                        .scaleY(0.12f)
+                        .alpha(0f)
+                        .setDuration(1000L)
+                        .setInterpolator(new AccelerateDecelerateInterpolator())
+                        .start();
+            }
+            Window window = joiningDialog == null ? null : joiningDialog.getWindow();
+            if (window != null) {
+                window.getDecorView().animate().cancel();
+                window.getDecorView().animate()
+                        .alpha(0f)
+                        .setDuration(1000L)
+                        .setInterpolator(new AccelerateDecelerateInterpolator())
+                        .withEndAction(this::dismissJoinOverlay)
+                        .start();
+            } else {
+                ui.postDelayed(this::dismissJoinOverlay, 1000L);
+            }
+        }, delay);
     }
 
     /** Reports a missing or invalid world without leaving the loading screen stuck. */
@@ -2050,6 +2113,8 @@ public class GameNativeActivity extends NativeActivity {
             nativeTcpProxy = null;
         }
         ui.removeCallbacks(joiningStatusCycle);
+        ui.removeCallbacks(avatarRetryRunnable);
+        ui.removeCallbacks(avatarReadyCheckRunnable);
         stopJoinThumbnailAnimation();
         ui.removeCallbacks(presenceHeartbeat);
         if (!rotatingToReplacementServer) reportGamePresence(false);
