@@ -34,7 +34,7 @@ final class RobadStaticAvatarLoader {
         // Head: smooth rounded cylinder-like block, without a face decal.
         builder.roundedBox(0f, 0.91f, 0f,
                 0.66f, 0.62f, 0.66f, 0.27f,
-                0.035f, 0.045f, 0.065f, 1f);
+                0.91f, 0.70f, 0.51f, 1f);
 
         // Bright orange torso.
         builder.roundedBox(0f, 0.12f, 0f,
@@ -44,18 +44,18 @@ final class RobadStaticAvatarLoader {
         // Arms stay slightly apart from the torso and never swing.
         builder.roundedBox(-0.55f, 0.01f, 0f,
                 0.32f, 0.91f, 0.38f, 0.105f,
-                0.66f, 0.77f, 0.96f, 1f);
+                0.035f, 0.045f, 0.065f, 1f);
         builder.roundedBox(0.55f, 0.01f, 0f,
                 0.32f, 0.91f, 0.38f, 0.105f,
-                0.66f, 0.77f, 0.96f, 1f);
+                0.035f, 0.045f, 0.065f, 1f);
 
         // Two separate block legs, fixed in a neutral standing pose.
         builder.roundedBox(-0.215f, -0.49f, 0f,
                 0.39f, 0.84f, 0.41f, 0.075f,
-                0.66f, 0.77f, 0.96f, 1f);
+                0.035f, 0.045f, 0.065f, 1f);
         builder.roundedBox(0.215f, -0.49f, 0f,
                 0.39f, 0.84f, 0.41f, 0.075f,
-                0.66f, 0.77f, 0.96f, 1f);
+                0.035f, 0.045f, 0.065f, 1f);
 
         return builder.build();
     }
