@@ -58,6 +58,8 @@ private:
     GLuint defaultAvatarVbo_ = 0;
     GLuint defaultAvatarEbo_ = 0;
     GLsizei defaultAvatarIndexCount_ = 0;
+    struct AvatarPartRange { GLsizei firstIndex = 0; GLsizei indexCount = 0; Vec3 pivot{}; };
+    std::array<AvatarPartRange, 7> defaultAvatarPartRanges_{};
     bool defaultAvatarUploadAttempted_ = false;
     bool defaultAvatarFallbackLogged_ = false;
     GLuint avatarAccessoryVao_ = 0;
@@ -78,7 +80,7 @@ private:
     void drawBaconHair(const Mat4& root, const Vec3& headCenter);
     void uploadNoobFaceTexture();
     void uploadDefaultAvatarMesh();
-    void drawDefaultAvatar(const Mat4& root);
+    void drawDefaultAvatar(const Mat4& root, const Character& character);
     void drawBaconFallbackAvatar(const Mat4& root, const Character& character, bool localPlayer);
     void drawDefaultAvatarTool(const Mat4& root, const Character& character);
     void uploadAvatarAccessoryMesh();

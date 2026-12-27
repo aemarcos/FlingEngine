@@ -356,9 +356,9 @@ public:
         // restoring torque without double-integrating the Fling frame.
         if (!physicsDrivenAtStart) {
             body.orientation.integrate(body.angularVelocity, dt);
-            applyUprightStabilizer(dt, false, world,
-                    remoteFlingSystem_.hasRecentSupportContact());
         }
+        applyUprightStabilizer(dt, false, world,
+                remoteFlingSystem_.hasRecentSupportContact());
     }
 
     void updateRemoteVisual(float dt) {
@@ -395,34 +395,11 @@ private:
         const AnimState state = anim.state();
         if (dt <= 0.f || state == AnimState::Ragdoll) return;
 
-        // Let the collision produce a visible whole-avatar rotation first.
-        // The balance system then adds a physical restoring torque instead of
-        // snapping the model upright or separating its limbs.
-        float recovery = 1.f;
-        if (state == AnimState::Flinging) {
-            const float blend = std::clamp((anim.stateTime() - 0.32f) / 1.18f, 0.f, 1.f);
-            recovery = blend * blend * (3.f - 2.f * blend);
-            if (recovery <= 0.f) return;
-        }
-
+        // Keep the balance spring active while walking and immediately after
+        // high-speed impacts. Floor contact no longer disables the righting torque.
+        const float recovery = 1.f;
         const Vec3 worldUp{0.f, 1.f, 0.f};
         Vec3 currentUp = body.orientation.rotateVector(worldUp).normalized();
-
-        // Airborne Fling keeps its gentle righting spring. Once a tilted body
-        // has real block support, stop fighting the contact torque: the avatar
-        // should topple naturally instead of freezing at a small forward lean.
-        if (state == AnimState::Flinging) {
-            float supportTop = 0.f;
-            const float feetY = body.position.y - body.height * 0.5f;
-            const bool nearSupport = recentPartSupport ||
-                (world.findSupportHeightBelow(body.position.x, body.position.z,
-                    body.radius, feetY, supportTop, nullptr, 0.18f) &&
-                 std::fabs(feetY - supportTop) <= 0.28f);
-            const float uprightAlignment = std::clamp(
-                Vec3::dot(currentUp, worldUp), -1.f, 1.f);
-            const float tiltAngle = std::acos(uprightAlignment);
-            if (nearSupport && tiltAngle >= kFlingToppleAngleRadians) return;
-        }
 
         Vec3 restoringAxis = Vec3::cross(currentUp, worldUp);
         if (restoringAxis.length() < 1e-4f && Vec3::dot(currentUp, worldUp) < 0.f) {
@@ -433,16 +410,16 @@ private:
             restoringAxis = restoringAxis.normalized();
         }
 
-        float springStrength = offlineMode ? 36.f : 24.f;
-        float tiltDamping = offlineMode ? 15.f : 11.f;
+        float springStrength = offlineMode ? 52.f : 42.f;
+        float tiltDamping = offlineMode ? 22.f : 17.f;
         float yawDamping = 2.2f;
         if (state == AnimState::Flinging) {
-            springStrength = offlineMode ? 10.5f : 8.5f;
-            tiltDamping = offlineMode ? 3.8f : 3.2f;
-            yawDamping = 0.18f; // preserve natural spin around the vertical axis
+            springStrength = offlineMode ? 28.f : 22.f;
+            tiltDamping = offlineMode ? 10.f : 8.f;
+            yawDamping = 0.45f;
         } else if (state == AnimState::GettingUp) {
-            springStrength = offlineMode ? 36.f : 31.f;
-            tiltDamping = offlineMode ? 15.f : 13.f;
+            springStrength = offlineMode ? 60.f : 49.f;
+            tiltDamping = offlineMode ? 25.f : 21.f;
             yawDamping = 1.8f;
         }
 

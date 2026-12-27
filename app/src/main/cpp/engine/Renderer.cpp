@@ -484,32 +484,43 @@ void Renderer::uploadNoobFaceTexture() {
 
 void Renderer::uploadDefaultAvatarMesh() {
     if (defaultAvatarVao_ || defaultAvatarUploadAttempted_) return;
+    std::array<std::vector<float>, 7> partVertices;
+    std::array<std::vector<uint32_t>, 7> partIndices;
+    std::array<float, 21> pivots{};
+    if (!copyDefaultAvatarParts(partVertices, partIndices, pivots)) return;
+    defaultAvatarUploadAttempted_ = true;
+    constexpr size_t STRIDE = 10;
     std::vector<float> vertices;
     std::vector<uint32_t> indices;
-    if (!copyDefaultAvatarMesh(vertices, indices)) return;
-
-    defaultAvatarUploadAttempted_ = true;
-    constexpr size_t FLOATS_PER_VERTEX = 10;
-    if (vertices.size() < FLOATS_PER_VERTEX * 3 ||
-        vertices.size() % FLOATS_PER_VERTEX != 0 ||
-        indices.size() < 3 || indices.size() % 3 != 0 ||
-        vertices.size() / FLOATS_PER_VERTEX > 20000 ||
-        indices.size() > 90000) {
-        const std::string error = "La malla Bacon R6 tiene cantidades o atributos inválidos.";
-        setDefaultAvatarGpuStatus(false, error);
-        LOGE("%s", error.c_str());
-        defaultAvatarUploadAttempted_ = false;
-        return;
-    }
-    const size_t vertexCount = vertices.size() / FLOATS_PER_VERTEX;
-    for (uint32_t index : indices) {
-        if (index >= vertexCount) {
-            const std::string error = "La malla Bacon R6 contiene un índice fuera del rango de vértices.";
-            setDefaultAvatarGpuStatus(false, error);
-            LOGE("%s", error.c_str());
-            defaultAvatarUploadAttempted_ = false;
-            return;
+    vertices.reserve(20000 * STRIDE);
+    indices.reserve(90000);
+    size_t totalVertices = 0, totalIndices = 0;
+    for (size_t part = 0; part < 7; ++part) {
+        const auto& pv = partVertices[part];
+        const auto& pi = partIndices[part];
+        if (pv.size() < STRIDE * 3 || pv.size() % STRIDE != 0 || pi.size() < 3 || pi.size() % 3 != 0) {
+            setDefaultAvatarGpuStatus(false, "Una pieza articulada de Bacon R6 tiene datos inválidos.");
+            defaultAvatarUploadAttempted_ = false; return;
         }
+        const size_t count = pv.size() / STRIDE;
+        if (totalVertices + count > 20000 || totalIndices + pi.size() > 90000) {
+            setDefaultAvatarGpuStatus(false, "Las siete piezas Bacon R6 superan los límites de memoria.");
+            defaultAvatarUploadAttempted_ = false; return;
+        }
+        for (float v : pv) if (!std::isfinite(v)) {
+            setDefaultAvatarGpuStatus(false, "Una pieza Bacon R6 contiene un vértice no finito.");
+            defaultAvatarUploadAttempted_ = false; return;
+        }
+        for (uint32_t index : pi) if (index >= count) {
+            setDefaultAvatarGpuStatus(false, "Una pieza Bacon R6 contiene un índice fuera de rango.");
+            defaultAvatarUploadAttempted_ = false; return;
+        }
+        defaultAvatarPartRanges_[part].firstIndex = static_cast<GLsizei>(indices.size());
+        defaultAvatarPartRanges_[part].indexCount = static_cast<GLsizei>(pi.size());
+        defaultAvatarPartRanges_[part].pivot = {pivots[part*3], pivots[part*3+1], pivots[part*3+2]};
+        for (uint32_t index : pi) indices.push_back(static_cast<uint32_t>(totalVertices) + index);
+        vertices.insert(vertices.end(), pv.begin(), pv.end());
+        totalVertices += count; totalIndices += pi.size();
     }
 
     while (glGetError() != GL_NO_ERROR) { }
@@ -517,94 +528,88 @@ void Renderer::uploadDefaultAvatarMesh() {
     glGenBuffers(1, &defaultAvatarVbo_);
     glGenBuffers(1, &defaultAvatarEbo_);
     if (!defaultAvatarVao_ || !defaultAvatarVbo_ || !defaultAvatarEbo_) {
-        const std::string error = "La GPU no pudo reservar VAO/VBO/EBO para Bacon R6.";
-        setDefaultAvatarGpuStatus(false, error);
-        LOGE("%s", error.c_str());
+        const std::string error = "La GPU no pudo reservar VAO/VBO/EBO para Bacon R6 articulado.";
+        setDefaultAvatarGpuStatus(false, error); LOGE("%s", error.c_str());
         if (defaultAvatarEbo_) glDeleteBuffers(1, &defaultAvatarEbo_);
         if (defaultAvatarVbo_) glDeleteBuffers(1, &defaultAvatarVbo_);
         if (defaultAvatarVao_) glDeleteVertexArrays(1, &defaultAvatarVao_);
         defaultAvatarVao_ = defaultAvatarVbo_ = defaultAvatarEbo_ = 0;
-        defaultAvatarUploadAttempted_ = false;
-        return;
+        defaultAvatarUploadAttempted_ = false; return;
     }
     glBindVertexArray(defaultAvatarVao_);
     glBindBuffer(GL_ARRAY_BUFFER, defaultAvatarVbo_);
-    glBufferData(GL_ARRAY_BUFFER,
-                 static_cast<GLsizeiptr>(vertices.size() * sizeof(float)),
-                 vertices.data(), GL_STATIC_DRAW);
+    glBufferData(GL_ARRAY_BUFFER, static_cast<GLsizeiptr>(vertices.size()*sizeof(float)), vertices.data(), GL_STATIC_DRAW);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, defaultAvatarEbo_);
-    glBufferData(GL_ELEMENT_ARRAY_BUFFER,
-                 static_cast<GLsizeiptr>(indices.size() * sizeof(uint32_t)),
-                 indices.data(), GL_STATIC_DRAW);
-    constexpr GLsizei stride = static_cast<GLsizei>(FLOATS_PER_VERTEX * sizeof(float));
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, stride, nullptr);
-    glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, stride,
-                          reinterpret_cast<void*>(3 * sizeof(float)));
-    glEnableVertexAttribArray(2);
-    glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, stride,
-                          reinterpret_cast<void*>(6 * sizeof(float)));
-    // Force the driver to submit and complete the one-time avatar upload before
-    // declaring the Bacon mesh GPU-ready. Also verify the actual buffer storage,
-    // not only that OpenGL returned non-zero object names.
-    GLint uploadedVertexBytes = 0;
-    GLint uploadedIndexBytes = 0;
-    glBindBuffer(GL_ARRAY_BUFFER, defaultAvatarVbo_);
-    glGetBufferParameteriv(GL_ARRAY_BUFFER, GL_BUFFER_SIZE, &uploadedVertexBytes);
-    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, defaultAvatarEbo_);
-    glGetBufferParameteriv(GL_ELEMENT_ARRAY_BUFFER, GL_BUFFER_SIZE, &uploadedIndexBytes);
-    glBindVertexArray(0);
-    glFlush();
-    glFinish();
-    const GLenum uploadError = glGetError();
-    const GLint expectedVertexBytes = static_cast<GLint>(vertices.size() * sizeof(float));
-    const GLint expectedIndexBytes = static_cast<GLint>(indices.size() * sizeof(uint32_t));
-    if (uploadError != GL_NO_ERROR ||
-        uploadedVertexBytes != expectedVertexBytes ||
-        uploadedIndexBytes != expectedIndexBytes ||
-        !glIsBuffer(defaultAvatarVbo_) || !glIsBuffer(defaultAvatarEbo_) ||
-        !glIsVertexArray(defaultAvatarVao_)) {
-        char errorMessage[256];
-        std::snprintf(errorMessage, sizeof(errorMessage),
-                      "Falló la carga de Bacon R6 en GPU: GL=0x%04x, VBO=%d/%d bytes, EBO=%d/%d bytes.",
-                      uploadError, uploadedVertexBytes, expectedVertexBytes,
-                      uploadedIndexBytes, expectedIndexBytes);
-        setDefaultAvatarGpuStatus(false, errorMessage);
-        LOGE("%s", errorMessage);
-        glDeleteBuffers(1, &defaultAvatarEbo_);
-        glDeleteBuffers(1, &defaultAvatarVbo_);
-        glDeleteVertexArrays(1, &defaultAvatarVao_);
-        defaultAvatarVao_ = defaultAvatarVbo_ = defaultAvatarEbo_ = 0;
-        defaultAvatarUploadAttempted_ = false;
-        return;
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, static_cast<GLsizeiptr>(indices.size()*sizeof(uint32_t)), indices.data(), GL_STATIC_DRAW);
+    constexpr GLsizei stride = static_cast<GLsizei>(STRIDE * sizeof(float));
+    glEnableVertexAttribArray(0); glVertexAttribPointer(0,3,GL_FLOAT,GL_FALSE,stride,nullptr);
+    glEnableVertexAttribArray(1); glVertexAttribPointer(1,3,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void*>(3*sizeof(float)));
+    glEnableVertexAttribArray(2); glVertexAttribPointer(2,4,GL_FLOAT,GL_FALSE,stride,reinterpret_cast<void*>(6*sizeof(float)));
+    GLint vb=0, eb=0;
+    glBindBuffer(GL_ARRAY_BUFFER, defaultAvatarVbo_); glGetBufferParameteriv(GL_ARRAY_BUFFER,GL_BUFFER_SIZE,&vb);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, defaultAvatarEbo_); glGetBufferParameteriv(GL_ELEMENT_ARRAY_BUFFER,GL_BUFFER_SIZE,&eb);
+    glBindVertexArray(0); glFlush(); glFinish();
+    const GLenum error = glGetError();
+    const GLint expectedV = static_cast<GLint>(vertices.size()*sizeof(float));
+    const GLint expectedE = static_cast<GLint>(indices.size()*sizeof(uint32_t));
+    if (error != GL_NO_ERROR || vb != expectedV || eb != expectedE ||
+        !glIsBuffer(defaultAvatarVbo_) || !glIsBuffer(defaultAvatarEbo_) || !glIsVertexArray(defaultAvatarVao_)) {
+        char msg[256];
+        std::snprintf(msg,sizeof(msg),"Falló la carga GPU de Bacon R6 articulado: GL=0x%04x, VBO=%d/%d, EBO=%d/%d.",
+                      error,vb,expectedV,eb,expectedE);
+        setDefaultAvatarGpuStatus(false,msg); LOGE("%s",msg);
+        glDeleteBuffers(1,&defaultAvatarEbo_); glDeleteBuffers(1,&defaultAvatarVbo_);
+        glDeleteVertexArrays(1,&defaultAvatarVao_);
+        defaultAvatarVao_=defaultAvatarVbo_=defaultAvatarEbo_=0;
+        defaultAvatarUploadAttempted_=false; return;
     }
-    defaultAvatarIndexCount_ = static_cast<GLsizei>(indices.size());
-    setDefaultAvatarGpuStatus(true, "Bacon R6 cargado y verificado en la GPU.");
-    LOGI("Bacon R6 ready: %zu vertices, %d triangles",
-         vertexCount, defaultAvatarIndexCount_ / 3);
+    defaultAvatarIndexCount_=static_cast<GLsizei>(indices.size());
+    setDefaultAvatarGpuStatus(true,"Bacon R6 articulado cargado y verificado en la GPU.");
+    LOGI("Bacon R6 articulated mesh ready: %zu vertices, %zu triangles, 7 pieces.",totalVertices,totalIndices/3);
 }
 
-void Renderer::drawDefaultAvatar(const Mat4& root) {
+void Renderer::drawDefaultAvatar(const Mat4& root, const Character& character) {
     if (!defaultAvatarVao_ || defaultAvatarIndexCount_ <= 0) return;
-    // Use the renderer's already-validated main shader. This removes the
-    // separate avatar-shader failure path that could leave the entire player invisible.
     shader_.use();
-    glUniformMatrix4fv(shader_.uniformLocation("uModel"), 1, GL_FALSE, root.m);
-    glUniformMatrix4fv(shader_.uniformLocation("uView"), 1, GL_FALSE, currentView_.m);
-    glUniformMatrix4fv(shader_.uniformLocation("uProj"), 1, GL_FALSE, currentProjection_.m);
-    glUniform3f(shader_.uniformLocation("uCameraPos"),
-                currentCameraPosition_.x, currentCameraPosition_.y, currentCameraPosition_.z);
-    glUniform3f(shader_.uniformLocation("uColor"), 1.f, 1.f, 1.f);
-    glUniform1f(shader_.uniformLocation("uUseVertexColor"), 1.f);
+    glUniformMatrix4fv(shader_.uniformLocation("uView"),1,GL_FALSE,currentView_.m);
+    glUniformMatrix4fv(shader_.uniformLocation("uProj"),1,GL_FALSE,currentProjection_.m);
+    glUniform3f(shader_.uniformLocation("uCameraPos"),currentCameraPosition_.x,currentCameraPosition_.y,currentCameraPosition_.z);
+    glUniform3f(shader_.uniformLocation("uColor"),1.f,1.f,1.f);
+    glUniform1f(shader_.uniformLocation("uUseVertexColor"),1.f);
     glBindVertexArray(defaultAvatarVao_);
-    const GLboolean wasCullingEnabled = glIsEnabled(GL_CULL_FACE);
+    const GLboolean culling=glIsEnabled(GL_CULL_FACE);
     glDisable(GL_CULL_FACE);
-    glDrawElements(GL_TRIANGLES, defaultAvatarIndexCount_, GL_UNSIGNED_INT, nullptr);
-    glUniform1f(shader_.uniformLocation("uUseVertexColor"), 0.f);
-    glBindVertexArray(0);
-    if (wasCullingEnabled) glEnable(GL_CULL_FACE);
-    shader_.use();
+
+    float leftArm=0.f,rightArm=0.f,leftLeg=0.f,rightLeg=0.f;
+    const AnimState state=character.anim.state();
+    if(state==AnimState::Normal || state==AnimState::GettingUp){
+        const float gait=character.walkSwing(), idle=character.classicLimbWobble();
+        leftArm=-gait*0.62f+idle; rightArm=gait*0.62f-idle;
+        leftLeg=gait*0.66f; rightLeg=-gait*0.66f;
+        if(state==AnimState::GettingUp){
+            const float progress=std::clamp(character.anim.stateTime()/
+                std::max(0.001f,character.anim.getUpDurationSeconds()),0.f,1.f);
+            const float pose=std::sin(progress*3.14159265f);
+            leftArm-=0.48f*pose; rightArm-=0.48f*pose;
+            leftLeg*=0.45f; rightLeg*=0.45f;
+        }
+    }
+    const float angles[7]={0.f,0.f,rightLeg,rightArm,leftLeg,leftArm,0.f};
+    for(size_t part=0;part<7;++part){
+        const AvatarPartRange& range=defaultAvatarPartRanges_[part];
+        if(range.indexCount<=0)continue;
+        Mat4 model=root;
+        if(std::fabs(angles[part])>1e-5f){
+            model=Mat4::multiply(model,Mat4::translation(range.pivot));
+            model=Mat4::multiply(model,Mat4::rotation({1.f,0.f,0.f},angles[part]));
+            model=Mat4::multiply(model,Mat4::translation(-range.pivot));
+        }
+        glUniformMatrix4fv(shader_.uniformLocation("uModel"),1,GL_FALSE,model.m);
+        const uintptr_t offset=static_cast<uintptr_t>(range.firstIndex)*sizeof(uint32_t);
+        glDrawElements(GL_TRIANGLES,range.indexCount,GL_UNSIGNED_INT,reinterpret_cast<const void*>(offset));
+    }
+    glUniform1f(shader_.uniformLocation("uUseVertexColor"),0.f);
+    glBindVertexArray(0); if(culling)glEnable(GL_CULL_FACE); shader_.use();
 }
 
 void Renderer::drawDefaultAvatarTool(const Mat4& root, const Character& character) {
@@ -783,7 +788,7 @@ void Renderer::drawAvatar(const Character& character, bool localPlayer) {
     // Use the Character animation root so Bacon R6 receives the existing
     // idle bob, walk bounce and torso sway instead of remaining perfectly rigid.
     const Mat4 root = character.worldMatrix();
-    drawDefaultAvatar(root);
+    drawDefaultAvatar(root, character);
     // The face decal was sitting too close to the hairline; lower it slightly
     // while keeping it attached to the same head-facing plane.
     drawFaceDecal(root, {0.f, 0.85f, 0.f}, 0.337f, {0.32f, 0.30f, 1.f});
@@ -981,6 +986,7 @@ void Renderer::shutdown() {
 
     defaultAvatarVao_ = defaultAvatarVbo_ = defaultAvatarEbo_ = 0;
     defaultAvatarIndexCount_ = 0;
+    defaultAvatarPartRanges_ = {};
     defaultAvatarUploadAttempted_ = false;
     uiVbo_ = faceVbo_ = faceVao_ = 0;
     avatarAccessoryVao_ = avatarAccessoryVbo_ = avatarAccessoryEbo_ = 0;

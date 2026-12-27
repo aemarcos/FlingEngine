@@ -182,6 +182,7 @@ public class GameNativeActivity extends NativeActivity {
     private static native void nativeSetAvatarAccessory(float[] vertices, int[] indices, float[] placement);
     private static native void nativeClearAvatarAccessory();
     private static native boolean nativeSetDefaultAvatar(float[] vertices, int[] indices);
+    private static native boolean nativeSetDefaultAvatarParts(float[][] vertices, int[][] indices, float[] pivots);
     private static native boolean nativeIsDefaultAvatarReady();
     private static native String nativeGetDefaultAvatarError();
     private static native void nativeClearDefaultAvatar();
@@ -566,16 +567,18 @@ public class GameNativeActivity extends NativeActivity {
         if (avatarMeshPublished || isFinishing() || isDestroyed()) return;
         try {
             RobadBaconAvatarLoader.MeshData mesh = RobadBaconAvatarLoader.load(this);
-            if (!nativeSetDefaultAvatar(mesh.vertices, mesh.indices)) {
+            if (mesh.partVertices == null || mesh.partIndices == null || mesh.partVertices.length != 7
+                    || mesh.partIndices.length != 7 || mesh.pivots == null || mesh.pivots.length != 21
+                    || !nativeSetDefaultAvatarParts(mesh.partVertices, mesh.partIndices, mesh.pivots)) {
                 throw new IllegalStateException(
-                        "El motor nativo rechazó la malla Bacon R6 antes de publicarla al renderizador.");
+                        "El motor nativo rechazó las siete piezas articuladas del Bacon R6.");
             }
             avatarMeshPublished = true;
             avatarLoadError = "";
             ui.removeCallbacks(avatarRetryRunnable);
             Log.i("RobadAvatar", "Bacon R6 publicado al motor nativo: " +
                     (mesh.vertices.length / 10) + " vértices, " +
-                    (mesh.indices.length / 3) + " triángulos.");
+                    (mesh.indices.length / 3) + " triángulos en siete piezas articuladas.");
         } catch (Exception | UnsatisfiedLinkError error) {
             avatarLoadError = error.getClass().getSimpleName() + ": "
                     + (error.getMessage() == null ? "sin detalle adicional" : error.getMessage());

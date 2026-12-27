@@ -88,6 +88,25 @@ int main() {
     assert(Vec3::cross(stabilizedUp, Vec3{0.f, 1.f, 0.f}).length() < 0.0081f);
     assert(offlineStabilized.body.angularVelocity.length() < 0.12f);
 
+    // The upright spring remains active during normal walking input.
+    PhysicsWorld wideWalkWorld;
+    Block wideFloor;
+    wideFloor.center = {0.f, -0.25f, 0.f};
+    wideFloor.halfExtents = {8.f, 0.25f, 8.f};
+    wideWalkWorld.addBlock(wideFloor);
+    Character walkingBalance;
+    walkingBalance.resetToSpawn({0.f, 0.90f, 0.f});
+    walkingBalance.body.orientation.axis = {1.f, 0.f, 0.f};
+    walkingBalance.body.orientation.angleRad = 0.42f;
+    walkingBalance.body.angularVelocity = {1.f, 0.f, 0.f};
+    FlingSystem walkingBalanceFling;
+    walkingBalance.applyMoveInput({1.f, 0.f, 0.f}, 1.f / 60.f);
+    for (int i = 0; i < 36; ++i) walkingBalance.update(walkingBalanceFling, wideWalkWorld, 1.f / 60.f);
+    const Vec3 walkingBalanceUp = walkingBalance.body.orientation.rotateVector({0.f,1.f,0.f}).normalized();
+    assert(walkingBalance.anim.state() == AnimState::Normal);
+    assert(walkingBalance.moveBlend() > 0.20f);
+    assert(std::acos(std::clamp(walkingBalanceUp.y, -1.f, 1.f)) < 0.42f);
+
     // While Flinging, the whole rigid avatar is allowed to rotate first;
     // the balance spring then gradually brings its up-axis back toward world up.
     PhysicsWorld openAir;
@@ -102,11 +121,11 @@ int main() {
         rotatingAvatar.update(rotatingFling, openAir, 1.f / 60.f, true);
     }
     const float recoveredUpY = rotatingAvatar.body.orientation.rotateVector({0.f, 1.f, 0.f}).y;
-    assert(rotatingAvatar.anim.state() == AnimState::Flinging);
+    assert(rotatingAvatar.anim.state() != AnimState::Flinging);
     assert(recoveredUpY > initialUpY + 0.10f);
 
-    // A grounded Fling that leans forward must keep rotating instead of
-    // being frozen by the upright capsule support shortcut.
+    // A grounded Fling must receive the upright spring immediately, even
+    // while a limb is touching the floor.
     PhysicsWorld toppleWorld;
     Block toppleFloor;
     toppleFloor.center = {0.f, -0.25f, 0.f};
@@ -139,8 +158,8 @@ int main() {
               << toppleAvatar.body.position.y << ","
               << toppleAvatar.body.position.z << std::endl;
     assert(toppleAvatar.anim.state() == AnimState::Flinging);
-    assert(finalToppleAngle > initialToppleAngle + 0.12f);
-    assert(toppleAvatar.body.angularVelocity.length() > 0.25f);
+    assert(finalToppleAngle < initialToppleAngle);
+    assert(toppleAvatar.body.angularVelocity.length() < 2.0f);
 
     // World-space impulses must respect the avatar's current orientation.
     RigidBody uprightInertia;
@@ -180,7 +199,7 @@ int main() {
     const Vec3 remoteToppleUp =
             remoteTopple.body.orientation.rotateVector({0.f, 1.f, 0.f}).normalized();
     const float remoteToppleAngle = std::acos(std::clamp(remoteToppleUp.y, -1.f, 1.f));
-    assert(remoteToppleAngle > 0.50f);
+    assert(remoteToppleAngle < 0.38f);
 
     // Remote avatars also recover from a physically supported get-up pose.
     Character remoteGetUp;
@@ -218,14 +237,14 @@ int main() {
     assert(flingControlled.body.velocity.x > 0.05f);
     assert(flingControlled.body.angularVelocity.z < 0.f);
 
-    // The get-up animation lasts 0.8 seconds and movement is enabled during it.
+    // Getting-up now takes 0.48 seconds and movement stays enabled during it.
     Character getUpControl;
     getUpControl.resetToSpawn({0.f, 8.f, 0.f});
     getUpControl.anim.triggerFling();
     getUpControl.anim.update(3.01f);
     assert(getUpControl.anim.state() == AnimState::GettingUp);
     assert(!getUpControl.anim.isControlLocked());
-    assert(std::fabs(getUpControl.anim.getUpDurationSeconds() - 0.8f) < 0.0001f);
+    assert(std::fabs(getUpControl.anim.getUpDurationSeconds() - 0.48f) < 0.0001f);
     getUpControl.applyMoveInput({1.f, 0.f, 0.f}, 1.f / 60.f);
     FlingSystem getUpControlFling;
     getUpControl.update(getUpControlFling, openAir, 1.f / 60.f, true);

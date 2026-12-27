@@ -76,6 +76,9 @@ namespace {
 std::mutex g_defaultAvatarMutex;
 std::vector<float> g_defaultAvatarVertices;
 std::vector<uint32_t> g_defaultAvatarIndices;
+std::array<std::vector<float>, 7> g_defaultAvatarPartVertices;
+std::array<std::vector<uint32_t>, 7> g_defaultAvatarPartIndices;
+std::array<float, 21> g_defaultAvatarPartPivots{};
 std::mutex g_defaultAvatarStatusMutex;
 bool g_defaultAvatarGpuReady = false;
 std::string g_defaultAvatarGpuError = "El motor 3D todavía no ha confirmado la carga de Bacon R6.";
@@ -98,6 +101,32 @@ bool copyDefaultAvatarMesh(std::vector<float>& vertices,
     if (g_defaultAvatarVertices.empty() || g_defaultAvatarIndices.empty()) return false;
     vertices = g_defaultAvatarVertices;
     indices = g_defaultAvatarIndices;
+    return true;
+}
+
+void publishDefaultAvatarParts(std::array<std::vector<float>, 7> vertices,
+                               std::array<std::vector<uint32_t>, 7> indices,
+                               const std::array<float, 21>& pivots) {
+    {
+        std::lock_guard<std::mutex> lock(g_defaultAvatarMutex);
+        g_defaultAvatarPartVertices = std::move(vertices);
+        g_defaultAvatarPartIndices = std::move(indices);
+        g_defaultAvatarPartPivots = pivots;
+        g_defaultAvatarVertices.clear();
+        g_defaultAvatarIndices.clear();
+    }
+    setDefaultAvatarGpuStatus(false, "Las siete piezas de Bacon R6 están publicadas; esperando la carga OpenGL.");
+}
+
+bool copyDefaultAvatarParts(std::array<std::vector<float>, 7>& vertices,
+                            std::array<std::vector<uint32_t>, 7>& indices,
+                            std::array<float, 21>& pivots) {
+    std::lock_guard<std::mutex> lock(g_defaultAvatarMutex);
+    for (size_t i = 0; i < 7; ++i)
+        if (g_defaultAvatarPartVertices[i].empty() || g_defaultAvatarPartIndices[i].empty()) return false;
+    vertices = g_defaultAvatarPartVertices;
+    indices = g_defaultAvatarPartIndices;
+    pivots = g_defaultAvatarPartPivots;
     return true;
 }
 
@@ -280,6 +309,84 @@ Java_com_flingengine_game_GameNativeActivity_nativeSetDefaultAvatar(
     __android_log_print(ANDROID_LOG_INFO, "RobadAvatar",
                         "Bacon R6 published to renderer: %zu vertices, %zu triangles.",
                         publishedVertices, publishedTriangles);
+    return JNI_TRUE;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_flingengine_game_GameNativeActivity_nativeSetDefaultAvatarParts(
+        JNIEnv* env, jclass, jobjectArray jPartVertices, jobjectArray jPartIndices, jfloatArray jPivots) {
+    constexpr jsize PART_COUNT = 7;
+    constexpr jsize STRIDE = 10;
+    constexpr jsize MAX_VERTICES = 20000, MAX_INDICES = 90000;
+    auto reject = [](const char* reason) -> jboolean {
+        __android_log_print(ANDROID_LOG_ERROR, "RobadAvatar", "Bacon R6 articulated mesh rejected: %s", reason);
+        return JNI_FALSE;
+    };
+    if (!jPartVertices || !jPartIndices || !jPivots ||
+        env->GetArrayLength(jPartVertices) != PART_COUNT ||
+        env->GetArrayLength(jPartIndices) != PART_COUNT ||
+        env->GetArrayLength(jPivots) != PART_COUNT * 3)
+        return reject("expected seven part arrays and 21 pivot coordinates");
+
+    std::array<std::vector<float>, 7> vertices;
+    std::array<std::vector<uint32_t>, 7> indices;
+    std::array<float, 21> pivots{};
+    env->GetFloatArrayRegion(jPivots, 0, PART_COUNT * 3, pivots.data());
+    if (env->ExceptionCheck()) { env->ExceptionClear(); return reject("pivot array copy failed"); }
+    for (float value : pivots) if (!std::isfinite(value)) return reject("non-finite joint pivot");
+
+    size_t totalVertices = 0, totalIndices = 0;
+    for (jsize part = 0; part < PART_COUNT; ++part) {
+        auto jV = static_cast<jfloatArray>(env->GetObjectArrayElement(jPartVertices, part));
+        auto jI = static_cast<jintArray>(env->GetObjectArrayElement(jPartIndices, part));
+        if (!jV || !jI) {
+            if (jV) env->DeleteLocalRef(jV);
+            if (jI) env->DeleteLocalRef(jI);
+            return reject("null mesh part array");
+        }
+        const jsize floatCount = env->GetArrayLength(jV), indexCount = env->GetArrayLength(jI);
+        if (floatCount < STRIDE * 3 || floatCount % STRIDE != 0 || indexCount < 3 ||
+            indexCount % 3 != 0 || floatCount > MAX_VERTICES * STRIDE || indexCount > MAX_INDICES) {
+            env->DeleteLocalRef(jV); env->DeleteLocalRef(jI);
+            return reject("invalid articulated part vertex/index count");
+        }
+        const size_t count = static_cast<size_t>(floatCount / STRIDE);
+        totalVertices += count; totalIndices += static_cast<size_t>(indexCount);
+        if (totalVertices > MAX_VERTICES || totalIndices > MAX_INDICES) {
+            env->DeleteLocalRef(jV); env->DeleteLocalRef(jI);
+            return reject("combined Bacon mesh exceeds renderer limits");
+        }
+        vertices[part].resize(static_cast<size_t>(floatCount));
+        std::vector<jint> raw(static_cast<size_t>(indexCount));
+        env->GetFloatArrayRegion(jV, 0, floatCount, vertices[part].data());
+        env->GetIntArrayRegion(jI, 0, indexCount, raw.data());
+        env->DeleteLocalRef(jV); env->DeleteLocalRef(jI);
+        if (env->ExceptionCheck()) { env->ExceptionClear(); return reject("part array copy failed"); }
+        for (size_t i = 0; i < vertices[part].size(); i += STRIDE) {
+            for (size_t c = 0; c < STRIDE; ++c) {
+                float& v = vertices[part][i + c];
+                if (!std::isfinite(v)) return reject("non-finite part vertex");
+                if (c >= 6) v = std::max(0.f, std::min(1.f, v));
+            }
+            float& nx = vertices[part][i + 3];
+            float& ny = vertices[part][i + 4];
+            float& nz = vertices[part][i + 5];
+            const float n = std::sqrt(nx * nx + ny * ny + nz * nz);
+            if (!std::isfinite(n)) return reject("non-finite part normal");
+            if (n < 0.0001f) { nx = 0.f; ny = 1.f; nz = 0.f; }
+            else { nx /= n; ny /= n; nz /= n; }
+        }
+        indices[part].reserve(raw.size());
+        for (jint index : raw) {
+            if (index < 0 || static_cast<size_t>(index) >= count)
+                return reject("part index references a missing vertex");
+            indices[part].push_back(static_cast<uint32_t>(index));
+        }
+    }
+    fling::publishDefaultAvatarParts(std::move(vertices), std::move(indices), pivots);
+    __android_log_print(ANDROID_LOG_INFO, "RobadAvatar",
+                        "Bacon R6 articulated parts published: %zu vertices, %zu triangles, 7 parts.",
+                        totalVertices, totalIndices / 3);
     return JNI_TRUE;
 }
 

@@ -18,6 +18,12 @@ void publishDefaultAvatarMesh(std::vector<float> vertices,
                               std::vector<uint32_t> indices);
 bool copyDefaultAvatarMesh(std::vector<float>& vertices,
                            std::vector<uint32_t>& indices);
+void publishDefaultAvatarParts(std::array<std::vector<float>, 7> vertices,
+                               std::array<std::vector<uint32_t>, 7> indices,
+                               const std::array<float, 21>& pivots);
+bool copyDefaultAvatarParts(std::array<std::vector<float>, 7>& vertices,
+                            std::array<std::vector<uint32_t>, 7>& indices,
+                            std::array<float, 21>& pivots);
 void setDefaultAvatarGpuStatus(bool ready, const std::string& error);
 bool isDefaultAvatarGpuReady();
 std::string getDefaultAvatarGpuError();

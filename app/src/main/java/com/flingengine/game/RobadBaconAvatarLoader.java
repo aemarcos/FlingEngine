@@ -22,16 +22,23 @@ final class RobadBaconAvatarLoader {
     static final class MeshData {
         final float[] vertices;
         final int[] indices;
-        MeshData(float[] vertices, int[] indices) {
-            this.vertices = vertices;
-            this.indices = indices;
+        final float[][] partVertices;
+        final int[][] partIndices;
+        final float[] pivots;
+        MeshData(float[] vertices, int[] indices,
+                 float[][] partVertices, int[][] partIndices, float[] pivots) {
+            this.vertices = vertices; this.indices = indices;
+            this.partVertices = partVertices; this.partIndices = partIndices; this.pivots = pivots;
         }
     }
 
     private static final class Part {
+        final int meshIndex;
         final float[] positions;
         final int[] indices;
-        Part(float[] p, int[] i) { positions = p; indices = i; }
+        Part(int meshIndex, float[] p, int[] i) {
+            this.meshIndex = meshIndex; positions = p; indices = i;
+        }
     }
 
     private RobadBaconAvatarLoader() { }
@@ -103,61 +110,90 @@ final class RobadBaconAvatarLoader {
         }
         if (parts.isEmpty()) throw new IllegalArgumentException("No se encontraron mallas del avatar Bacon.");
 
+        if (parts.size() != 7) throw new IllegalArgumentException("Bacon R6 debe contener exactamente siete piezas articuladas.");
+        Part[] byMesh = new Part[7];
         int vertexTotal = 0, indexTotal = 0;
-        float minY = Float.POSITIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY;
-        for (Part part : parts) {
-            vertexTotal += part.positions.length / 3;
-            indexTotal += part.indices.length;
-            for (int i = 1; i < part.positions.length; i += 3) {
-                minY = Math.min(minY, part.positions[i]);
-                maxY = Math.max(maxY, part.positions[i]);
-            }
-        }
-        if (vertexTotal < 3 || vertexTotal > MAX_VERTICES || indexTotal < 3 || indexTotal > MAX_INDICES
-                || indexTotal % 3 != 0 || !(maxY > minY))
-            throw new IllegalArgumentException("Tamaño o topología del Bacon R6 fuera de los límites del motor.");
-
-        float height = maxY - minY;
-        float centerX = 0f, centerY = (minY + maxY) * 0.5f, centerZ = 0f;
-        float[] outVertices = new float[vertexTotal * FLOATS_PER_VERTEX];
-        int[] outIndices = new int[indexTotal];
-        int vertexBase = 0, indexBase = 0;
         float minX = Float.POSITIVE_INFINITY, maxX = Float.NEGATIVE_INFINITY;
+        float minY = Float.POSITIVE_INFINITY, maxY = Float.NEGATIVE_INFINITY;
         float minZ = Float.POSITIVE_INFINITY, maxZ = Float.NEGATIVE_INFINITY;
         for (Part part : parts) {
-            int count = part.positions.length / 3;
-            for (int i = 0; i < count; i++) {
-                float x = part.positions[i * 3], y = part.positions[i * 3 + 1], z = part.positions[i * 3 + 2];
-                minX = Math.min(minX, x); maxX = Math.max(maxX, x);
-                minZ = Math.min(minZ, z); maxZ = Math.max(maxZ, z);
-                int dst = (vertexBase + i) * FLOATS_PER_VERTEX;
-                outVertices[dst] = x;
-                outVertices[dst + 1] = y;
-                outVertices[dst + 2] = z;
+            if (part.meshIndex < 0 || part.meshIndex >= 7 || byMesh[part.meshIndex] != null)
+                throw new IllegalArgumentException("Bacon R6 tiene una asignación de malla duplicada o inválida.");
+            byMesh[part.meshIndex] = part;
+            vertexTotal += part.positions.length / 3;
+            indexTotal += part.indices.length;
+            for (int i = 0; i < part.positions.length; i += 3) {
+                minX = Math.min(minX, part.positions[i]); maxX = Math.max(maxX, part.positions[i]);
+                minY = Math.min(minY, part.positions[i + 1]); maxY = Math.max(maxY, part.positions[i + 1]);
+                minZ = Math.min(minZ, part.positions[i + 2]); maxZ = Math.max(maxZ, part.positions[i + 2]);
             }
-            for (int index : part.indices) outIndices[indexBase++] = vertexBase + index;
+        }
+        for (Part part : byMesh) if (part == null) throw new IllegalArgumentException("Falta una pieza del Bacon R6.");
+        if (vertexTotal < 3 || vertexTotal > MAX_VERTICES || indexTotal < 3 || indexTotal > MAX_INDICES ||
+                indexTotal % 3 != 0 || !(maxX > minX) || !(maxY > minY) || !(maxZ > minZ))
+            throw new IllegalArgumentException("Tamaño o topología del Bacon R6 fuera de los límites del motor.");
+
+        float centerX = (minX + maxX) * 0.5f, centerY = (minY + maxY) * 0.5f;
+        float centerZ = (minZ + maxZ) * 0.5f, scale = 1.85f / (maxY - minY);
+        float[] outVertices = new float[vertexTotal * FLOATS_PER_VERTEX];
+        int[] outIndices = new int[indexTotal];
+        float[][] splitVertices = new float[7][];
+        int[][] splitIndices = new int[7][];
+        int vertexBase = 0, indexBase = 0;
+
+        for (int meshIndex = 0; meshIndex < 7; meshIndex++) {
+            Part part = byMesh[meshIndex];
+            int count = part.positions.length / 3;
+            float[] meshVertices = new float[count * FLOATS_PER_VERTEX];
+            int[] meshIndices = part.indices.clone();
+            for (int i = 0; i < count; i++) {
+                float x = (part.positions[i * 3] - centerX) * scale;
+                float y = (part.positions[i * 3 + 1] - centerY) * scale;
+                float z = (part.positions[i * 3 + 2] - centerZ) * scale;
+                int p = i * FLOATS_PER_VERTEX;
+                meshVertices[p] = x; meshVertices[p + 1] = y; meshVertices[p + 2] = z;
+                float t = (y + 0.925f) / 1.85f;
+                float r, g, b;
+                if (t > 0.82f) { r = 0.34f; g = 0.18f; b = 0.08f; }
+                else if (t > 0.68f) { r = 0.93f; g = 0.72f; b = 0.52f; }
+                else if (t > 0.34f) { r = 1.f; g = 0.43f; b = 0.08f; }
+                else { r = 0.035f; g = 0.045f; b = 0.065f; }
+                meshVertices[p + 6] = r; meshVertices[p + 7] = g;
+                meshVertices[p + 8] = b; meshVertices[p + 9] = 1.f;
+            }
+            buildNormals(meshVertices, meshIndices);
+            splitVertices[meshIndex] = meshVertices;
+            splitIndices[meshIndex] = meshIndices;
+            System.arraycopy(meshVertices, 0, outVertices, vertexBase * FLOATS_PER_VERTEX, meshVertices.length);
+            for (int index : meshIndices) outIndices[indexBase++] = vertexBase + index;
             vertexBase += count;
         }
-        centerX = (minX + maxX) * 0.5f;
-        centerZ = (minZ + maxZ) * 0.5f;
-        float scale = 1.85f / height;
-        for (int i = 0; i < vertexTotal; i++) {
-            int p = i * FLOATS_PER_VERTEX;
-            float x = (outVertices[p] - centerX) * scale;
-            float y = (outVertices[p + 1] - centerY) * scale;
-            float z = (outVertices[p + 2] - centerZ) * scale;
-            outVertices[p] = x; outVertices[p + 1] = y; outVertices[p + 2] = z;
-            float t = (outVertices[p + 1] + 0.925f) / 1.85f;
-            float r, g, b;
-            if (t > 0.82f) { r = 0.34f; g = 0.18f; b = 0.08f; }       // Bacon hair
-            else if (t > 0.68f) { r = 0.93f; g = 0.72f; b = 0.52f; }  // Head/skin
-            else if (t > 0.34f) { r = 1.0f; g = 0.43f; b = 0.08f; }   // Orange torso
-            else { r = 0.035f; g = 0.045f; b = 0.065f; }               // Black legs
-            outVertices[p + 6] = r; outVertices[p + 7] = g;
-            outVertices[p + 8] = b; outVertices[p + 9] = 1f;
+
+        int[] pivotNodes = {
+                findNodeByName(nodes, "Head_06"), findNodeByName(nodes, "Hips_01"),
+                findNodeByName(nodes, "RightUpLeg_028"), findNodeByName(nodes, "RightShoulder_016"),
+                findNodeByName(nodes, "LeftUpLeg_023"), findNodeByName(nodes, "LeftShoulder_08"),
+                findNodeByName(nodes, "Head_06")
+        };
+        float[] pivots = new float[21];
+        for (int i = 0; i < pivotNodes.length; i++) {
+            float[] jointWorld = nodeWorld[pivotNodes[i]];
+            if (jointWorld == null) throw new IllegalArgumentException("Falta una articulación del Bacon R6.");
+            pivots[i * 3] = (jointWorld[12] - centerX) * scale;
+            pivots[i * 3 + 1] = (jointWorld[13] - centerY) * scale;
+            pivots[i * 3 + 2] = (jointWorld[14] - centerZ) * scale;
+            if (!finite(pivots[i * 3]) || !finite(pivots[i * 3 + 1]) || !finite(pivots[i * 3 + 2]))
+                throw new IllegalArgumentException("Pivote de articulación Bacon no finito.");
         }
-        buildNormals(outVertices, outIndices);
-        return new MeshData(outVertices, outIndices);
+        return new MeshData(outVertices, outIndices, splitVertices, splitIndices, pivots);
+    }
+
+    private static int findNodeByName(JSONArray nodes, String namePart) throws Exception {
+        for (int i = 0; i < nodes.length(); i++) {
+            JSONObject node = nodes.optJSONObject(i);
+            if (node != null && node.optString("name", "").contains(namePart)) return i;
+        }
+        throw new IllegalArgumentException("No se encontró el hueso Bacon: " + namePart);
     }
 
     private static JSONArray skinsArray(JSONObject doc) {
@@ -218,7 +254,7 @@ final class RobadBaconAvatarLoader {
                 } else {
                     transformPositions(positions, world);
                 }
-                if (indices.length >= 3) output.add(new Part(positions, indices));
+                if (indices.length >= 3) output.add(new Part(meshIndex, positions, indices));
             }
         }
         JSONArray children = node.optJSONArray("children");

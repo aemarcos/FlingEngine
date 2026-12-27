@@ -15,8 +15,8 @@ enum class AnimState {
 // then return control/animations to normal.
 class AnimationController {
 public:
-    explicit AnimationController(float stiffDurationSeconds = 3.0f,
-                                  float getUpDurationSeconds = 0.8f)
+    explicit AnimationController(float stiffDurationSeconds = 1.5f,
+                                  float getUpDurationSeconds = 0.48f)
         : stiffDuration_(stiffDurationSeconds), getUpDuration_(getUpDurationSeconds) {}
 
     void triggerFling() {

@@ -86,14 +86,21 @@ assert.match(loader, /positions = applySkin\([\s\S]*?transformPositions\(positio
 assert.match(loader, /buildNormals\(/);
 
 assert.match(activity, /RobadBaconAvatarLoader\.load\(this\)/);
-assert.match(activity, /nativeSetDefaultAvatar\(mesh\.vertices, mesh\.indices\)/);
+assert.match(activity, /nativeSetDefaultAvatarParts\(mesh\.partVertices, mesh\.partIndices, mesh\.pivots\)/);
+assert.match(loader, /findNodeByName\(nodes, "RightUpLeg_028"\)/);
+assert.match(loader, /findNodeByName\(nodes, "LeftShoulder_08"\)/);
+assert.match(loader, /new MeshData\(outVertices, outIndices, splitVertices, splitIndices, pivots\)/);
+assert.match(renderer, /copyDefaultAvatarParts\(partVertices, partIndices, pivots\)/);
+assert.match(renderer, /defaultAvatarPartRanges_\[part\]\.pivot/);
+assert.match(renderer, /character\.walkSwing\(\)/);
+assert.match(renderer, /Mat4::rotation\(\{1\.f, 0\.f, 0\.f\}, angles\[part\]\)/);
 assert.match(activity, /loadRobadDefaultAvatar\(\)/);
 
 // The renderer must retry GPU upload while the JNI mesh is not ready, then draw it.
 assert.match(renderer, /uploadDefaultAvatarMesh\(\);/);
 assert.match(renderer, /glBufferData\(GL_ARRAY_BUFFER/);
 assert.match(renderer, /glBufferData\(GL_ELEMENT_ARRAY_BUFFER/);
-assert.match(renderer, /glDrawElements\(GL_TRIANGLES, defaultAvatarIndexCount_, GL_UNSIGNED_INT, nullptr\)/);
+assert.match(renderer, /glDrawElements\(GL_TRIANGLES, range\.indexCount, GL_UNSIGNED_INT/);
 assert.match(renderer, /drawDefaultAvatar\(root\)/);
 const drawAvatarStart = renderer.indexOf('void Renderer::drawAvatar(');
 const drawAvatarEnd = renderer.indexOf('void Renderer::renderFrame(', drawAvatarStart);
@@ -126,4 +133,4 @@ assert.ok(baconDrawBody.includes("drawFaceDecal(root, {0.f, 0.85f, 0.f}"),
 assert.ok(!baconDrawBody.includes("rigidWorldMatrix()"),
   'Bacon R6 must not bypass the movement animation root');
 
-console.log('Robad Bacon R6 checks passed (GLB 2.0, 7 skinned meshes, 35 joints, JNI upload and GL draw path).');
+console.log('Robad Bacon R6 checks passed (7 independently animated GLB parts, joint pivots, JNI upload and GPU draw path).');
