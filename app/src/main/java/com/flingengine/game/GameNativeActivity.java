@@ -575,6 +575,7 @@ public class GameNativeActivity extends NativeActivity {
         } catch (Exception | UnsatisfiedLinkError error) {
             avatarLoadError = error.getClass().getSimpleName() + ": "
                     + (error.getMessage() == null ? "sin detalle adicional" : error.getMessage());
+            try { nativeClearDefaultAvatar(); } catch (UnsatisfiedLinkError ignored) { }
             Log.e("RobadAvatar", "Error real al leer/publicar Bacon R6. Se reintentará.", error);
             if (SystemClock.uptimeMillis() - joiningStartedAt < 60_000L) {
                 ui.removeCallbacks(avatarRetryRunnable);
