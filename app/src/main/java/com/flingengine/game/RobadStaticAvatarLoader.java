@@ -10,7 +10,7 @@ import java.util.List;
  *
  * This is deliberately a geometry-only avatar: it contains no skeleton,
  * animation clips, idle bob or gait animation.
- * Rounded parts and per-vertex colors keep the classic blue-and-orange look.
+ * Rounded parts and per-vertex colors keep the Bacon R6 orange-and-black look.
  */
 final class RobadStaticAvatarLoader {
     private static final int SUBDIVISIONS = 6;
@@ -34,7 +34,7 @@ final class RobadStaticAvatarLoader {
         // Head: smooth rounded cylinder-like block, without a face decal.
         builder.roundedBox(0f, 0.91f, 0f,
                 0.66f, 0.62f, 0.66f, 0.27f,
-                0.66f, 0.77f, 0.96f, 1f);
+                0.035f, 0.045f, 0.065f, 1f);
 
         // Bright orange torso.
         builder.roundedBox(0f, 0.12f, 0f,
