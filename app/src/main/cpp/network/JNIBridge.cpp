@@ -5,6 +5,7 @@
 #include <vector>
 #include <cstdint>
 #include <cstring>
+#include <string>
 #include <mutex>
 #include <algorithm>
 #include <cmath>
@@ -75,6 +76,9 @@ namespace {
 std::mutex g_defaultAvatarMutex;
 std::vector<float> g_defaultAvatarVertices;
 std::vector<uint32_t> g_defaultAvatarIndices;
+std::mutex g_defaultAvatarStatusMutex;
+bool g_defaultAvatarGpuReady = false;
+std::string g_defaultAvatarGpuError = "El motor 3D todavía no ha confirmado la carga de Bacon R6.";
 }
 
 void publishDefaultAvatarMesh(std::vector<float> vertices,
@@ -91,6 +95,22 @@ bool copyDefaultAvatarMesh(std::vector<float>& vertices,
     vertices = g_defaultAvatarVertices;
     indices = g_defaultAvatarIndices;
     return true;
+}
+
+void setDefaultAvatarGpuStatus(bool ready, const std::string& error) {
+    std::lock_guard<std::mutex> lock(g_defaultAvatarStatusMutex);
+    g_defaultAvatarGpuReady = ready;
+    g_defaultAvatarGpuError = error;
+}
+
+bool isDefaultAvatarGpuReady() {
+    std::lock_guard<std::mutex> lock(g_defaultAvatarStatusMutex);
+    return g_defaultAvatarGpuReady;
+}
+
+std::string getDefaultAvatarGpuError() {
+    std::lock_guard<std::mutex> lock(g_defaultAvatarStatusMutex);
+    return g_defaultAvatarGpuError;
 }
 
 namespace {
@@ -320,4 +340,15 @@ Java_com_flingengine_game_GameNativeActivity_nativeMurderAction(JNIEnv*, jclass)
     } else if (fling::g_gameChatClient && fling::g_gameChatClient->isConnected()) {
         fling::g_gameChatClient->send({fling::proto::MsgType::MurderAction, "tag"});
     }
+}
+
+extern "C" JNIEXPORT jboolean JNICALL
+Java_com_flingengine_game_GameNativeActivity_nativeIsDefaultAvatarReady(JNIEnv*, jclass) {
+    return fling::isDefaultAvatarGpuReady() ? JNI_TRUE : JNI_FALSE;
+}
+
+extern "C" JNIEXPORT jstring JNICALL
+Java_com_flingengine_game_GameNativeActivity_nativeGetDefaultAvatarError(JNIEnv* env, jclass) {
+    const std::string error = fling::getDefaultAvatarGpuError();
+    return env->NewStringUTF(error.c_str());
 }
