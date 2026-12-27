@@ -10,8 +10,10 @@ PUBLIC_PANEL_MODE="${ROBAD_PUBLIC_PANEL:-1}"
 PID_FILE="$ROOT/.robad-sidecar.pid"
 LOG_FILE="$ROOT/robad-platform-termux.log"
 TUNNEL_LOG_FILE="$ROOT/robad-public-panel-termux.log"
+NATIVE_LOG_FILE="$ROOT/robad-native-termux.log"
 PUBLIC_PANEL_URL_FILE="$ROOT/robad-public-panel.url"
 OWN_WEB=0
+NATIVE_PID=""
 TUNNEL_PID=""
 TUNNEL_URL=""
 
@@ -24,6 +26,10 @@ cleanup() {
   if [[ -n "$TUNNEL_PID" ]] && kill -0 "$TUNNEL_PID" 2>/dev/null; then
     kill "$TUNNEL_PID" 2>/dev/null || true
     wait "$TUNNEL_PID" 2>/dev/null || true
+  fi
+  if [[ -n "$NATIVE_PID" ]] && kill -0 "$NATIVE_PID" 2>/dev/null; then
+    kill "$NATIVE_PID" 2>/dev/null || true
+    wait "$NATIVE_PID" 2>/dev/null || true
   fi
   rm -f "$PUBLIC_PANEL_URL_FILE"
   if [[ "$OWN_WEB" == 1 && -f "$PID_FILE" ]]; then
@@ -173,6 +179,33 @@ fi
 
 validate_native_world_files || fail "Robad no generó correctamente los mundos nativos. No iniciaré el juego con mapas incorrectos."
 
+echo "=== Iniciando el servidor nativo y comprobando el puerto TCP $GAME_PORT ==="
+: > "$NATIVE_LOG_FILE"
+nohup bash "$GAME/start-server-termux.sh" "$GAME_PORT" >> "$NATIVE_LOG_FILE" 2>&1 < /dev/null &
+NATIVE_PID=$!
+
+NATIVE_READY=0
+for _ in $(seq 1 600); do
+  if ! kill -0 "$NATIVE_PID" 2>/dev/null; then
+    echo "El servidor nativo terminó antes de quedar disponible. Registro:"
+    tail -n 80 "$NATIVE_LOG_FILE" || true
+    fail "El servidor de partidas no pudo iniciar."
+  fi
+  if curl -fsS "http://127.0.0.1:$WEB_PORT/api/native-bridge/health" 2>/dev/null | grep -q '"reachable":true'; then
+    NATIVE_READY=1
+    break
+  fi
+  sleep 1
+done
+
+if [[ "$NATIVE_READY" != 1 ]]; then
+  echo "El servidor nativo no abrió el puerto $GAME_PORT. Últimas líneas del registro:"
+  tail -n 80 "$NATIVE_LOG_FILE" || true
+  fail "No se publicará Robad porque el servidor de partidas todavía no está listo."
+fi
+
+echo "Servidor TCP $GAME_PORT: ACTIVO y verificado."
+
 if [[ "$PUBLIC_PANEL_MODE" == "1" ]]; then
   echo "=== Publicando Robad API + Socket.IO WSS + puente TCP del juego mediante HTTPS ==="
   : > "$TUNNEL_LOG_FILE"
@@ -203,8 +236,7 @@ else
   echo
   echo "Robad Studio local: http://127.0.0.1:$WEB_PORT/studio"
 fi
+
 echo "Servidor de juego nativo: puerto TCP $GAME_PORT"
 echo "Mantén esta sesión de Termux abierta. CTRL+C detiene los servidores y el túnel."
-
-cd "$ROOT"
-bash "$GAME/start-server-termux.sh" "$GAME_PORT"
+wait "$NATIVE_PID"
