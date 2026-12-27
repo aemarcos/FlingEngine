@@ -417,6 +417,10 @@ private:
             springStrength = offlineMode ? 28.f : 22.f;
             tiltDamping = offlineMode ? 10.f : 8.f;
             yawDamping = 0.45f;
+            if (recentPartSupport) {
+                springStrength *= 1.15f;
+                tiltDamping *= 1.10f;
+            }
         } else if (state == AnimState::GettingUp) {
             springStrength = offlineMode ? 60.f : 49.f;
             tiltDamping = offlineMode ? 25.f : 21.f;

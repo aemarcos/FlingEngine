@@ -11,7 +11,7 @@ enum class AnimState {
 };
 
 // Drives which animation clip plays and how long the character stays "tiesa" (stiff)
-// after a Fling is triggered, per the user's spec: freeze for 3s, then stand up,
+// after a Fling is triggered: hold the body briefly, then stand up,
 // then return control/animations to normal.
 class AnimationController {
 public:

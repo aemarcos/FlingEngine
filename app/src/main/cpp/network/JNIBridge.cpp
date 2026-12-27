@@ -90,6 +90,9 @@ void publishDefaultAvatarMesh(std::vector<float> vertices,
         std::lock_guard<std::mutex> lock(g_defaultAvatarMutex);
         g_defaultAvatarVertices = std::move(vertices);
         g_defaultAvatarIndices = std::move(indices);
+        g_defaultAvatarPartVertices = {};
+        g_defaultAvatarPartIndices = {};
+        g_defaultAvatarPartPivots = {};
     }
     setDefaultAvatarGpuStatus(false,
             "Bacon R6 está publicado; esperando que OpenGL termine la carga en la GPU.");

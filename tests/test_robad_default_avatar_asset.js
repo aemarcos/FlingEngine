@@ -93,15 +93,15 @@ assert.match(loader, /new MeshData\(outVertices, outIndices, splitVertices, spli
 assert.match(renderer, /copyDefaultAvatarParts\(partVertices, partIndices, pivots\)/);
 assert.match(renderer, /defaultAvatarPartRanges_\[part\]\.pivot/);
 assert.match(renderer, /character\.walkSwing\(\)/);
-assert.match(renderer, /Mat4::rotation\(\{1\.f, 0\.f, 0\.f\}, angles\[part\]\)/);
+assert.match(renderer, /Mat4::rotation\(\{\s*1\.f,\s*0\.f,\s*0\.f\},\s*angles\[part\]\)/);
 assert.match(activity, /loadRobadDefaultAvatar\(\)/);
 
 // The renderer must retry GPU upload while the JNI mesh is not ready, then draw it.
 assert.match(renderer, /uploadDefaultAvatarMesh\(\);/);
 assert.match(renderer, /glBufferData\(GL_ARRAY_BUFFER/);
 assert.match(renderer, /glBufferData\(GL_ELEMENT_ARRAY_BUFFER/);
-assert.match(renderer, /glDrawElements\(GL_TRIANGLES, range\.indexCount, GL_UNSIGNED_INT/);
-assert.match(renderer, /drawDefaultAvatar\(root\)/);
+assert.match(renderer, /glDrawElements\(GL_TRIANGLES,\s*range\.indexCount,\s*GL_UNSIGNED_INT/);
+assert.match(renderer, /drawDefaultAvatar\(root,\s*character\)/);
 const drawAvatarStart = renderer.indexOf('void Renderer::drawAvatar(');
 const drawAvatarEnd = renderer.indexOf('void Renderer::renderFrame(', drawAvatarStart);
 assert.ok(drawAvatarStart >= 0 && drawAvatarEnd > drawAvatarStart, 'drawAvatar implementation must exist');
