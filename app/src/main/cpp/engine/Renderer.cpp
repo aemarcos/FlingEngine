@@ -780,11 +780,15 @@ void Renderer::drawAvatar(const Character& character, bool localPlayer) {
     // The join overlay remains visible until the real mesh is GPU-ready.
     if (!defaultAvatarVao_ || defaultAvatarIndexCount_ <= 0) return;
 
-    const Mat4 root = character.rigidWorldMatrix();
+    // Use the Character animation root so Bacon R6 receives the existing
+    // idle bob, walk bounce and torso sway instead of remaining perfectly rigid.
+    const Mat4 root = character.worldMatrix();
     drawDefaultAvatar(root);
-    drawFaceDecal(root, {0.f, 0.91f, 0.f}, 0.337f, {0.32f, 0.30f, 1.f});
+    // The face decal was sitting too close to the hairline; lower it slightly
+    // while keeping it attached to the same head-facing plane.
+    drawFaceDecal(root, {0.f, 0.85f, 0.f}, 0.337f, {0.32f, 0.30f, 1.f});
     drawDefaultAvatarTool(root, character);
-    if (localPlayer) drawAvatarAccessory(root, {0.f, 0.91f, 0.f});
+    if (localPlayer) drawAvatarAccessory(root, {0.f, 0.85f, 0.f});
 }
 
 void Renderer::renderFrame(const PhysicsWorld& world, const Character& character,

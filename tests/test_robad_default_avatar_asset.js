@@ -114,4 +114,16 @@ assert.match(activity, /BitmapFactory\.decodeByteArray\(pngBytes/);
 assert.match(activity, /face\.hasAlpha\(\)/);
 assert.match(renderer, /drawFaceDecal\(root/);
 
+
+const baconDrawStart = renderer.indexOf('void Renderer::drawAvatar(');
+const baconDrawEnd = renderer.indexOf('void Renderer::renderFrame(', baconDrawStart);
+assert.ok(baconDrawStart >= 0 && baconDrawEnd > baconDrawStart, 'Bacon draw path must exist');
+const baconDrawBody = renderer.slice(baconDrawStart, baconDrawEnd);
+assert.match(baconDrawBody, /character\\.worldMatrix\\(\\)/,
+  'Bacon R6 must use the existing idle/walk animation root');
+assert.match(baconDrawBody, /drawFaceDecal\\(root, \\{0\\.f, 0\\.85f, 0\\.f\\}/,
+  'Bacon face decal must be lowered slightly');
+assert.doesNotMatch(baconDrawBody, /rigidWorldMatrix\\(\\)/,
+  'Bacon R6 must not bypass the movement animation root');
+
 console.log('Robad Bacon R6 checks passed (GLB 2.0, 7 skinned meshes, 35 joints, JNI upload and GL draw path).');
