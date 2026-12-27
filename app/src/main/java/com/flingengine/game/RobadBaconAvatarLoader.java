@@ -152,7 +152,7 @@ final class RobadBaconAvatarLoader {
             if (t > 0.82f) { r = 0.34f; g = 0.18f; b = 0.08f; }       // Bacon hair
             else if (t > 0.68f) { r = 0.93f; g = 0.72f; b = 0.52f; }  // Head/skin
             else if (t > 0.34f) { r = 1.0f; g = 0.43f; b = 0.08f; }   // Orange torso
-            else { r = 0.12f; g = 0.28f; b = 0.72f; }                 // Blue legs
+            else { r = 0.035f; g = 0.045f; b = 0.065f; }               // Black legs
             outVertices[p + 6] = r; outVertices[p + 7] = g;
             outVertices[p + 8] = b; outVertices[p + 9] = 1f;
         }
