@@ -163,7 +163,10 @@ assert.match(character, /state == AnimState::Flinging/);
 assert.match(character, /springStrength = offlineMode \? 36\.f : 24\.f/);
 assert.match(character, /body\.orientation\.rotateVector\(worldUp\)/);
 const renderer = read('app/src/main/cpp/engine/Renderer.cpp');
-assert.match(renderer, /character\.rigidWorldMatrix\(\)/);
+// The Bacon R6 GLB must use the animated character root, not the
+// rigid-only root that intentionally removes idle and walking motion.
+assert.match(renderer, /character\.worldMatrix\(\)/);
+assert.match(renderer, /drawFaceDecal\(root, \{0\.f, 0\.85f, 0\.f\}/);
 assert.match(nativeMain, /gs\.player\.update\(gs\.flingSystem, gs\.world, dt, gs\.offlineMode\)/);
 assert.match(nativeMain, /isShiftLockTap/);
 assert.match(nativeMain, /advanceMovingBlocks\(dt\)/);
