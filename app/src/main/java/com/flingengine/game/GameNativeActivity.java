@@ -10,10 +10,7 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
-import android.graphics.Canvas;
 import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
@@ -75,9 +72,12 @@ public class GameNativeActivity extends NativeActivity {
     private TextView pauseSettingsTab;
     private TextView pauseHelpTab;
     private String pauseMenuSelectedPage = "people";
-    private final Map<String, Bitmap> pauseAvatarFaceCache = new HashMap<>();
-    private final Set<String> pauseAvatarFaceLoads = new HashSet<>();
-    private final ExecutorService pauseAvatarFaceIo = Executors.newFixedThreadPool(2);
+    private final Map<String, Bitmap> pauseAvatarThumbnailCache = new HashMap<>();
+    private final Set<String> pauseAvatarThumbnailLoads = new HashSet<>();
+    private final Set<String> pauseAvatarThumbnailRequests = new HashSet<>();
+    private final ExecutorService pauseAvatarThumbnailIo = Executors.newFixedThreadPool(2);
+    private volatile String avatarThumbnailDataUrl;
+    private boolean ownAvatarThumbnailRequested;
     private TextView voiceToggleButton;
     private TextView remoteAudioToggleButton;
     private TextView voiceStatusText;
@@ -213,6 +213,7 @@ public class GameNativeActivity extends NativeActivity {
     private static native void nativeMurderVote(String mapId);
     private static native void nativeMurderAction();
     private static native void nativeRegenerate();
+    private static native void nativeRequestAvatarThumbnail(String username, int shirtColorArgb, String cacheKey);
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -1711,21 +1712,24 @@ public class GameNativeActivity extends NativeActivity {
             rowParams.bottomMargin = dp(5);
             pauseRosterContainer.addView(row, rowParams);
 
+            String username = player.optString("username", "Jugador");
+            String shirtColorHex = player.optString("shirtColor", "#416E9C");
+            int shirtColorArgb = parseAvatarShirtColor(shirtColorHex);
+            String avatarThumbnailUrl = player.optString("avatarThumbnailUrl", "");
+            String avatarCacheKey = buildAvatarThumbnailCacheKey(player, username, shirtColorArgb, avatarThumbnailUrl);
+            boolean canCaptureOnThisDevice = offlineMode || localName.equalsIgnoreCase(username);
+
             FrameLayout avatarFrame = new FrameLayout(this);
-            avatarFrame.addView(new PauseRosterAvatarView(this,
-                    player.optString("shirtColor", "#416E9C"),
-                    player.optJSONObject("avatar") == null ? "classic3d" :
-                            player.optJSONObject("avatar").optString("kind", "classic3d")),
-                    new FrameLayout.LayoutParams(-1, -1));
-            ImageView face = new ImageView(this);
-            face.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            face.setContentDescription("Cara del avatar de " + player.optString("username", "jugador"));
-            face.setTag(player.optString("username", "jugador"));
-            FrameLayout.LayoutParams faceParams = new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-            faceParams.topMargin = dp(5);
-            avatarFrame.addView(face, faceParams);
-            row.addView(avatarFrame, new LinearLayout.LayoutParams(dp(50), dp(56)));
-            loadPauseAvatarFace(player.optString("faceUrl", ""), player.optString("username", "jugador"), face);
+            avatarFrame.setBackground(rounded(Color.WHITE, 0xFFFFB82E));
+            ImageView avatarImage = new ImageView(this);
+            avatarImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            avatarImage.setBackgroundColor(Color.WHITE);
+            avatarImage.setContentDescription("Captura 2D del avatar 3D de @" + username);
+            avatarImage.setTag(avatarCacheKey);
+            avatarFrame.addView(avatarImage, new FrameLayout.LayoutParams(-1, -1));
+            row.addView(avatarFrame, new LinearLayout.LayoutParams(dp(58), dp(64)));
+            loadPauseAvatarThumbnail(avatarThumbnailUrl, username, avatarCacheKey,
+                    shirtColorArgb, canCaptureOnThisDevice, avatarImage);
 
             LinearLayout details = new LinearLayout(this);
             details.setOrientation(LinearLayout.VERTICAL);
@@ -1733,7 +1737,6 @@ public class GameNativeActivity extends NativeActivity {
             LinearLayout.LayoutParams detailsParams = new LinearLayout.LayoutParams(0, -1, 1f);
             detailsParams.leftMargin = dp(10);
             row.addView(details, detailsParams);
-            String username = player.optString("username", "Jugador");
             String displayName = player.optString("displayName", username);
             TextView display = new TextView(this);
             display.setText(displayName + (localName.equalsIgnoreCase(username) ? "  ·  TÚ" : ""));
@@ -1763,34 +1766,76 @@ public class GameNativeActivity extends NativeActivity {
         }
     }
 
-    private void loadPauseAvatarFace(String facePath, String username, ImageView target) {
-        if (facePath == null || facePath.trim().isEmpty() || target == null
-                || presenceApiBase == null || presenceApiToken == null) return;
-        final String path = facePath.trim();
-        Bitmap cached = pauseAvatarFaceCache.get(path);
+    private int parseAvatarShirtColor(String value) {
+        try { return Color.parseColor(value); }
+        catch (Exception ignored) { return 0xFFF07824; }
+    }
+
+    private String buildAvatarThumbnailCacheKey(JSONObject player, String username,
+                                                  int shirtColorArgb, String thumbnailUrl) {
+        JSONObject avatar = player.optJSONObject("avatar");
+        String avatarSignature = avatar == null ? "classic" : avatar.toString();
+        if (thumbnailUrl == null || thumbnailUrl.trim().isEmpty()) {
+            // The startup capture and the local People row share one key, so
+            // the automatically generated image appears without a second render.
+            return username + "-" + Integer.toHexString(shirtColorArgb);
+        }
+        String signature = username.toLowerCase(java.util.Locale.ROOT) + "|" + avatarSignature
+                + "|" + Integer.toHexString(shirtColorArgb) + "|" + thumbnailUrl;
+        return username + "-" + Integer.toHexString(signature.hashCode());
+    }
+
+    private void requestAvatarThumbnail(String username, int shirtColorArgb, String cacheKey) {
+        if (username == null || username.trim().isEmpty() || cacheKey == null || cacheKey.isEmpty()
+                || pauseAvatarThumbnailCache.containsKey(cacheKey)
+                || !pauseAvatarThumbnailRequests.add(cacheKey)) return;
+        try {
+            String nativeUsername = username.replaceAll("[^A-Za-z0-9_]", "_");
+            if (nativeUsername.length() > 16) nativeUsername = nativeUsername.substring(0, 16);
+            nativeRequestAvatarThumbnail(nativeUsername, shirtColorArgb, cacheKey);
+        } catch (UnsatisfiedLinkError | RuntimeException error) {
+            pauseAvatarThumbnailRequests.remove(cacheKey);
+            Log.w("RobadPauseMenu", "No se pudo solicitar la captura 3D de @" + username, error);
+        }
+    }
+
+    private void loadPauseAvatarThumbnail(String imagePath, String username, String cacheKey,
+                                          int shirtColorArgb, boolean canCaptureHere, ImageView target) {
+        if (target == null || cacheKey == null || cacheKey.isEmpty()) return;
+        Bitmap cached = pauseAvatarThumbnailCache.get(cacheKey);
         if (cached != null && !cached.isRecycled()) {
             target.setImageBitmap(cached);
             return;
         }
-        if (!pauseAvatarFaceLoads.add(path)) return;
+        if (imagePath == null || imagePath.trim().isEmpty()) {
+            if (canCaptureHere) requestAvatarThumbnail(username, shirtColorArgb, cacheKey);
+            return;
+        }
+        final String path = imagePath.trim();
+        final String loadKey = cacheKey;
+        if (!pauseAvatarThumbnailLoads.add(loadKey)) return;
         try {
-            pauseAvatarFaceIo.execute(() -> {
+            pauseAvatarThumbnailIo.execute(() -> {
                 Bitmap decoded = null;
                 HttpURLConnection connection = null;
                 try {
                     URL base = new URL(presenceApiBase);
                     URL imageUrl = new URL(base, path);
                     if (!base.getHost().equalsIgnoreCase(imageUrl.getHost())
-                            || !("https".equalsIgnoreCase(imageUrl.getProtocol())
-                            || "http".equalsIgnoreCase(imageUrl.getProtocol()))) {
-                        throw new IllegalArgumentException("La imagen del avatar no pertenece al servidor Robad.");
+                            || base.getPort() != imageUrl.getPort()
+                            || !java.util.Objects.equals(base.getProtocol(), imageUrl.getProtocol())) {
+                        throw new IllegalArgumentException("La captura no pertenece al servidor Robad.");
                     }
                     connection = (HttpURLConnection) imageUrl.openConnection();
-                    connection.setConnectTimeout(3500);
-                    connection.setReadTimeout(4500);
-                    connection.setUseCaches(true);
-                    connection.setRequestProperty("Accept", "image/png,image/webp,image/jpeg");
+                    connection.setConnectTimeout(4000);
+                    connection.setReadTimeout(5000);
+                    connection.setUseCaches(false);
+                    connection.setRequestProperty("Accept", "image/png");
                     connection.setRequestProperty("Authorization", "Bearer " + presenceApiToken);
+                    int status = connection.getResponseCode();
+                    if (status != HttpURLConnection.HTTP_OK) {
+                        throw new IllegalStateException("El servidor no tiene una captura disponible (HTTP " + status + ").");
+                    }
                     try (InputStream input = connection.getInputStream();
                          ByteArrayOutputStream output = new ByteArrayOutputStream()) {
                         byte[] buffer = new byte[2048];
@@ -1798,80 +1843,94 @@ public class GameNativeActivity extends NativeActivity {
                         int total = 0;
                         while ((count = input.read(buffer)) != -1) {
                             total += count;
-                            if (total > 512 * 1024) throw new IllegalStateException("Imagen de cara demasiado grande.");
+                            if (total > 400 * 1024) throw new IllegalStateException("La captura 3D supera el tamaño permitido.");
                             output.write(buffer, 0, count);
                         }
                         byte[] bytes = output.toByteArray();
                         decoded = BitmapFactory.decodeByteArray(bytes, 0, bytes.length);
                     }
+                    if (decoded == null || decoded.getWidth() != 160 || decoded.getHeight() != 216) {
+                        if (decoded != null && !decoded.isRecycled()) decoded.recycle();
+                        decoded = null;
+                        throw new IllegalStateException("La imagen recibida no tiene el formato de captura de Robad.");
+                    }
                 } catch (Exception error) {
-                    Log.w("RobadPauseMenu", "No se pudo cargar la cara de @" + username, error);
+                    Log.w("RobadPauseMenu", "No se pudo cargar la captura de @" + username, error);
                 } finally {
                     if (connection != null) connection.disconnect();
                 }
                 final Bitmap image = decoded;
                 ui.post(() -> {
-                    pauseAvatarFaceLoads.remove(path);
-                    if (image == null || isFinishing()) return;
-                    pauseAvatarFaceCache.put(path, image);
+                    pauseAvatarThumbnailLoads.remove(loadKey);
+                    if (image == null || isFinishing()) {
+                        if (canCaptureHere) requestAvatarThumbnail(username, shirtColorArgb, cacheKey);
+                        return;
+                    }
+                    pauseAvatarThumbnailCache.put(loadKey, image);
                     Object tag = target.getTag();
-                    if (tag instanceof String && username.equals(tag)) target.setImageBitmap(image);
+                    if (tag instanceof String && loadKey.equals(tag)) target.setImageBitmap(image);
                 });
             });
         } catch (java.util.concurrent.RejectedExecutionException ignored) {
-            pauseAvatarFaceLoads.remove(path);
+            pauseAvatarThumbnailLoads.remove(loadKey);
+            if (canCaptureHere) requestAvatarThumbnail(username, shirtColorArgb, cacheKey);
         }
     }
 
-    private final class PauseRosterAvatarView extends View {
-        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        private final int shirtColor;
-        private final boolean custom3d;
-
-        PauseRosterAvatarView(android.content.Context context, String color, String kind) {
-            super(context);
-            int parsed;
-            try { parsed = Color.parseColor(color); }
-            catch (Exception ignored) { parsed = 0xFF416E9C; }
-            shirtColor = parsed;
-            custom3d = "avatar3d".equalsIgnoreCase(kind);
-        }
-
-        @Override protected void onDraw(Canvas canvas) {
-            super.onDraw(canvas);
-            float w = getWidth();
-            float h = getHeight();
-            float sx = w / 50f;
-            float sy = h / 56f;
-            canvas.save();
-            canvas.scale(sx, sy);
-            paint.setColor(0xFF121C28);
-            canvas.drawRoundRect(new RectF(0, 0, 50, 56), 8, 8, paint);
-            paint.setColor(0xFF9D7558);
-            canvas.drawCircle(25, 16, 10, paint);
-            paint.setColor(0xFF25201E);
-            canvas.drawArc(new RectF(15, 5, 35, 22), 180, 180, true, paint);
-            paint.setColor(shirtColor);
-            canvas.drawRoundRect(new RectF(13, 28, 37, 48), 5, 5, paint);
-            canvas.drawRoundRect(new RectF(7, 30, 14, 46), 3, 3, paint);
-            canvas.drawRoundRect(new RectF(36, 30, 43, 46), 3, 3, paint);
-            paint.setColor(0xFF1F2A37);
-            canvas.drawRoundRect(new RectF(15, 46, 23, 54), 2, 2, paint);
-            canvas.drawRoundRect(new RectF(27, 46, 35, 54), 2, 2, paint);
-            paint.setColor(Color.WHITE);
-            canvas.drawCircle(21, 16, 1.5f, paint);
-            canvas.drawCircle(29, 16, 1.5f, paint);
-            paint.setColor(0xFF39261F);
-            canvas.drawRect(22, 21, 28, 22, paint);
-            if (custom3d) {
-                paint.setColor(0xFFFFB82E);
-                paint.setStyle(Paint.Style.STROKE);
-                paint.setStrokeWidth(1.5f);
-                canvas.drawRoundRect(new RectF(1, 1, 49, 55), 8, 8, paint);
-                paint.setStyle(Paint.Style.FILL);
+    /** Receives bottom-up RGBA pixels captured by the live GLES3 Bacon R6 renderer. */
+    public void onAvatarThumbnailReady(String cacheKey, String username, byte[] rgba, int width, int height) {
+        if (cacheKey == null || cacheKey.isEmpty()) return;
+        ui.post(() -> {
+            pauseAvatarThumbnailRequests.remove(cacheKey);
+            if (rgba == null || width != 160 || height != 216 || rgba.length != width * height * 4) return;
+            int[] argb = new int[width * height];
+            for (int y = 0; y < height; ++y) {
+                int sourceY = height - 1 - y;
+                for (int x = 0; x < width; ++x) {
+                    int offset = (sourceY * width + x) * 4;
+                    int red = rgba[offset] & 0xff;
+                    int green = rgba[offset + 1] & 0xff;
+                    int blue = rgba[offset + 2] & 0xff;
+                    int alpha = rgba[offset + 3] & 0xff;
+                    argb[y * width + x] = Color.argb(alpha, red, green, blue);
+                }
             }
-            canvas.restore();
-        }
+            Bitmap bitmap = Bitmap.createBitmap(argb, width, height, Bitmap.Config.ARGB_8888);
+            pauseAvatarThumbnailCache.put(cacheKey, bitmap);
+            if (pauseRosterContainer != null) {
+                View target = pauseRosterContainer.findViewWithTag(cacheKey);
+                if (target instanceof ImageView) ((ImageView) target).setImageBitmap(bitmap);
+            }
+
+            String intentName = getIntent().getStringExtra("player_name");
+            if (username != null && intentName != null && username.equalsIgnoreCase(intentName)
+                    && !offlineMode && presenceApiBase != null && presenceApiToken != null) {
+                try {
+                    pauseAvatarThumbnailIo.execute(() -> {
+                        try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+                            if (!bitmap.compress(Bitmap.CompressFormat.PNG, 100, output)) return;
+                            String dataUrl = "data:image/png;base64," + Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP);
+                            avatarThumbnailDataUrl = dataUrl;
+                            reportGamePresence(true);
+                        } catch (Exception error) {
+                            Log.w("RobadPauseMenu", "No se pudo preparar la captura para compartirla", error);
+                        }
+                    });
+                } catch (java.util.concurrent.RejectedExecutionException ignored) { }
+            }
+        });
+    }
+
+    private void requestOwnAvatarThumbnail() {
+        if (ownAvatarThumbnailRequested || isFinishing()) return;
+        String username = getIntent().getStringExtra("player_name");
+        if (username == null || username.trim().isEmpty()) username = offlineMode ? "Invitado" : "Jugador";
+        if (username.length() < 3 || username.length() > 16) return;
+        String shirtColor = getIntent().getStringExtra("shirt_color");
+        int color = parseAvatarShirtColor(shirtColor == null ? "#F07824" : shirtColor);
+        String key = username + "-" + Integer.toHexString(color);
+        ownAvatarThumbnailRequested = true;
+        requestAvatarThumbnail(username, color, key);
     }
 
     /** Robad's own in-game chat surface; it is not an Android AlertDialog. */
@@ -2304,6 +2363,10 @@ public class GameNativeActivity extends NativeActivity {
                     if (playing) {
                         body.put("gameTitle", gameTitle);
                         body.put("instanceId", presenceInstanceId);
+                        String thumbnail = avatarThumbnailDataUrl;
+                        if (thumbnail != null && !thumbnail.isEmpty()) {
+                            body.put("avatarThumbnailDataUrl", thumbnail);
+                        }
                     }
                     JSONObject result = RobadApiClient.request(base, "/api/me/presence", "POST", body, token);
                     if (playing) {
@@ -2501,6 +2564,7 @@ public class GameNativeActivity extends NativeActivity {
             accessoryLoadStarted = true;
             ui.postDelayed(this::loadEquippedAvatarAccessory, 600L);
         }
+        ui.postDelayed(this::requestOwnAvatarThumbnail, 1500L);
         long elapsed = SystemClock.uptimeMillis() - joiningStartedAt;
         long minimumDisplay = 2100L;
         long delay = Math.max(0L, minimumDisplay - elapsed);
@@ -2672,9 +2736,10 @@ public class GameNativeActivity extends NativeActivity {
         if (voiceChat != null) voiceChat.close();
         try { nativeClearAvatarAccessory(); } catch (UnsatisfiedLinkError ignored) { }
         presenceIo.shutdown();
-        pauseAvatarFaceIo.shutdownNow();
-        pauseAvatarFaceCache.clear();
-        pauseAvatarFaceLoads.clear();
+        pauseAvatarThumbnailIo.shutdownNow();
+        pauseAvatarThumbnailCache.clear();
+        pauseAvatarThumbnailLoads.clear();
+        pauseAvatarThumbnailRequests.clear();
         if (chatHudDialog != null && chatHudDialog.isShowing()) chatHudDialog.dismiss();
         if (gameChatDialog != null && gameChatDialog.isShowing()) gameChatDialog.dismiss();
         if (pauseMenuDialog != null && pauseMenuDialog.isShowing()) pauseMenuDialog.dismiss();

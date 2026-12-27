@@ -27,4 +27,12 @@ bool copyDefaultAvatarParts(std::array<std::vector<float>, 7>& vertices,
 void setDefaultAvatarGpuStatus(bool ready, const std::string& error);
 bool isDefaultAvatarGpuReady();
 std::string getDefaultAvatarGpuError();
+
+struct AvatarThumbnailRequest {
+    std::string cacheKey;
+    std::string username;
+    uint32_t shirtColorArgb = 0xFF416E9Cu;
+};
+void enqueueAvatarThumbnailRequest(const AvatarThumbnailRequest& request);
+bool popAvatarThumbnailRequest(AvatarThumbnailRequest& request);
 }

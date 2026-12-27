@@ -25,6 +25,7 @@
 #include "physics/CharacterCollision.h"
 #include "network/NetClient.h"
 #include "network/GameChatBridge.h"
+#include "engine/AvatarAccessoryBridge.h"
 
 #define LOG_TAG "FlingMain"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -232,6 +233,47 @@ void callActivityString(android_app* app, const char* methodName, const std::str
         }
     }
     clearJniException(env);
+    env->DeleteLocalRef(cls);
+}
+
+void callActivityAvatarThumbnail(android_app* app, const std::string& cacheKey,
+                                  const std::string& username,
+                                  const std::vector<uint8_t>& rgba, int width, int height) {
+    if (!app || !app->activity || !app->activity->vm) return;
+    ScopedJniEnv scope(app->activity->vm);
+    JNIEnv* env = scope.get();
+    if (!env) return;
+
+    jobject activity = app->activity->clazz;
+    jclass cls = activity ? env->GetObjectClass(activity) : nullptr;
+    if (!cls) { clearJniException(env); return; }
+    jmethodID method = env->GetMethodID(cls, "onAvatarThumbnailReady",
+            "(Ljava/lang/String;Ljava/lang/String;[BII)V");
+    if (!method) {
+        LOGW("JNI activity callback not found: onAvatarThumbnailReady");
+        clearJniException(env);
+        env->DeleteLocalRef(cls);
+        return;
+    }
+
+    jstring jCacheKey = env->NewStringUTF(cacheKey.c_str());
+    jstring jUsername = env->NewStringUTF(username.c_str());
+    const size_t maxBytes = 256u * 320u * 4u;
+    const bool validPixels = !rgba.empty() && rgba.size() <= maxBytes &&
+            width > 0 && height > 0 && rgba.size() == static_cast<size_t>(width) * height * 4u;
+    jbyteArray pixels = env->NewByteArray(validPixels ? static_cast<jsize>(rgba.size()) : 0);
+    if (pixels && validPixels) {
+        env->SetByteArrayRegion(pixels, 0, static_cast<jsize>(rgba.size()),
+                reinterpret_cast<const jbyte*>(rgba.data()));
+    }
+    if (jCacheKey && jUsername && pixels) {
+        env->CallVoidMethod(activity, method, jCacheKey, jUsername, pixels,
+                validPixels ? width : 0, validPixels ? height : 0);
+    }
+    clearJniException(env);
+    if (jCacheKey) env->DeleteLocalRef(jCacheKey);
+    if (jUsername) env->DeleteLocalRef(jUsername);
+    if (pixels) env->DeleteLocalRef(pixels);
     env->DeleteLocalRef(cls);
 }
 
@@ -2475,6 +2517,30 @@ void android_main(struct android_app* app) {
                                 gs.sheriffShotTimer > 0.f ? &gs.sheriffShotTo : nullptr,
                                 gs.sheriffShotTimer,
                                 gs.camera.shiftLockEnabled());
+
+        // Avatar thumbnails are rendered on this same thread so the EGL context
+        // remains current. Each player's own device uploads its authentic 3D pose.
+        AvatarThumbnailRequest thumbnailRequest;
+        if (gs.worldLoaded && isDefaultAvatarGpuReady() &&
+                popAvatarThumbnailRequest(thumbnailRequest)) {
+            const uint32_t color = thumbnailRequest.shirtColorArgb;
+            const Vec3 shirtColor{
+                static_cast<float>((color >> 16) & 0xffu) / 255.f,
+                static_cast<float>((color >> 8) & 0xffu) / 255.f,
+                static_cast<float>(color & 0xffu) / 255.f
+            };
+            Character avatarPreview;
+            avatarPreview.playerName = thumbnailRequest.username;
+            avatarPreview.resetToSpawn({0.f, 0.90f, 0.f});
+            avatarPreview.facingYaw = 0.f;
+            std::vector<uint8_t> thumbnailRgba;
+            const bool rendered = gs.renderer.renderAvatarThumbnail(
+                    avatarPreview, shirtColor, 160, 216, thumbnailRgba);
+            if (!rendered) thumbnailRgba.clear();
+            callActivityAvatarThumbnail(app, thumbnailRequest.cacheKey,
+                    thumbnailRequest.username, thumbnailRgba,
+                    rendered ? 160 : 0, rendered ? 216 : 0);
+        }
         // Let the first real 3D frame reach the screen before hiding the
         // full-screen Java join card. Java enforces its minimum display time.
         if (!joinReadyNotified && gs.worldLoaded && joinElapsedSeconds >= 1.85f) {

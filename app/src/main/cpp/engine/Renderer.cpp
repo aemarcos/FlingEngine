@@ -569,7 +569,8 @@ void Renderer::uploadDefaultAvatarMesh() {
     LOGI("Bacon R6 articulated mesh ready: %zu vertices, %zu triangles, 7 pieces.",totalVertices,totalIndices/3);
 }
 
-void Renderer::drawDefaultAvatar(const Mat4& root, const Character& character) {
+void Renderer::drawDefaultAvatar(const Mat4& root, const Character& character,
+                                 const Vec3* torsoColorOverride) {
     if (!defaultAvatarVao_ || defaultAvatarIndexCount_ <= 0) return;
     shader_.use();
     glUniformMatrix4fv(shader_.uniformLocation("uView"),1,GL_FALSE,currentView_.m);
@@ -602,6 +603,14 @@ void Renderer::drawDefaultAvatar(const Mat4& root, const Character& character) {
     for(size_t part=0;part<7;++part){
         const AvatarPartRange& range=defaultAvatarPartRanges_[part];
         if(range.indexCount<=0)continue;
+        if (torsoColorOverride && part == 1) {
+            glUniform1f(shader_.uniformLocation("uUseVertexColor"), 0.f);
+            glUniform3f(shader_.uniformLocation("uColor"), torsoColorOverride->x,
+                        torsoColorOverride->y, torsoColorOverride->z);
+        } else {
+            glUniform1f(shader_.uniformLocation("uUseVertexColor"), 1.f);
+            glUniform3f(shader_.uniformLocation("uColor"), 1.f, 1.f, 1.f);
+        }
         Mat4 model=root;
         if(std::fabs(angles[part])>1e-5f){
             model=Mat4::multiply(model,Mat4::translation(range.pivot));
@@ -798,6 +807,158 @@ void Renderer::drawAvatar(const Character& character, bool localPlayer) {
     drawFaceDecal(root, {0.f, 0.72f, 0.f}, 0.337f, {0.32f, 0.30f, 1.f});
     drawDefaultAvatarTool(root, character);
     if (localPlayer) drawAvatarAccessory(root, {0.f, 0.85f, 0.f});
+}
+
+bool Renderer::renderAvatarThumbnail(const Character& avatar, const Vec3& shirtColor,
+                                      int width, int height, std::vector<uint8_t>& rgba) {
+    rgba.clear();
+    if (display_ == EGL_NO_DISPLAY || surface_ == EGL_NO_SURFACE ||
+        context_ == EGL_NO_CONTEXT || eglGetCurrentContext() != context_) return false;
+    width = std::clamp(width, 64, 256);
+    height = std::clamp(height, 96, 320);
+
+    uploadDefaultAvatarMesh();
+    uploadNoobFaceTexture();
+    if (!defaultAvatarVao_ || defaultAvatarIndexCount_ <= 0) return false;
+
+    const Mat4 savedView = currentView_;
+    const Mat4 savedProjection = currentProjection_;
+    const Vec3 savedCameraPosition = currentCameraPosition_;
+    GLint previousFramebuffer = 0;
+    GLint previousTexture = 0;
+    GLint previousRenderbuffer = 0;
+    GLint previousActiveTexture = GL_TEXTURE0;
+    GLint previousViewport[4]{};
+    GLint previousPackAlignment = 4;
+    GLfloat previousClearColor[4]{};
+    GLfloat previousClearDepth = 1.f;
+    GLboolean previousDepthMask = GL_TRUE;
+    GLboolean previousColorMask[4] = {GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE};
+    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &previousFramebuffer);
+    glGetIntegerv(GL_TEXTURE_BINDING_2D, &previousTexture);
+    glGetIntegerv(GL_RENDERBUFFER_BINDING, &previousRenderbuffer);
+    glGetIntegerv(GL_ACTIVE_TEXTURE, &previousActiveTexture);
+    glGetIntegerv(GL_VIEWPORT, previousViewport);
+    glGetIntegerv(GL_PACK_ALIGNMENT, &previousPackAlignment);
+    glGetFloatv(GL_COLOR_CLEAR_VALUE, previousClearColor);
+    glGetFloatv(GL_DEPTH_CLEAR_VALUE, &previousClearDepth);
+    glGetBooleanv(GL_DEPTH_WRITEMASK, &previousDepthMask);
+    glGetBooleanv(GL_COLOR_WRITEMASK, previousColorMask);
+    const GLboolean previousDepth = glIsEnabled(GL_DEPTH_TEST);
+    const GLboolean previousBlend = glIsEnabled(GL_BLEND);
+    const GLboolean previousCull = glIsEnabled(GL_CULL_FACE);
+    const GLboolean previousScissor = glIsEnabled(GL_SCISSOR_TEST);
+
+    auto restoreState = [&]() {
+        glBindFramebuffer(GL_FRAMEBUFFER, static_cast<GLuint>(previousFramebuffer));
+        glBindRenderbuffer(GL_RENDERBUFFER, static_cast<GLuint>(previousRenderbuffer));
+        glActiveTexture(static_cast<GLenum>(previousActiveTexture));
+        glBindTexture(GL_TEXTURE_2D, static_cast<GLuint>(previousTexture));
+        glViewport(previousViewport[0], previousViewport[1], previousViewport[2], previousViewport[3]);
+        glPixelStorei(GL_PACK_ALIGNMENT, previousPackAlignment);
+        glClearColor(previousClearColor[0], previousClearColor[1], previousClearColor[2], previousClearColor[3]);
+        glClearDepthf(static_cast<GLfloat>(previousClearDepth));
+        glDepthMask(previousDepthMask);
+        glColorMask(previousColorMask[0], previousColorMask[1], previousColorMask[2], previousColorMask[3]);
+        if (previousDepth) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
+        if (previousBlend) glEnable(GL_BLEND); else glDisable(GL_BLEND);
+        if (previousCull) glEnable(GL_CULL_FACE); else glDisable(GL_CULL_FACE);
+        if (previousScissor) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST);
+        currentView_ = savedView;
+        currentProjection_ = savedProjection;
+        currentCameraPosition_ = savedCameraPosition;
+        shader_.use();
+        shader_.setMat4("uView", currentView_.m);
+        shader_.setMat4("uProj", currentProjection_.m);
+        shader_.setVec3("uCameraPos", currentCameraPosition_.x,
+                        currentCameraPosition_.y, currentCameraPosition_.z);
+        glUniform1f(shader_.uniformLocation("uUseVertexColor"), 0.f);
+    };
+
+    if (!avatarThumbnailFramebuffer_ || avatarThumbnailWidth_ != width ||
+            avatarThumbnailHeight_ != height) {
+        if (avatarThumbnailFramebuffer_) glDeleteFramebuffers(1, &avatarThumbnailFramebuffer_);
+        if (avatarThumbnailTexture_) glDeleteTextures(1, &avatarThumbnailTexture_);
+        if (avatarThumbnailDepth_) glDeleteRenderbuffers(1, &avatarThumbnailDepth_);
+        avatarThumbnailFramebuffer_ = avatarThumbnailTexture_ = avatarThumbnailDepth_ = 0;
+
+        glGenTextures(1, &avatarThumbnailTexture_);
+        glBindTexture(GL_TEXTURE_2D, avatarThumbnailTexture_);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA8, width, height, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr);
+
+        glGenRenderbuffers(1, &avatarThumbnailDepth_);
+        glBindRenderbuffer(GL_RENDERBUFFER, avatarThumbnailDepth_);
+        glRenderbufferStorage(GL_RENDERBUFFER, GL_DEPTH_COMPONENT16, width, height);
+
+        glGenFramebuffers(1, &avatarThumbnailFramebuffer_);
+        glBindFramebuffer(GL_FRAMEBUFFER, avatarThumbnailFramebuffer_);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D,
+                               avatarThumbnailTexture_, 0);
+        glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER,
+                                  avatarThumbnailDepth_);
+        const GLenum frameStatus = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+        restoreState();
+        if (frameStatus != GL_FRAMEBUFFER_COMPLETE) {
+            LOGE("Avatar thumbnail framebuffer incomplete: 0x%04x", frameStatus);
+            if (avatarThumbnailFramebuffer_) glDeleteFramebuffers(1, &avatarThumbnailFramebuffer_);
+            if (avatarThumbnailTexture_) glDeleteTextures(1, &avatarThumbnailTexture_);
+            if (avatarThumbnailDepth_) glDeleteRenderbuffers(1, &avatarThumbnailDepth_);
+            avatarThumbnailFramebuffer_ = avatarThumbnailTexture_ = avatarThumbnailDepth_ = 0;
+            return false;
+        }
+        avatarThumbnailWidth_ = width;
+        avatarThumbnailHeight_ = height;
+    }
+
+    // A portrait 3/4 view, slightly above eye level, matching the reference image.
+    const Vec3 cameraPosition{1.18f, 2.20f, 3.72f};
+    const Vec3 focus{0.f, 0.91f, 0.f};
+    currentView_ = Mat4::lookAt(cameraPosition, focus, {0.f, 1.f, 0.f});
+    currentProjection_ = Mat4::perspective(0.58f,
+            static_cast<float>(width) / static_cast<float>(height), 0.1f, 24.f);
+    currentCameraPosition_ = cameraPosition;
+
+    glBindFramebuffer(GL_FRAMEBUFFER, avatarThumbnailFramebuffer_);
+    glViewport(0, 0, width, height);
+    glDisable(GL_SCISSOR_TEST);
+    glDisable(GL_BLEND);
+    glDisable(GL_CULL_FACE);
+    glEnable(GL_DEPTH_TEST);
+    glDepthMask(GL_TRUE);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glClearColor(1.f, 1.f, 1.f, 1.f);
+    glClearDepthf(1.f);
+    glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
+
+    shader_.use();
+    shader_.setMat4("uView", currentView_.m);
+    shader_.setMat4("uProj", currentProjection_.m);
+    shader_.setVec3("uCameraPos", cameraPosition.x, cameraPosition.y, cameraPosition.z);
+    Character preview;
+    preview.playerName = avatar.playerName;
+    preview.resetToSpawn({0.f, 0.90f, 0.f});
+    preview.facingYaw = 0.f;
+    const Mat4 root = preview.worldMatrix();
+    drawDefaultAvatar(root, preview, &shirtColor);
+    drawFaceDecal(root, {0.f, 0.72f, 0.f}, 0.337f, {0.32f, 0.30f, 1.f});
+    drawAvatarAccessory(root, {0.f, 0.85f, 0.f});
+
+    rgba.resize(static_cast<size_t>(width) * static_cast<size_t>(height) * 4u);
+    glPixelStorei(GL_PACK_ALIGNMENT, 1);
+    glFinish();
+    glReadPixels(0, 0, width, height, GL_RGBA, GL_UNSIGNED_BYTE, rgba.data());
+    const GLenum readError = glGetError();
+    restoreState();
+    if (readError != GL_NO_ERROR) {
+        LOGE("Avatar thumbnail glReadPixels failed: 0x%04x", readError);
+        rgba.clear();
+        return false;
+    }
+    return true;
 }
 
 void Renderer::renderFrame(const PhysicsWorld& world, const Character& character,
@@ -1159,6 +1320,9 @@ void Renderer::shutdown() {
         if (faceVbo_) glDeleteBuffers(1, &faceVbo_);
         if (faceVao_) glDeleteVertexArrays(1, &faceVao_);
         if (faceProgram_) glDeleteProgram(faceProgram_);
+        if (avatarThumbnailFramebuffer_) glDeleteFramebuffers(1, &avatarThumbnailFramebuffer_);
+        if (avatarThumbnailTexture_) glDeleteTextures(1, &avatarThumbnailTexture_);
+        if (avatarThumbnailDepth_) glDeleteRenderbuffers(1, &avatarThumbnailDepth_);
         eglMakeCurrent(display_, EGL_NO_SURFACE, EGL_NO_SURFACE, EGL_NO_CONTEXT);
     } else {
         // Destroying the EGL context releases its GL resources. Clear stale C++
@@ -1179,6 +1343,8 @@ void Renderer::shutdown() {
     uiColorLoc_ = faceModelLoc_ = faceViewLoc_ = faceProjLoc_ = faceSamplerLoc_ = -1;
     faceTexturePixels_.clear();
     faceTextureWidth_ = faceTextureHeight_ = 0;
+    avatarThumbnailFramebuffer_ = avatarThumbnailTexture_ = avatarThumbnailDepth_ = 0;
+    avatarThumbnailWidth_ = avatarThumbnailHeight_ = 0;
 
     if (display_ != EGL_NO_DISPLAY) {
         if (surface_ != EGL_NO_SURFACE) eglDestroySurface(display_, surface_);

@@ -112,6 +112,7 @@ public class MainActivity extends Activity {
     private String pendingDeepLinkServerInstanceId = null;
     private volatile String apiToken = null;
     private volatile String apiBase = null;
+    private volatile String avatarShirtColor = "#F07824";
     private volatile boolean apiReady = false;
     private volatile String pendingDeepLinkApiBase = null;
     private volatile boolean serverCheckInFlight = false;
@@ -2312,6 +2313,7 @@ public class MainActivity extends Activity {
         intent.putExtra("offline_mode", offlineMode);
         intent.putExtra("graphics_quality", graphicsQuality);
         intent.putExtra("player_name", offlineMode ? "Invitado" : loggedInUser);
+        intent.putExtra("shirt_color", offlineMode ? "#F07824" : avatarShirtColor);
         intent.putExtra("player_password", offlineMode || activePassword == null ? "" : activePassword);
         if (apiReady && apiBase != null && apiToken != null) {
             intent.putExtra("api_base", apiBase);
@@ -2677,12 +2679,23 @@ public class MainActivity extends Activity {
                 Log.e("FlingSession", "Could not persist verified Robad web session", storageError);
             }
             final boolean savedSession = sessionStored;
+            String resolvedAvatarShirtColor = "#F07824";
+            try {
+                JSONObject me = RobadApiClient.request(base, "/api/me", "GET", null, validToken);
+                JSONObject user = me.optJSONObject("user");
+                String candidate = user == null ? "" : user.optString("shirtColor", "");
+                if (candidate.matches("#[0-9a-fA-F]{6}")) resolvedAvatarShirtColor = candidate;
+            } catch (Exception profileError) {
+                Log.w("RobadProfile", "No se pudo consultar el color de camiseta para la captura del avatar.", profileError);
+            }
+            final String verifiedAvatarShirtColor = resolvedAvatarShirtColor;
 
             runOnUiThread(() -> {
                 if (syncGeneration != apiSyncGeneration || isFinishing()) return;
                 friendPresenceConsecutiveFailures = 0;
                 apiToken = validToken;
                 apiBase = base;
+                avatarShirtColor = verifiedAvatarShirtColor;
                 loggedInUser = username;
                 activePassword = password;
                 pendingPassword = null;

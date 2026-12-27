@@ -429,6 +429,26 @@ function pruneNativeGamePresence(now = Date.now()) {
   }
 }
 
+function decodeNativeAvatarThumbnail(dataUrl) {
+  if (typeof dataUrl !== 'string' || dataUrl.length > 550_000) {
+    throw new Error('La captura del avatar supera el límite permitido.');
+  }
+  const match = dataUrl.match(/^data:image\/png;base64,([A-Za-z0-9+/]+=*)$/);
+  if (!match) throw new Error('La captura del avatar debe ser PNG.');
+  const buffer = Buffer.from(match[1], 'base64');
+  const signature = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  if (buffer.length < 33 || buffer.length > 400 * 1024 || !buffer.subarray(0, 8).equals(signature)) {
+    throw new Error('La imagen PNG del avatar no es válida.');
+  }
+  const width = buffer.readUInt32BE(16);
+  const height = buffer.readUInt32BE(20);
+  if (width !== 160 || height !== 216) {
+    throw new Error('La captura del avatar debe medir 160 × 216 píxeles.');
+  }
+  const revision = crypto.createHash('sha256').update(buffer).digest('hex').slice(0, 20);
+  return { buffer, revision };
+}
+
 function listNativeGameServers(gameId) {
   const now = Date.now();
   pruneNativeGamePresence(now);
@@ -457,6 +477,11 @@ function listNativeGameServers(gameId) {
       verified: record.verified === true,
       shirtColor: /^#[0-9a-f]{6}$/i.test(record.shirtColor || '') ? record.shirtColor : '#416e9c',
       faceUrl: faceImageUrl(effectiveFaceForAccount(record)),
+      avatarThumbnailUrl: presence.avatarThumbnailBuffer
+        ? '/api/games/' + encodeURIComponent(gameId) + '/servers/' + encodeURIComponent(presence.instanceId)
+          + '/players/' + encodeURIComponent(record.username || usernameKey)
+          + '/avatar-thumbnail?v=' + encodeURIComponent(presence.avatarThumbnailRevision || '1')
+        : '',
       avatar: avatarSnapshotForAccount(record)
     });
   }
@@ -3982,6 +4007,19 @@ app.post('/api/me/presence', (req, res) => {
     return res.status(409).json({ error: 'Este servidor está lleno. Elige otro servidor de la lista.' });
   }
 
+  const previousPresence = nativeGamePresence.get(usernameKey);
+  let avatarThumbnailBuffer = previousPresence?.avatarThumbnailBuffer || null;
+  let avatarThumbnailRevision = previousPresence?.avatarThumbnailRevision || '';
+  if (Object.prototype.hasOwnProperty.call(req.body || {}, 'avatarThumbnailDataUrl')) {
+    try {
+      const decodedThumbnail = decodeNativeAvatarThumbnail(req.body.avatarThumbnailDataUrl);
+      avatarThumbnailBuffer = decodedThumbnail.buffer;
+      avatarThumbnailRevision = decodedThumbnail.revision;
+    } catch (error) {
+      return res.status(400).json({ error: error.message || 'No se pudo guardar la captura del avatar.' });
+    }
+  }
+
   const title = game.title || 'Partida';
   const key = nativeGameServerKey(gameId, instanceId);
   const server = nativeGameServers.get(key) || { gameId, instanceId, createdAt: now };
@@ -3992,7 +4030,10 @@ app.post('/api/me/presence', (req, res) => {
     instanceId,
     gameTitle: title,
     serverUrl: getLocalPublicOrigin(req),
-    createdAt: now,
+    avatarThumbnailBuffer,
+    avatarThumbnailRevision,
+    createdAt: previousPresence?.gameId === gameId && previousPresence?.instanceId === instanceId
+      ? (previousPresence.createdAt || now) : now,
     expiresAt: Date.now() + NATIVE_PRESENCE_TTL_MS
   });
   res.set('Cache-Control', 'no-store');
@@ -5023,6 +5064,29 @@ app.get('/api/games/:id/servers', (req, res) => {
     maxPlayers: MAX_NATIVE_GAME_PLAYERS,
     activeServers: servers.length
   });
+});
+
+app.get('/api/games/:id/servers/:instanceId/players/:username/avatar-thumbnail', (req, res) => {
+  const session = accountFromRequest(req);
+  if (!session) return res.status(401).json({ error: 'Inicia sesión para ver los avatares de esta partida.' });
+  const gameId = cleanText(req.params.id, 100);
+  const instanceId = cleanText(req.params.instanceId, 100);
+  const targetUsername = normalizeUsernameKey(req.params.username);
+  if (!gameId || !/^[A-Za-z0-9._-]{1,100}$/.test(instanceId) || !/^[a-z0-9_]{3,16}$/.test(targetUsername)) {
+    return res.status(400).json({ error: 'La ruta de la miniatura no es válida.' });
+  }
+  pruneNativeGamePresence();
+  const viewer = nativeGamePresence.get(String(session.username).toLowerCase());
+  const target = nativeGamePresence.get(targetUsername);
+  if (!viewer || viewer.gameId !== gameId || viewer.instanceId !== instanceId ||
+      !target || target.gameId !== gameId || target.instanceId !== instanceId ||
+      target.expiresAt <= Date.now() || !target.avatarThumbnailBuffer) {
+    return res.status(404).json({ error: 'La captura de ese avatar aún no está disponible en esta partida.' });
+  }
+  res.set('Cache-Control', 'private, no-store, max-age=0');
+  res.set('X-Content-Type-Options', 'nosniff');
+  res.type('png');
+  return res.send(target.avatarThumbnailBuffer);
 });
 
 app.post('/api/games/:id/servers', (req, res) => {

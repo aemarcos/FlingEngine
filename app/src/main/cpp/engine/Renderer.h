@@ -27,6 +27,8 @@ public:
                      const Vec3* sheriffShotTo = nullptr,
                      float sheriffShotTimer = 0.f,
                      bool shiftLockEnabled = false);
+    bool renderAvatarThumbnail(const Character& avatar, const Vec3& shirtColor,
+                               int width, int height, std::vector<uint8_t>& rgba);
 
 private:
     EGLDisplay display_ = EGL_NO_DISPLAY;
@@ -70,6 +72,11 @@ private:
     Mat4 currentView_;
     Mat4 currentProjection_;
     Vec3 currentCameraPosition_;
+    GLuint avatarThumbnailFramebuffer_ = 0;
+    GLuint avatarThumbnailTexture_ = 0;
+    GLuint avatarThumbnailDepth_ = 0;
+    int avatarThumbnailWidth_ = 0;
+    int avatarThumbnailHeight_ = 0;
 
     void drawTouchControls(float stickX, float stickZ, bool shiftLockEnabled);
     void drawChatBubbles(const Character& character, const std::vector<Character>& remotePlayers);
@@ -81,7 +88,8 @@ private:
     void drawBaconHair(const Mat4& root, const Vec3& headCenter);
     void uploadNoobFaceTexture();
     void uploadDefaultAvatarMesh();
-    void drawDefaultAvatar(const Mat4& root, const Character& character);
+    void drawDefaultAvatar(const Mat4& root, const Character& character,
+                           const Vec3* torsoColorOverride = nullptr);
     void drawBaconFallbackAvatar(const Mat4& root, const Character& character, bool localPlayer);
     void drawDefaultAvatarTool(const Mat4& root, const Character& character);
     void uploadAvatarAccessoryMesh();

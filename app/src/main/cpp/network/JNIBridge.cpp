@@ -6,11 +6,13 @@
 #include <cstdint>
 #include <cstring>
 #include <string>
+#include <cctype>
 #include <mutex>
 #include <algorithm>
 #include <cmath>
 #include <utility>
 #include <deque>
+#include <unordered_set>
 #include "NetClient.h"
 #include "GameChatBridge.h"
 #include "../engine/FaceTextureBridge.h"
@@ -147,6 +149,32 @@ bool isDefaultAvatarGpuReady() {
 std::string getDefaultAvatarGpuError() {
     std::lock_guard<std::mutex> lock(g_defaultAvatarStatusMutex);
     return g_defaultAvatarGpuError;
+}
+
+namespace {
+std::mutex g_avatarThumbnailMutex;
+std::deque<AvatarThumbnailRequest> g_avatarThumbnailQueue;
+std::unordered_set<std::string> g_avatarThumbnailQueuedKeys;
+}
+
+void enqueueAvatarThumbnailRequest(const AvatarThumbnailRequest& request) {
+    if (request.cacheKey.empty() || request.username.empty()) return;
+    std::lock_guard<std::mutex> lock(g_avatarThumbnailMutex);
+    if (!g_avatarThumbnailQueuedKeys.insert(request.cacheKey).second) return;
+    if (g_avatarThumbnailQueue.size() >= 24) {
+        g_avatarThumbnailQueuedKeys.erase(g_avatarThumbnailQueue.front().cacheKey);
+        g_avatarThumbnailQueue.pop_front();
+    }
+    g_avatarThumbnailQueue.push_back(request);
+}
+
+bool popAvatarThumbnailRequest(AvatarThumbnailRequest& request) {
+    std::lock_guard<std::mutex> lock(g_avatarThumbnailMutex);
+    if (g_avatarThumbnailQueue.empty()) return false;
+    request = std::move(g_avatarThumbnailQueue.front());
+    g_avatarThumbnailQueue.pop_front();
+    g_avatarThumbnailQueuedKeys.erase(request.cacheKey);
+    return true;
 }
 
 namespace {
@@ -396,6 +424,34 @@ Java_com_flingengine_game_GameNativeActivity_nativeSetDefaultAvatarParts(
 extern "C" JNIEXPORT void JNICALL
 Java_com_flingengine_game_GameNativeActivity_nativeClearDefaultAvatar(JNIEnv*, jclass) {
     fling::publishDefaultAvatarMesh({}, {});
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_flingengine_game_GameNativeActivity_nativeRequestAvatarThumbnail(
+        JNIEnv* env, jclass, jstring jUsername, jint shirtColorArgb, jstring jCacheKey) {
+    if (!jUsername || !jCacheKey) return;
+    const char* usernameChars = env->GetStringUTFChars(jUsername, nullptr);
+    if (!usernameChars) return;
+    std::string username(usernameChars);
+    env->ReleaseStringUTFChars(jUsername, usernameChars);
+    const char* cacheChars = env->GetStringUTFChars(jCacheKey, nullptr);
+    if (!cacheChars) return;
+    std::string cacheKey(cacheChars);
+    env->ReleaseStringUTFChars(jCacheKey, cacheChars);
+
+    if (username.size() < 3 || username.size() > 16 || cacheKey.empty() || cacheKey.size() > 220) return;
+    for (unsigned char value : username) {
+        if (!(std::isalnum(value) || value == '_')) return;
+    }
+    for (unsigned char value : cacheKey) {
+        if (value < 0x20 || value == '|') return;
+    }
+
+    fling::AvatarThumbnailRequest request;
+    request.username = std::move(username);
+    request.cacheKey = std::move(cacheKey);
+    request.shirtColorArgb = static_cast<uint32_t>(shirtColorArgb);
+    fling::enqueueAvatarThumbnailRequest(request);
 }
 
 extern "C" JNIEXPORT void JNICALL

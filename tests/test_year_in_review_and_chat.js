@@ -87,10 +87,22 @@ assert.match(nativeActivity, /\/api\/games\/" \+ Uri\.encode\(presenceGameId\) \
   'The player roster must be read from the authenticated game server list');
 assert.match(nativeActivity, /presenceInstanceId\.equals\(instanceId\)/,
   'The People roster must show players from the current server instance only');
-assert.match(nativeActivity, /PauseRosterAvatarView/,
-  'Every player row must show an avatar thumbnail');
-assert.match(nativeActivity, /pauseAvatarFaceCache/,
-  'Player avatar thumbnails must reuse their face image cache');
+assert.match(nativeActivity, /ImageView avatarImage = new ImageView\(this\)/,
+  'Each People row must show a static PNG image rather than a Canvas-drawn avatar');
+assert.doesNotMatch(nativeActivity, /PauseRosterAvatarView|pauseAvatarFaceCache/,
+  'The old hand-painted avatar and separate face overlay must be removed');
+assert.match(nativeActivity, /loadPauseAvatarThumbnail\(avatarThumbnailUrl/,
+  'The People list must load the generated 3D avatar image from Robad');
+assert.match(nativeActivity, /onAvatarThumbnailReady\(String cacheKey, String username, byte\[\] rgba, int width, int height\)/,
+  'The native renderer callback must deliver real RGBA screenshot pixels');
+assert.match(nativeActivity, /Bitmap\.CompressFormat\.PNG/,
+  'The 3D avatar screenshot must be converted into a PNG for the other players');
+assert.match(nativeActivity, /avatarThumbnailDataUrl/,
+  'The current player must publish their captured avatar image through presence');
+assert.match(nativeActivity, /nativeRequestAvatarThumbnail\(/,
+  'Android must request an automatic capture from the native 3D renderer');
+assert.match(nativeActivity, /requestOwnAvatarThumbnail/,
+  'The client must generate its own avatar image automatically after joining');
 assert.match(nativeActivity, /pauseMenuAction\("↻  REINICIAR"/,
   'The pause menu must include a working character reset action');
 assert.match(nativeActivity, /pauseMenuAction\("SALIR"/,
