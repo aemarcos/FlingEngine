@@ -40,6 +40,8 @@ jobs:
           node --check robad-platform/server.js
           bash -n start-all-termux.sh
           node tests/test_public_wss_transport.js
+          node tests/test_android_daily_rewards.js
+          node robad-platform/scripts/test-daily-rewards.js
           node robad-platform/scripts/test-player-progression.js
           node --check robad-platform/public/client-v1.9.113.js
           node --check robad-platform/scripts/system-services.js
