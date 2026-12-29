@@ -579,6 +579,35 @@ void setupChristmasEventWorld(PhysicsWorld& world) {
              {3.22f, 0.12f, 0.10f}, {1.f, 1.f, 1.f}, false,
              PrimitiveShape::Box, WorldMaterial::Candy);
 
+    // Friendly snowman landmark beside the winter market.
+    addBlock(world, "christmas_snowman_body", {-12.5f, 0.92f, -7.f},
+             {0.90f, 0.92f, 0.90f}, {0.94f, 0.98f, 1.f}, false,
+             PrimitiveShape::Sphere);
+    addBlock(world, "christmas_snowman_head", {-12.5f, 2.12f, -7.f},
+             {0.62f, 0.62f, 0.62f}, {0.98f, 0.99f, 1.f}, false,
+             PrimitiveShape::Sphere);
+    addBlock(world, "christmas_snowman_hat_brim", {-12.5f, 2.72f, -7.f},
+             {0.72f, 0.12f, 0.66f}, {0.035f, 0.075f, 0.13f}, false);
+    addBlock(world, "christmas_snowman_hat_top", {-12.5f, 3.06f, -7.f},
+             {0.43f, 0.34f, 0.43f}, {0.035f, 0.075f, 0.13f}, false);
+    addBlock(world, "christmas_snowman_scarf", {-12.5f, 1.73f, -7.f},
+             {0.67f, 0.15f, 0.67f}, {0.83f, 0.075f, 0.13f}, false,
+             PrimitiveShape::Box, WorldMaterial::Candy);
+    addBlock(world, "christmas_snowman_nose", {-12.5f, 2.08f, -6.36f},
+             {0.27f, 0.12f, 0.12f}, {1.f, 0.43f, 0.08f}, false);
+    for (int i = 0; i < 3; ++i) {
+        const std::string button = "christmas_snowman_button_" + std::to_string(i);
+        addBlock(world, button.c_str(), {-12.5f, 1.25f - i * 0.30f, -6.19f},
+                 {0.10f, 0.10f, 0.08f}, {0.04f, 0.09f, 0.15f}, false,
+                 PrimitiveShape::Sphere);
+    }
+    addBlock(world, "christmas_snowman_left_arm", {-13.45f, 1.52f, -7.f},
+             {0.16f, 0.78f, 0.16f}, {0.36f, 0.19f, 0.08f}, false,
+             PrimitiveShape::Cylinder);
+    addBlock(world, "christmas_snowman_right_arm", {-11.55f, 1.52f, -7.f},
+             {0.16f, 0.78f, 0.16f}, {0.36f, 0.19f, 0.08f}, false,
+             PrimitiveShape::Cylinder);
+
     for (int side : {-1, 1}) {
         for (int i = 0; i < 3; ++i) {
             const float x = static_cast<float>(side) * (19.f + i * 3.3f);
