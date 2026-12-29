@@ -1143,6 +1143,7 @@ void setupOfflineMurderMap(PhysicsWorld& world, int mapIndex) {
 
 
 void configureFlingControlTrainingPhysics(FlingSystem& fling) {
+    fling.impactSpeedThreshold = 6.5f;
     fling.maxLinearSpeed = 118.f;
     fling.maxAngularSpeed = 48.f;
     fling.impactImpulseScale = 1.52f;
