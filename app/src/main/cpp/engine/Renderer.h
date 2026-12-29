@@ -47,6 +47,7 @@ private:
     GLint materialTextureLoc_ = -1;
     GLint textureRepeatLoc_ = -1;
     GLint cartoonStyleLoc_ = -1;
+    GLint cartoonTimeLoc_ = -1;
     BoxMesh boxMesh_;
     SphereMesh sphereMesh_;
     CylinderMesh cylinderMesh_;
