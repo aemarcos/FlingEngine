@@ -26,7 +26,10 @@ public:
                      const Vec3* sheriffShotFrom = nullptr,
                      const Vec3* sheriffShotTo = nullptr,
                      float sheriffShotTimer = 0.f,
-                     bool shiftLockEnabled = false);
+                     bool shiftLockEnabled = false,
+                     bool christmasEvent = false,
+                     int christmasGiftsCollected = 0,
+                     float christmasEventElapsed = 0.f);
     bool renderAvatarThumbnail(const Character& avatar, const Vec3& shirtColor,
                                int width, int height, std::vector<uint8_t>& rgba);
 
@@ -39,6 +42,10 @@ private:
     std::string lastError_;
 
     Shader shader_;
+    std::array<GLuint, 4> christmasMaterialTextures_{};
+    GLint materialStyleLoc_ = -1;
+    GLint materialTextureLoc_ = -1;
+    GLint textureRepeatLoc_ = -1;
     BoxMesh boxMesh_;
     SphereMesh sphereMesh_;
     CylinderMesh cylinderMesh_;
@@ -79,6 +86,8 @@ private:
     int avatarThumbnailHeight_ = 0;
 
     void drawTouchControls(float stickX, float stickZ, bool shiftLockEnabled);
+    void createChristmasMaterialTextures();
+    void drawChristmasEventHud(int giftsCollected, float elapsedSeconds);
     void drawChatBubbles(const Character& character, const std::vector<Character>& remotePlayers);
     void drawCircle(float cx, float cy, float rx, float ry, const float color[4]);
     void drawRect(float cx, float cy, float halfW, float halfH, const float color[4]);

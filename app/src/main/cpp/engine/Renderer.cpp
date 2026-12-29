@@ -21,16 +21,19 @@ static const char* kVertexShader = R"( #version 300 es
 layout(location = 0) in vec3 aPos;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec4 aColor;
+layout(location = 3) in vec2 aUv;
 uniform mat4 uModel;
 uniform mat4 uView;
 uniform mat4 uProj;
 out mediump vec3 vNormal;
 out mediump vec3 vWorldPos;
 out mediump vec4 vColor;
+out mediump vec2 vUv;
 void main() {
     vec4 world = uModel * vec4(aPos, 1.0);
     vWorldPos = world.xyz;
     vColor = aColor;
+    vUv = aUv;
     mat3 modelRotation = mat3(uModel);
     vec3 modelScale = vec3(length(modelRotation[0]), length(modelRotation[1]), length(modelRotation[2]));
     vNormal = normalize(modelRotation * (aNormal / max(modelScale, vec3(0.0001))));
@@ -43,7 +46,11 @@ precision highp float;
 in mediump vec3 vNormal;
 in mediump vec3 vWorldPos;
 in mediump vec4 vColor;
+in mediump vec2 vUv;
 uniform vec3 uColor;
+uniform sampler2D uMaterialTexture;
+uniform int uMaterialStyle;
+uniform float uTextureRepeat;
 uniform float uUseVertexColor;
 uniform vec3 uCameraPos;
 out vec4 fragColor;
@@ -64,6 +71,7 @@ vec3 fresnelSchlick(float cosTheta, vec3 f0) {
 }
 void main() {
     vec3 sourceColor = mix(uColor, clamp(vColor.rgb, 0.0, 1.0), clamp(uUseVertexColor, 0.0, 1.0));
+    if (uMaterialStyle > 0) sourceColor *= texture(uMaterialTexture, vUv * uTextureRepeat).rgb;
     vec3 n = normalize(vNormal);
     vec3 lightDir = normalize(vec3(-0.42, 0.88, 0.28));
     vec3 viewDir = normalize(uCameraPos - vWorldPos);
@@ -74,7 +82,10 @@ void main() {
     float hDotV = max(dot(halfDir, viewDir), 0.0);
 
     // PBR-style plastic: tighter highlights, soft sky/ground bounce and warm sun.
-    float roughness = 0.34;
+    float roughness = uMaterialStyle == 1 ? 0.88 :
+                      (uMaterialStyle == 2 ? 0.16 :
+                      (uMaterialStyle == 3 ? 0.66 :
+                      (uMaterialStyle == 4 ? 0.27 : 0.34)));
     vec3 albedo = pow(clamp(sourceColor, 0.0, 1.0), vec3(2.2));
     vec3 f0 = vec3(0.045);
     vec3 fresnel = fresnelSchlick(hDotV, f0);
@@ -112,12 +123,17 @@ precision mediump float;
 in mediump vec3 vNormal;
 in mediump vec3 vWorldPos;
 in mediump vec4 vColor;
+in mediump vec2 vUv;
 uniform vec3 uColor;
+uniform sampler2D uMaterialTexture;
+uniform int uMaterialStyle;
+uniform float uTextureRepeat;
 uniform float uUseVertexColor;
 uniform vec3 uCameraPos;
 out vec4 fragColor;
 void main() {
     vec3 sourceColor = mix(uColor, clamp(vColor.rgb, 0.0, 1.0), clamp(uUseVertexColor, 0.0, 1.0));
+    if (uMaterialStyle > 0) sourceColor *= texture(uMaterialTexture, vUv * uTextureRepeat).rgb;
     vec3 normal = normalize(vNormal);
     vec3 sun = normalize(vec3(-0.42, 0.88, 0.28));
     float diffuse = max(dot(normal, sun), 0.0);
@@ -252,6 +268,96 @@ static GLuint compileFaceProgram() {
     return program;
 }
 
+void Renderer::createChristmasMaterialTextures() {
+    constexpr int textureSize = 128;
+    constexpr size_t pixelCount = static_cast<size_t>(textureSize) * textureSize * 3u;
+    std::array<std::vector<uint8_t>, 4> materials;
+    for (auto& pixels : materials) pixels.resize(pixelCount);
+
+    auto noise = [](int x, int y) {
+        const float value = std::sin(static_cast<float>(x) * 127.1f +
+                                     static_cast<float>(y) * 311.7f) * 43758.5453f;
+        return value - std::floor(value);
+    };
+    auto writePixel = [](std::vector<uint8_t>& pixels, int x, int y,
+                         float red, float green, float blue) {
+        const size_t offset = (static_cast<size_t>(y) * 128u +
+                               static_cast<size_t>(x)) * 3u;
+        auto channel = [](float value) {
+            return static_cast<uint8_t>(std::clamp(value, 0.f, 255.f));
+        };
+        pixels[offset] = channel(red);
+        pixels[offset + 1u] = channel(green);
+        pixels[offset + 2u] = channel(blue);
+    };
+
+    for (int y = 0; y < textureSize; ++y) {
+        for (int x = 0; x < textureSize; ++x) {
+            const float u = static_cast<float>(x) / textureSize;
+            const float v = static_cast<float>(y) / textureSize;
+            const float n = noise(x, y);
+            const float n2 = noise(x / 4, y / 4);
+
+            // 0: granular powder snow with soft blue frost and tiny crystals.
+            const float snowGrain = (n - 0.5f) * 30.f + (n2 - 0.5f) * 18.f;
+            const float snowSpark = std::max(0.f, std::sin((u * 43.f + v * 29.f) * 6.28318f)) * 8.f;
+            writePixel(materials[0], x, y,
+                       224.f + snowGrain + snowSpark,
+                       238.f + snowGrain + snowSpark,
+                       250.f + snowGrain + snowSpark);
+
+            // 1: blue ice with fine branching-looking white fracture lines.
+            const float crackA = std::fabs(std::sin((u * 5.2f +
+                    std::sin(v * 31.f) * 0.018f) * 50.f));
+            const float crackB = std::fabs(std::sin((v * 5.8f +
+                    std::sin(u * 27.f) * 0.016f) * 57.f));
+            const float crack = (std::min(crackA, crackB) < 0.075f) ? 1.f : 0.f;
+            const float iceNoise = (n - 0.5f) * 22.f;
+            writePixel(materials[1], x, y,
+                       39.f + iceNoise + crack * 150.f,
+                       112.f + iceNoise + crack * 125.f,
+                       174.f + iceNoise + crack * 78.f);
+
+            // 2: warm wooden boards, visible seams and flowing grain.
+            const float grain = std::sin(v * 92.f + std::sin(u * 24.f) * 2.4f +
+                                         std::sin(u * 63.f) * 0.55f);
+            const float boardSeam = std::fmod(v * 4.f, 1.f) < 0.035f ? -48.f : 0.f;
+            const float woodNoise = (n - 0.5f) * 17.f;
+            writePixel(materials[2], x, y,
+                       124.f + grain * 18.f + boardSeam + woodNoise,
+                       61.f + grain * 12.f + boardSeam * 0.72f + woodNoise * 0.7f,
+                       29.f + grain * 8.f + boardSeam * 0.42f + woodNoise * 0.45f);
+
+            // 3: glossy diagonal peppermint stripes.
+            const float stripe = std::fmod((u + v) * 7.f, 1.f);
+            const bool redStripe = stripe < 0.48f;
+            const float shine = std::max(0.f, 1.f - std::fabs(stripe - 0.24f) * 4.f) * 8.f;
+            const float candyNoise = (n - 0.5f) * 6.f;
+            writePixel(materials[3], x, y,
+                       redStripe ? 222.f + shine + candyNoise : 248.f + shine + candyNoise,
+                       redStripe ? 19.f + candyNoise : 246.f + candyNoise,
+                       redStripe ? 32.f + candyNoise : 255.f);
+        }
+    }
+
+    glGenTextures(static_cast<GLsizei>(christmasMaterialTextures_.size()),
+                  christmasMaterialTextures_.data());
+    for (size_t i = 0; i < christmasMaterialTextures_.size(); ++i) {
+        if (!christmasMaterialTextures_[i]) continue;
+        glBindTexture(GL_TEXTURE_2D, christmasMaterialTextures_[i]);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_REPEAT);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_REPEAT);
+        glPixelStorei(GL_UNPACK_ALIGNMENT, 1);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGB8, textureSize, textureSize, 0,
+                     GL_RGB, GL_UNSIGNED_BYTE, materials[i].data());
+        glGenerateMipmap(GL_TEXTURE_2D);
+    }
+    glBindTexture(GL_TEXTURE_2D, 0);
+    LOGI("Christmas material textures ready: snow, ice, wood and peppermint.");
+}
+
 bool Renderer::init(ANativeWindow* window, int graphicsQuality) {
     graphicsQuality_ = std::max(0, std::min(2, graphicsQuality));
     lastError_.clear();
@@ -354,6 +460,10 @@ bool Renderer::init(ANativeWindow* window, int graphicsQuality) {
     if (!shader_.compile(kVertexShader, fragmentSource, err)) {
         return fail("No se pudo compilar el shader 3D: " + err);
     }
+    materialStyleLoc_ = shader_.uniformLocation("uMaterialStyle");
+    materialTextureLoc_ = shader_.uniformLocation("uMaterialTexture");
+    textureRepeatLoc_ = shader_.uniformLocation("uTextureRepeat");
+    createChristmasMaterialTextures();
     boxMesh_.create();
     sphereMesh_.create();
     cylinderMesh_.create();
@@ -935,6 +1045,7 @@ bool Renderer::renderAvatarThumbnail(const Character& avatar, const Vec3& shirtC
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     shader_.use();
+    glUniform1i(materialStyleLoc_, 0);
     shader_.setMat4("uView", currentView_.m);
     shader_.setMat4("uProj", currentProjection_.m);
     shader_.setVec3("uCameraPos", cameraPosition.x, cameraPosition.y, cameraPosition.z);
@@ -965,7 +1076,9 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
                            const std::vector<Character>& remotePlayers, const Camera& camera,
                            float stickX, float stickZ,
                            const Vec3* sheriffShotFrom, const Vec3* sheriffShotTo,
-                           float sheriffShotTimer, bool shiftLockEnabled) {
+                           float sheriffShotTimer, bool shiftLockEnabled,
+                           bool christmasEvent, int christmasGiftsCollected,
+                           float christmasEventElapsed) {
     if (display_ == EGL_NO_DISPLAY || surface_ == EGL_NO_SURFACE) return;
     glViewport(0, 0, width_, height_);
     glClearColor(0.48f, 0.72f, 0.94f, 1.0f);
@@ -973,6 +1086,7 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
 
     shader_.use();
     glUniform1f(shader_.uniformLocation("uUseVertexColor"), 0.f);
+    glUniform1i(materialTextureLoc_, 0);
     Camera cam = camera;
     cam.aspect = height_ > 0 ? static_cast<float>(width_) / static_cast<float>(height_) : 1.f;
     const Mat4 view = cam.viewMatrix(character.body.position);
@@ -989,12 +1103,28 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
     shader_.setVec3("uCameraPos", cameraPosition.x, cameraPosition.y, cameraPosition.z);
 
     for (const auto& block : world.blocks()) {
+        if (!block.visible) continue;
         Mat4 model = Mat4::multiply(Mat4::translation(block.center), scaleMatrix(block.halfExtents * 2.f));
         shader_.setMat4("uModel", model.m);
         if (block.crazyCollision) {
             shader_.setVec3("uColor", 1.0f, 0.30f, 0.08f);
         } else {
             shader_.setVec3("uColor", block.color.x, block.color.y, block.color.z);
+        }
+        const int materialIndex = static_cast<int>(block.material);
+        if (block.shape == PrimitiveShape::Box && materialIndex > 0 &&
+                materialIndex <= static_cast<int>(christmasMaterialTextures_.size()) &&
+                christmasMaterialTextures_[static_cast<size_t>(materialIndex - 1)]) {
+            glUniform1i(materialStyleLoc_, materialIndex);
+            const float textureRepeat = std::clamp(
+                    std::max(block.halfExtents.x, block.halfExtents.z) * 0.72f,
+                    1.f, 20.f);
+            glUniform1f(textureRepeatLoc_, textureRepeat);
+            glActiveTexture(GL_TEXTURE0);
+            glBindTexture(GL_TEXTURE_2D,
+                    christmasMaterialTextures_[static_cast<size_t>(materialIndex - 1)]);
+        } else {
+            glUniform1i(materialStyleLoc_, 0);
         }
         switch (block.shape) {
             case PrimitiveShape::Sphere:
@@ -1010,6 +1140,8 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
         }
     }
 
+    glBindTexture(GL_TEXTURE_2D, 0);
+    glUniform1i(materialStyleLoc_, 0);
     for (const Character& remote : remotePlayers) drawAvatar(remote, false);
     drawAvatar(character, true);
     if (sheriffShotFrom && sheriffShotTo && sheriffShotTimer > 0.f) {
@@ -1019,6 +1151,7 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
 
     drawTouchControls(stickX, stickZ, shiftLockEnabled);
     drawChatBubbles(character, remotePlayers);
+    if (christmasEvent) drawChristmasEventHud(christmasGiftsCollected, christmasEventElapsed);
     if (!eglSwapBuffers(display_, surface_)) {
         const EGLint error = eglGetError();
         LOGE("eglSwapBuffers failed: 0x%04x", error);
@@ -1211,6 +1344,104 @@ void Renderer::drawChatBubbles(const Character& character,
     shader_.use();
 }
 
+void Renderer::drawChristmasEventHud(int giftsCollected, float elapsedSeconds) {
+    if (uiProgram_ == 0 || uiVbo_ == 0 || width_ <= 0 || height_ <= 0) return;
+    const float aspect = static_cast<float>(width_) / static_cast<float>(height_);
+    const float darkPanel[4] = {0.025f, 0.075f, 0.15f, 0.91f};
+    const float redHeader[4] = {0.66f, 0.075f, 0.12f, 0.96f};
+    const float gold[4] = {1.f, 0.73f, 0.16f, 1.f};
+    const float white[4] = {0.96f, 0.99f, 1.f, 1.f};
+    const float track[4] = {0.18f, 0.29f, 0.43f, 1.f};
+    const float progress[4] = {0.17f, 0.78f, 0.94f, 1.f};
+    const float snow[4] = {0.90f, 0.97f, 1.f, 0.54f};
+
+    glDisable(GL_DEPTH_TEST);
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
+    glUseProgram(uiProgram_);
+    glBindBuffer(GL_ARRAY_BUFFER, uiVbo_);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), nullptr);
+
+    // Event banner, modeled after the Robad home-screen holiday header.
+    drawRect(-0.64f, 0.84f, 0.31f, 0.085f, darkPanel);
+    drawRect(-0.64f, 0.905f, 0.31f, 0.02f, redHeader);
+    drawCircle(-0.87f, 0.84f, 0.035f, 0.035f * aspect, gold);
+    drawRect(-0.87f, 0.84f, 0.013f, 0.027f * aspect, white);
+
+    // Mission panel and live gift progress.
+    drawRect(0.52f, 0.58f, 0.43f, 0.13f, darkPanel);
+    drawRect(0.52f, 0.68f, 0.43f, 0.03f, redHeader);
+    drawRect(0.52f, 0.475f, 0.34f, 0.010f * aspect, track);
+    const float ratio = std::clamp(static_cast<float>(giftsCollected) / 10.f, 0.f, 1.f);
+    const float progressWidth = 0.34f * ratio;
+    if (progressWidth > 0.001f) {
+        drawRect(0.18f + progressWidth, 0.475f, progressWidth, 0.010f * aspect, progress);
+    }
+    for (int i = 0; i < 10; ++i) {
+        const float x = 0.20f + static_cast<float>(i) * 0.071f;
+        const float y = 0.455f;
+        const float* color = i < giftsCollected ? gold : track;
+        drawRect(x, y, 0.014f, 0.012f * aspect, color);
+        drawRect(x, y + 0.020f * aspect, 0.004f, 0.018f * aspect, white);
+    }
+
+    // Tiny 3x5 pixel font keeps the overlay native, legible and asset-free.
+    std::vector<float> glyphVertices;
+    glyphVertices.reserve(6000);
+    const float pixelX = 2.f / static_cast<float>(width_);
+    const float pixelY = 2.f / static_cast<float>(height_);
+    auto addQuad = [&glyphVertices](float cx, float cy, float halfW, float halfH) {
+        const float quad[] = {
+            cx-halfW, cy-halfH, cx+halfW, cy-halfH, cx+halfW, cy+halfH,
+            cx-halfW, cy-halfH, cx+halfW, cy+halfH, cx-halfW, cy+halfH
+        };
+        glyphVertices.insert(glyphVertices.end(), std::begin(quad), std::end(quad));
+    };
+    auto addText = [&](const std::string& source, float leftPx, float topPx, float scalePx) {
+        const std::string value = normalizeChatBubbleText(source);
+        for (size_t i = 0; i < value.size(); ++i) {
+            const auto glyph = chatGlyph3x5(value[i]);
+            const float charLeft = leftPx + static_cast<float>(i) * 8.f * scalePx;
+            for (int row = 0; row < 5; ++row) {
+                for (int column = 0; column < 3; ++column) {
+                    if ((glyph[static_cast<size_t>(row)] & (1u << (2 - column))) == 0) continue;
+                    const float px = -1.f + (charLeft + (static_cast<float>(column) + 0.5f) * scalePx) * pixelX;
+                    const float py = 1.f - (topPx + (static_cast<float>(row) + 0.5f) * scalePx) * pixelY;
+                    addQuad(px, py, scalePx * pixelX * 0.5f, scalePx * pixelY * 0.5f);
+                }
+            }
+        }
+    };
+    addText("EVENTO NAVIDAD", 48.f, height_ * 0.115f, 2.f);
+    addText("MISIONES", width_ * 0.56f, height_ * 0.165f, 1.2f);
+    addText("RECOGE REGALOS", width_ * 0.56f, height_ * 0.205f, 1.0f);
+    addText("REGALOS " + std::to_string(giftsCollected) + "/10",
+            width_ * 0.56f, height_ * 0.245f, 1.0f);
+    addText(giftsCollected >= 10 ? "COMPLETADO" : "EXPLORA LA PLAZA",
+            width_ * 0.56f, height_ * 0.280f, 0.9f);
+    if (!glyphVertices.empty()) {
+        glUniform4fv(uiColorLoc_, 1, white);
+        glBufferData(GL_ARRAY_BUFFER, glyphVertices.size() * sizeof(float),
+                     glyphVertices.data(), GL_STREAM_DRAW);
+        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(glyphVertices.size() / 2u));
+    }
+
+    // Light snowfall is animated from elapsed game time, without spawning CPU objects.
+    for (int i = 0; i < 22; ++i) {
+        const float seed = static_cast<float>(i);
+        const float x = std::fmod(seed * 0.317f + elapsedSeconds * (0.012f + seed * 0.00015f), 1.95f) - 0.975f;
+        const float y = 0.98f - std::fmod(seed * 0.173f + elapsedSeconds * 0.075f, 1.92f);
+        drawCircle(x, y, 0.0026f, 0.0026f * aspect, snow);
+    }
+
+    glDisableVertexAttribArray(0);
+    glBindBuffer(GL_ARRAY_BUFFER, 0);
+    glDisable(GL_BLEND);
+    glEnable(GL_DEPTH_TEST);
+    shader_.use();
+}
+
 void Renderer::drawCircle(float cx, float cy, float rx, float ry, const float color[4]) {
     if (uiProgram_ == 0 || uiVbo_ == 0) return;
     constexpr int segments = 36;
@@ -1314,6 +1545,8 @@ void Renderer::shutdown() {
         if (uiVbo_) glDeleteBuffers(1, &uiVbo_);
         if (uiProgram_) glDeleteProgram(uiProgram_);
         if (faceTexture_) glDeleteTextures(1, &faceTexture_);
+        glDeleteTextures(static_cast<GLsizei>(christmasMaterialTextures_.size()),
+                         christmasMaterialTextures_.data());
         if (avatarAccessoryEbo_) glDeleteBuffers(1, &avatarAccessoryEbo_);
         if (avatarAccessoryVbo_) glDeleteBuffers(1, &avatarAccessoryVbo_);
         if (avatarAccessoryVao_) glDeleteVertexArrays(1, &avatarAccessoryVao_);
@@ -1340,6 +1573,8 @@ void Renderer::shutdown() {
     avatarAccessoryIndexCount_ = 0;
     avatarAccessoryPlacement_ = {};
     uiProgram_ = faceProgram_ = faceTexture_ = 0;
+    christmasMaterialTextures_ = {};
+    materialStyleLoc_ = materialTextureLoc_ = textureRepeatLoc_ = -1;
     uiColorLoc_ = faceModelLoc_ = faceViewLoc_ = faceProjLoc_ = faceSamplerLoc_ = -1;
     faceTexturePixels_.clear();
     faceTextureWidth_ = faceTextureHeight_ = 0;

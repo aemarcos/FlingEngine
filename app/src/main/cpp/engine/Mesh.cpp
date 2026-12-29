@@ -13,6 +13,14 @@ void BoxMesh::create() {
         -0.5f,-0.5f, 0.5f, 0,0,1,  0.5f,-0.5f, 0.5f, 0,0,1,  0.5f, 0.5f, 0.5f, 0,0,1,  -0.5f, 0.5f, 0.5f, 0,0,1,
         0.5f,-0.5f,-0.5f, 0,0,-1, -0.5f,-0.5f,-0.5f, 0,0,-1, -0.5f, 0.5f,-0.5f, 0,0,-1, 0.5f, 0.5f,-0.5f, 0,0,-1,
     };
+    static const float uv[] = {
+        0.f,0.f, 0.f,1.f, 1.f,1.f, 1.f,0.f,
+        0.f,0.f, 0.f,1.f, 1.f,1.f, 1.f,0.f,
+        0.f,0.f, 0.f,1.f, 1.f,1.f, 1.f,0.f,
+        0.f,0.f, 0.f,1.f, 1.f,1.f, 1.f,0.f,
+        0.f,0.f, 0.f,1.f, 1.f,1.f, 1.f,0.f,
+        0.f,0.f, 0.f,1.f, 1.f,1.f, 1.f,0.f
+    };
     static const unsigned short idx[] = {
         0,1,2, 0,2,3, 4,5,6, 4,6,7, 8,9,10, 8,10,11,
         12,13,14, 12,14,15, 16,17,18, 16,18,19, 20,21,22, 20,22,23
@@ -23,13 +31,22 @@ void BoxMesh::create() {
     glGenBuffers(1, &ebo_);
     glBindVertexArray(vao_);
     glBindBuffer(GL_ARRAY_BUFFER, vbo_);
-    glBufferData(GL_ARRAY_BUFFER, sizeof(verts), verts, GL_STATIC_DRAW);
+    std::vector<float> interleaved;
+    interleaved.reserve(24u * 8u);
+    for (size_t i = 0; i < 24u; ++i) {
+        interleaved.insert(interleaved.end(), verts + i * 6u, verts + i * 6u + 6u);
+        interleaved.push_back(uv[i * 2u]);
+        interleaved.push_back(uv[i * 2u + 1u]);
+    }
+    glBufferData(GL_ARRAY_BUFFER, interleaved.size() * sizeof(float), interleaved.data(), GL_STATIC_DRAW);
     glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo_);
     glBufferData(GL_ELEMENT_ARRAY_BUFFER, sizeof(idx), idx, GL_STATIC_DRAW);
     glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), nullptr);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(float), nullptr);
     glEnableVertexAttribArray(1);
-    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), reinterpret_cast<void*>(3 * sizeof(float)));
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 8 * sizeof(float), reinterpret_cast<void*>(3 * sizeof(float)));
+    glEnableVertexAttribArray(3);
+    glVertexAttribPointer(3, 2, GL_FLOAT, GL_FALSE, 8 * sizeof(float), reinterpret_cast<void*>(6 * sizeof(float)));
     glBindVertexArray(0);
 }
 

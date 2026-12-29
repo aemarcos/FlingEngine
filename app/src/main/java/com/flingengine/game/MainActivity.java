@@ -631,6 +631,20 @@ public class MainActivity extends Activity {
         hero.setClipToOutline(true);
         root.addView(hero, new LinearLayout.LayoutParams(-1, dp(176)));
 
+        LinearLayout christmasCard = card();
+        christmasCard.addView(sectionTitle("EVENTO ESPECIAL DE ROBAD"));
+        TextView christmasDescription = label(
+                "Una plaza nevada en 3D, árbol iluminado, portal de hielo y 10 regalos que puedes recoger.",
+                13, Color.rgb(211, 226, 242), false);
+        christmasDescription.setPadding(0, 0, 0, dp(8));
+        christmasCard.addView(christmasDescription);
+        Button christmasEventButton = actionButton("🎄  ENTRAR AL EVENTO DE NAVIDAD", Color.rgb(190, 48, 66));
+        christmasEventButton.setOnClickListener(v -> openChristmasEvent());
+        christmasCard.addView(christmasEventButton, new LinearLayout.LayoutParams(-1, dp(50)));
+        LinearLayout.LayoutParams christmasCardParams = new LinearLayout.LayoutParams(-1, -2);
+        christmasCardParams.topMargin = dp(12);
+        root.addView(christmasCard, christmasCardParams);
+
         TextView welcome = label("Juega, crea tu cuenta y entra al mundo", 17, Color.WHITE, true);
         welcome.setPadding(dp(2), dp(16), dp(2), dp(10));
         root.addView(welcome);
@@ -1152,6 +1166,8 @@ public class MainActivity extends Activity {
                 "Entrenamiento offline guiado: aprende a dirigir el avatar durante un Fling y aterriza en la zona verde.", "0"});
         games.add(new String[]{"murder-mystery", "Murder Mystery",
                 "Rondas locales con 10 bots, roles aleatorios y votación de mapas.", "0"});
+        games.add(new String[]{"christmas-event-2026", "Evento de Navidad 2026",
+                "Explora la plaza helada, visita el portal y encuentra los 10 regalos escondidos.", "0"});
         authScreenVisible = false;
         outageScreenVisible = false;
         showHomeScreen();
@@ -2404,6 +2420,24 @@ public class MainActivity extends Activity {
                 });
             }
         });
+    }
+
+    private void openChristmasEvent() {
+        Intent intent = new Intent(this, GameNativeActivity.class);
+        intent.putExtra("game_id", "christmas-event-2026");
+        intent.putExtra("game_title", "Evento de Navidad 2026");
+        intent.putExtra("game_thumbnail_res", R.drawable.classic_town_scene);
+        intent.putExtra("offline_mode", true);
+        intent.putExtra("lan_mode", false);
+        intent.putExtra("graphics_quality", graphicsQuality);
+        intent.putExtra("player_name", loggedInUser == null ? "Invitado" : loggedInUser);
+        intent.putExtra("shirt_color", apiReady ? avatarShirtColor : "#F07824");
+        intent.putExtra("player_password", "");
+        if (apiReady && apiBase != null && apiToken != null) {
+            intent.putExtra("api_base", apiBase);
+            intent.putExtra("api_token", apiToken);
+        }
+        startActivity(intent);
     }
 
     private void launchSelectedGame() {

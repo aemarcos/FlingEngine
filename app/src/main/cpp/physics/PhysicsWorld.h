@@ -12,6 +12,7 @@ constexpr float kMovingBlockSweepTimePrecisionSeconds = 0.0008f;
 constexpr int kMaximumMovingBlockSweepSamples = 4096;
 
 enum class PrimitiveShape { Box, Sphere, Cylinder };
+enum class WorldMaterial : int { Solid = 0, Snow = 1, Ice = 2, Wood = 3, Candy = 4 };
 
 struct Block {
     Vec3 center{0.f, 0.f, 0.f};
@@ -22,6 +23,8 @@ struct Block {
     float flingForceMultiplier = 1.f;
     std::string id;
     PrimitiveShape shape = PrimitiveShape::Box;
+    WorldMaterial material = WorldMaterial::Solid;
+    bool visible = true;
     Vec3 linearVelocity{};
     Vec3 angularVelocity{};
     Vec3 previousCenter{};
@@ -75,6 +78,16 @@ public:
             if (block.id == blockId) {
                 block.linearVelocity = linear;
                 block.angularVelocity = angular;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool setBlockVisible(const std::string& blockId, bool visible) {
+        for (Block& block : blocks_) {
+            if (block.id == blockId) {
+                block.visible = visible;
                 return true;
             }
         }
