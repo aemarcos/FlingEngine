@@ -88,7 +88,7 @@ private:
     int avatarThumbnailWidth_ = 0;
     int avatarThumbnailHeight_ = 0;
 
-    void drawTouchControls(float stickX, float stickZ, bool shiftLockEnabled);
+    void drawTouchControls(float stickX, float stickZ, bool shiftLockEnabled, bool christmasEvent);
     void createChristmasMaterialTextures();
     void drawChristmasEventHud(int giftsCollected, float elapsedSeconds);
     void drawChatBubbles(const Character& character, const std::vector<Character>& remotePlayers);
