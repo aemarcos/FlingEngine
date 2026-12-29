@@ -399,27 +399,39 @@ int main() {
     assert(fastBlockVictim.body.speed() > 85.f);
     assert(fastBlockVictim.body.velocity.x > 80.f);
 
-    // The offline Fling Control practice uses a genuine moving-block impact.
+    // Fling Control: sitting is released only by jump input.
+    Character seatedJump;
+    seatedJump.resetToSpawn({0.f, 0.90f, 0.f});
+    seatedJump.anim.triggerSit();
+    assert(seatedJump.anim.state() == AnimState::Sitting);
+    assert(seatedJump.anim.isControlLocked());
+    assert(seatedJump.tryJump(world));
+    assert(seatedJump.anim.state() == AnimState::Normal);
+    assert(seatedJump.body.velocity.y > seatedJump.jumpSpeed);
+
     PhysicsWorld trainingWorld;
     Block trainingFloor;
-    trainingFloor.center = {0.f, -0.30f, 60.f};
-    trainingFloor.halfExtents = {40.f, 0.30f, 100.f};
+    trainingFloor.center = {0.f, -0.45f, -3.4f};
+    trainingFloor.halfExtents = {7.25f, 0.45f, 7.25f};
     trainingWorld.addBlock(trainingFloor);
-    Block trainingStart;
-    trainingStart.center = {0.f, 0.05f, 0.f};
-    trainingStart.halfExtents = {5.f, 0.05f, 7.f};
-    trainingWorld.addBlock(trainingStart);
-    Block trainingPusher;
-    trainingPusher.id = "fling_training_pusher";
-    trainingPusher.center = {0.f, 1.20f, -7.f};
-    trainingPusher.halfExtents = {1.75f, 1.15f, 0.55f};
-    trainingWorld.addBlock(trainingPusher);
-    assert(trainingWorld.setBlockMotion("fling_training_pusher", {0.f, 0.f, 14.5f}));
+    Block trainingSeat;
+    trainingSeat.id = "fling_training_seat";
+    trainingSeat.center = {1.35f, 4.40f, -3.40f};
+    trainingSeat.halfExtents = {0.95f, 0.20f, 0.95f};
+    trainingWorld.addBlock(trainingSeat);
+    Block trainingRotor;
+    trainingRotor.id = "fling_training_rotor";
+    trainingRotor.center = {0.f, 0.80f, -3.40f};
+    trainingRotor.halfExtents = {2.75f, 0.22f, 2.75f};
+    trainingWorld.addBlock(trainingRotor);
+    assert(trainingWorld.setBlockMotion("fling_training_rotor", {}, {0.f, 42.f, 0.f}));
     Character trainee;
-    trainee.resetToSpawn({0.f, 0.90f, 0.f});
+    trainee.resetToSpawn({1.35f, 5.50f, -3.40f});
+    trainee.anim.triggerSit();
     FlingSystem traineeFling;
     bool trainingImpactTriggered = false;
-    for (int i = 0; i < 90; ++i) {
+    for (int i = 0; i < 180; ++i) {
+        if (i == 52) assert(trainingWorld.setBlockCollidable("fling_training_seat", false));
         trainingWorld.advanceMovingBlocks(1.f / 60.f);
         trainee.update(traineeFling, trainingWorld, 1.f / 60.f, true);
         if (trainee.anim.state() == AnimState::Flinging) {
@@ -428,10 +440,12 @@ int main() {
         }
     }
     assert(trainingImpactTriggered);
-    assert(trainee.body.velocity.z > 15.f);
-    assert(trainingWorld.setBlockPosition("fling_training_pusher", {0.f, 1.20f, -7.f}));
-    assert(trainingWorld.setBlockMotion("fling_training_pusher", {0.f, 0.f, 14.5f}));
-    assert(std::fabs(trainingWorld.blocks()[2].center.z + 7.f) < 0.001f);
+    assert(trainee.body.speed() > 55.f);
+    assert(trainee.body.angularVelocity.length() > 25.f);
+    assert(trainingWorld.setBlockRotation("fling_training_rotor", {0.f, 1.f, 0.f}, 0.f));
+    assert(trainingWorld.setBlockMotion("fling_training_rotor", {}, {0.f, 42.f, 0.f}));
+    assert(std::fabs(trainingWorld.blocks()[2].rotationAngleRad) < 0.001f);
+    assert(!trainee.tryJump(trainingWorld));
 
     // Head, torso and arm spheres have stable, distinct collider identifiers.
     PhysicsWorld bodyPartWorld;
