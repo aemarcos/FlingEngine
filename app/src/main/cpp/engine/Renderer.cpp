@@ -88,7 +88,10 @@ void main() {
                       (uMaterialStyle == 2 ? 0.16 :
                       (uMaterialStyle == 3 ? 0.66 :
                       (uMaterialStyle == 4 ? 0.27 :
-                      (uMaterialStyle == 5 ? 0.82 : 0.34))));
+                      (uMaterialStyle == 5 ? 0.82 :
+                      (uMaterialStyle == 6 ? 0.76 :
+                      (uMaterialStyle == 7 ? 0.91 :
+                      (uMaterialStyle == 8 ? 0.88 : 0.34)))))));
     vec3 albedo = pow(clamp(sourceColor, 0.0, 1.0), vec3(2.2));
     vec3 f0 = vec3(0.045);
     vec3 fresnel = fresnelSchlick(hDotV, f0);
@@ -305,7 +308,7 @@ static GLuint compileFaceProgram() {
 void Renderer::createChristmasMaterialTextures() {
     constexpr int textureSize = 128;
     constexpr size_t pixelCount = static_cast<size_t>(textureSize) * textureSize * 3u;
-    std::array<std::vector<uint8_t>, 5> materials;
+    std::array<std::vector<uint8_t>, 8> materials;
     for (auto& pixels : materials) pixels.resize(pixelCount);
 
     auto noise = [](int x, int y) {
@@ -381,6 +384,43 @@ void Renderer::createChristmasMaterialTextures() {
                        103.f + stoneMarble + stoneVein * 16.f + stoneGrain,
                        137.f + stoneMarble + stoneVein * 21.f + stoneGrain,
                        159.f + stoneMarble + stoneVein * 27.f + stoneGrain);
+
+            // 5: warm wood planks with visible seams and natural grain.
+            const float plankSeam = std::min(std::fabs(std::fmod(v * 8.f, 1.f) - 0.5f),
+                                             std::fabs(std::fmod(u * 2.f, 1.f) - 0.5f));
+            const float plankEdge = plankSeam < 0.025f ? -38.f : 0.f;
+            const float plankGrain = std::sin((u * 3.f + std::sin(v * 17.f) * 0.025f) * 95.f) * 7.f
+                                   + (n - 0.5f) * 18.f + (n2 - 0.5f) * 10.f;
+            writePixel(materials[5], x, y,
+                       142.f + plankGrain + plankEdge,
+                       83.f + plankGrain * 0.70f + plankEdge,
+                       44.f + plankGrain * 0.45f + plankEdge);
+
+            // 6: hand-laid red roof shingles, offset on alternating rows.
+            const float shingleRow = v * 8.f;
+            const float rowFraction = shingleRow - std::floor(shingleRow);
+            const float shingleCol = u * 5.f + (static_cast<int>(std::floor(shingleRow)) % 2) * 0.5f;
+            const float colFraction = shingleCol - std::floor(shingleCol);
+            const bool shingleSeam = rowFraction < 0.045f || colFraction < 0.035f;
+            const float shingleShade = (n - 0.5f) * 14.f + (n2 - 0.5f) * 9.f;
+            writePixel(materials[6], x, y,
+                       (shingleSeam ? 76.f : 153.f) + shingleShade,
+                       (shingleSeam ? 30.f : 55.f) + shingleShade * 0.55f,
+                       (shingleSeam ? 34.f : 64.f) + shingleShade * 0.45f);
+
+            // 7: warm brickwork in a staggered running-bond pattern.
+            const float brickRow = v * 8.f;
+            const float brickRowIndex = std::floor(brickRow);
+            const float brickColumn = u * 5.f + (static_cast<int>(brickRowIndex) % 2) * 0.5f;
+            const float brickU = brickColumn - std::floor(brickColumn);
+            const float brickV = brickRow - brickRowIndex;
+            const bool mortar = brickU < 0.035f || brickU > 0.965f ||
+                                brickV < 0.055f || brickV > 0.945f;
+            const float brickNoise = (n - 0.5f) * 18.f + (n2 - 0.5f) * 10.f;
+            writePixel(materials[7], x, y,
+                       (mortar ? 180.f : 167.f) + brickNoise,
+                       (mortar ? 174.f : 76.f) + brickNoise * 0.62f,
+                       (mortar ? 162.f : 48.f) + brickNoise * 0.45f);
         }
     }
 
@@ -399,7 +439,7 @@ void Renderer::createChristmasMaterialTextures() {
         glGenerateMipmap(GL_TEXTURE_2D);
     }
     glBindTexture(GL_TEXTURE_2D, 0);
-    LOGI("Christmas material textures ready: snow, ice, wood, peppermint and stone.");
+    LOGI("Christmas material textures ready: snow, ice, wood, peppermint, stone, planks, shingles and brick.");
 }
 
 bool Renderer::init(ANativeWindow* window, int graphicsQuality) {
@@ -1210,7 +1250,6 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
     christmasEventStyle_ = christmasEvent;
     drawTouchControls(stickX, stickZ, shiftLockEnabled);
     drawChatBubbles(character, remotePlayers);
-    if (christmasEvent) drawChristmasEventHud(christmasGiftsCollected, christmasEventElapsed);
     if (!eglSwapBuffers(display_, surface_)) {
         const EGLint error = eglGetError();
         LOGE("eglSwapBuffers failed: 0x%04x", error);
