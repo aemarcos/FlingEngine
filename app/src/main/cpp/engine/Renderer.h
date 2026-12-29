@@ -42,13 +42,15 @@ private:
     std::string lastError_;
 
     Shader shader_;
-    std::array<GLuint, 4> christmasMaterialTextures_{};
+    std::array<GLuint, 5> christmasMaterialTextures_{};
     GLint materialStyleLoc_ = -1;
     GLint materialTextureLoc_ = -1;
     GLint textureRepeatLoc_ = -1;
+    GLint cartoonStyleLoc_ = -1;
     BoxMesh boxMesh_;
     SphereMesh sphereMesh_;
     CylinderMesh cylinderMesh_;
+    ConeMesh coneMesh_;
     GLuint uiProgram_ = 0;
     GLuint uiVbo_ = 0;
     GLint uiColorLoc_ = -1;
