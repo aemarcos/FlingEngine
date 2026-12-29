@@ -521,29 +521,29 @@ void setupChristmasEventWorld(PhysicsWorld& world) {
     }
 
     // Gift portal with striped candy-cane pillars and a frozen blue doorway.
-    addBlock(world, "christmas_portal_left", {13.f, 3.15f, -12.f},
+    addBlock(world, "christmas_portal_left", {6.f, 3.15f, -12.f},
              {0.48f, 3.15f, 0.48f}, {1.f, 1.f, 1.f}, false,
              PrimitiveShape::Box, WorldMaterial::Candy);
-    addBlock(world, "christmas_portal_right", {21.f, 3.15f, -12.f},
+    addBlock(world, "christmas_portal_right", {14.f, 3.15f, -12.f},
              {0.48f, 3.15f, 0.48f}, {1.f, 1.f, 1.f}, false,
              PrimitiveShape::Box, WorldMaterial::Candy);
-    addBlock(world, "christmas_portal_top", {17.f, 6.28f, -12.f},
+    addBlock(world, "christmas_portal_top", {10.f, 6.28f, -12.f},
              {4.48f, 0.48f, 0.48f}, {1.f, 1.f, 1.f}, false,
              PrimitiveShape::Box, WorldMaterial::Candy);
-    addBlock(world, "christmas_portal_glow", {17.f, 3.12f, -12.42f},
+    addBlock(world, "christmas_portal_glow", {10.f, 3.12f, -12.42f},
              {3.05f, 2.66f, 0.07f}, {0.43f, 0.83f, 1.f}, false,
              PrimitiveShape::Box, WorldMaterial::Ice);
-    addBlock(world, "christmas_portal_inner_left", {13.9f, 3.1f, -12.54f},
+    addBlock(world, "christmas_portal_inner_left", {6.9f, 3.1f, -12.54f},
              {0.10f, 2.75f, 0.08f}, {0.94f, 0.98f, 1.f}, false);
-    addBlock(world, "christmas_portal_inner_right", {20.1f, 3.1f, -12.54f},
+    addBlock(world, "christmas_portal_inner_right", {13.1f, 3.1f, -12.54f},
              {0.10f, 2.75f, 0.08f}, {0.94f, 0.98f, 1.f}, false);
-    addBlock(world, "christmas_portal_bow", {17.f, 6.95f, -12.f},
+    addBlock(world, "christmas_portal_bow", {10.f, 6.95f, -12.f},
              {0.75f, 0.33f, 0.25f}, {0.88f, 0.08f, 0.14f}, false,
              PrimitiveShape::Sphere);
-    addBlock(world, "christmas_portal_bow_left", {16.35f, 6.92f, -12.f},
+    addBlock(world, "christmas_portal_bow_left", {9.35f, 6.92f, -12.f},
              {0.52f, 0.20f, 0.18f}, {0.94f, 0.12f, 0.18f}, false,
              PrimitiveShape::Sphere);
-    addBlock(world, "christmas_portal_bow_right", {17.65f, 6.92f, -12.f},
+    addBlock(world, "christmas_portal_bow_right", {10.65f, 6.92f, -12.f},
              {0.52f, 0.20f, 0.18f}, {0.94f, 0.12f, 0.18f}, false,
              PrimitiveShape::Sphere);
 
