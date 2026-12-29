@@ -964,7 +964,7 @@ public class GameNativeActivity extends NativeActivity {
 
     public void onFlingFanClassUpdate(String encodedProgress) {
         if (encodedProgress == null) return;
-        String[] parts = encodedProgress.split("\\\\|", 2);
+        String[] parts = encodedProgress.split("\\|", 2);
         if (parts.length != 2) return;
         final int gameClass;
         final int checkpoint;
@@ -976,7 +976,7 @@ public class GameNativeActivity extends NativeActivity {
         }
         ui.post(() -> {
             if (flingFanClassText == null || isFinishing()) return;
-            flingFanClassText.setText("FLING FAN GAME  ·  CLASE " + gameClass + " / 24\\nCHECKPOINT " + checkpoint);
+            flingFanClassText.setText("FLING FAN GAME  ·  CLASE " + gameClass + " / 24\nCHECKPOINT " + checkpoint);
             flingFanClassText.setVisibility(View.VISIBLE);
         });
     }
