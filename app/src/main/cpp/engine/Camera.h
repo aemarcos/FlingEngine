@@ -22,6 +22,14 @@ public:
         distance_ = std::max(3.2f, std::min(10.f, distance_ + delta));
     }
 
+    // Cinematic shots temporarily override the orbit pose. The owning game
+    // state stores a full Camera copy and restores it when the scene ends.
+    void setCinematicPose(float yaw, float pitch, float distance) {
+        yaw_ = yaw;
+        pitch_ = std::clamp(pitch, -0.12f, 0.92f);
+        distance_ = std::clamp(distance, 3.2f, 42.f);
+    }
+
     float yawRadians() const { return yaw_; }
     // Camera yaw points from the character toward the camera, so the avatar
     // faces the opposite direction, back toward the camera's view target.

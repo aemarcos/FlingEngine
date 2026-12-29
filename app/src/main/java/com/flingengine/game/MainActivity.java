@@ -1163,7 +1163,7 @@ public class MainActivity extends Activity {
         games.add(new String[]{"obby-precision", "Obby de precisión",
                 "30 plataformas pequeñas con recorrido serpenteante.", "0"});
         games.add(new String[]{"fling-control-training", "Academia Fling Control",
-                "Entrenamiento offline guiado: aprende a dirigir el avatar durante un Fling y aterriza en la zona verde.", "0"});
+                "Arena Fling cerrada: asiento que cae, rotor de giro extremo y lanzamiento con físicas reales.", "0"});
         games.add(new String[]{"murder-mystery", "Murder Mystery",
                 "Rondas locales con 10 bots, roles aleatorios y votación de mapas.", "0"});
         games.add(new String[]{"christmas-event-2026", "Evento de Navidad 2026",

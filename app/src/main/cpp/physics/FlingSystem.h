@@ -31,7 +31,7 @@ public:
     float minimumImpactKick = 0.8f;
     float cornerImpactMultiplier = 1.18f;
     float maxLinearSpeed = 90.f;
-    float maxAngularSpeed = 21.f;
+    float maxAngularSpeed = 38.f;
     float launchBlockGraceTime = 0.12f;
     float impactTangentRetention = 0.84f;
     float impactSpinRetention = 0.96f;
@@ -70,7 +70,7 @@ public:
 
         const Orientation previousOrientation = body.orientation;
 
-        if (stateAtStart == AnimState::Normal) {
+        if (stateAtStart == AnimState::Normal || stateAtStart == AnimState::Sitting) {
             CollisionHit hit = firstBodyContact(world, previousPosition, body.position,
                     body, previousOrientation, body.orientation, facingYaw, true, true, false, dt);
 
@@ -208,12 +208,21 @@ public:
                 }
             }
 
-        } else if (anim.state() == AnimState::GettingUp) {
-            // Get-up remains a physical contact phase, but movement input is
-            // applied by Character before this resolver runs.
+        } else if (anim.state() == AnimState::GettingUp || anim.state() == AnimState::Sitting) {
             CollisionHit hit = firstBodyContact(world, previousPosition, body.position,
                     body, previousOrientation, body.orientation, facingYaw, true, true, true, dt);
-            if (hit.hit) resolveContact(body, hit, true);
+            if (hit.hit) {
+                if (anim.state() == AnimState::Sitting) {
+                    const Vec3 normal = hit.contactNormal.normalized();
+                    body.position = hit.centerPosition + normal * (hit.penetration + 0.004f);
+                    const Vec3 surfaceVelocity = hit.block
+                        ? hit.block->pointVelocity(hit.contactPoint, hit.blockCenterAtImpact) : Vec3{};
+                    const float closingSpeed = Vec3::dot(body.velocity - surfaceVelocity, normal);
+                    if (closingSpeed < 0.f) body.velocity -= normal * closingSpeed;
+                } else {
+                    resolveContact(body, hit, true);
+                }
+            }
             launchedFromBlock_ = nullptr;
             graceTimer_ = 0.f;
             bounceEnergyScale_ = 1.f;
@@ -357,6 +366,11 @@ private:
         if (angularImpulseAxis.length() > 0.001f) {
             body.angularVelocity += angularImpulseAxis *
                 std::min(3.8f, impactSpeed * 0.18f);
+        }
+        if (hit.block && hit.block->angularVelocity.length() > 0.5f) {
+            const Vec3 blockSpinAxis = hit.block->angularVelocity.normalized();
+            const float transferredSpin = std::min(34.f, hit.block->angularVelocity.length() * 0.90f);
+            body.angularVelocity += blockSpinAxis * transferredSpin;
         }
 
         clampSpeeds(body);

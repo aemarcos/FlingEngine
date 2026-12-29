@@ -77,6 +77,18 @@ struct OfflineBot {
     bool alive = true;
 };
 
+enum class ChristmasStoryStage {
+    Inactive,
+    SantaArrival,
+    GiftsFalling,
+    PlayerReaction,
+    Collecting,
+    Delivering,
+    GiftReturn,
+    SantaThanks,
+    Complete
+};
+
 struct GameState {
     Renderer renderer;
     Camera camera;
@@ -91,7 +103,13 @@ struct GameState {
     std::array<bool, 10> christmasGiftFound{};
     int christmasGiftsCollected = 0;
     float christmasEventElapsed = 0.f;
-
+    ChristmasStoryStage christmasStoryStage = ChristmasStoryStage::Inactive;
+    float christmasStoryStageTimer = 0.f;
+    Vec3 christmasCameraFocus{};
+    bool christmasCameraFocusActive = false;
+    Camera christmasSavedCamera;
+    Vec3 christmasDeliveryStart{};
+    int christmasHudLastPublished = -1;
     bool rendererReady = false;
     bool worldLoaded = false;
     bool offlineMode = false;
@@ -134,6 +152,10 @@ struct GameState {
     Vec3 sheriffShotTo{};
     float sheriffShotTimer = 0.f;
     int flingTutorialStep = -1;
+    float flingTrainingSeatTimer = 0.f;
+    bool flingTrainingSeatDropped = false;
+    bool flingTrainingSawFling = false;
+    bool flingTrainingNeedsJump = false;
     float networkSendTimer = 0.f;
     AnimState previousAnimState = AnimState::Normal;
     std::string gameId;
@@ -452,6 +474,222 @@ void addChristmasPresent(PhysicsWorld& world, int index, const Vec3& center) {
     addBlock(world, bow.c_str(), {center.x, center.y + 0.51f, center.z},
              {0.24f, 0.15f, 0.24f}, {1.f, 0.78f, 0.18f}, false,
              PrimitiveShape::Sphere);
+}
+
+Vec3 christmasGiftPosition(int index) {
+    static const Vec3 positions[10] = {
+        {-15.f, 0.48f, -14.f}, {-8.f, 0.48f, -19.f}, {8.f, 0.48f, -18.f},
+        {15.f, 0.48f, -5.f}, {-29.f, 0.48f, -50.f}, {22.f, 0.48f, -64.f},
+        {49.f, 0.48f, -34.f}, {-43.f, 0.48f, 59.f}, {-59.f, 0.48f, -7.f},
+        {16.f, 0.48f, 69.f}
+    };
+    return positions[static_cast<size_t>(std::clamp(index, 0, 9))];
+}
+
+void moveChristmasPresent(PhysicsWorld& world, int index, const Vec3& center, bool visible) {
+    const std::string prefix = "christmas_gift_" + std::to_string(index);
+    world.setBlockPosition(prefix + "_body", center);
+    world.setBlockPosition(prefix + "_ribbon_vertical", {center.x, center.y + 0.025f, center.z});
+    world.setBlockPosition(prefix + "_ribbon_horizontal", {center.x, center.y + 0.025f, center.z});
+    world.setBlockPosition(prefix + "_bow", {center.x, center.y + 0.51f, center.z});
+    world.setBlockVisible(prefix + "_body", visible);
+    world.setBlockVisible(prefix + "_ribbon_vertical", visible);
+    world.setBlockVisible(prefix + "_ribbon_horizontal", visible);
+    world.setBlockVisible(prefix + "_bow", visible);
+}
+
+void addSantaSleigh(PhysicsWorld& world, const Vec3& origin) {
+    const Vec3 red{0.78f, 0.055f, 0.10f};
+    const Vec3 gold{1.f, 0.72f, 0.16f};
+    const Vec3 ivory{0.98f, 0.95f, 0.86f};
+    const Vec3 dark{0.09f, 0.12f, 0.18f};
+    auto addPart = [&](const char* id, const Vec3& offset, const Vec3& half,
+                       const Vec3& color, PrimitiveShape shape = PrimitiveShape::Box) {
+        addBlock(world, id, origin + offset, half, color, false, shape);
+    };
+    addPart("christmas_santa_sleigh_body", {0.f, 0.f, 0.f},
+            {2.4f, 0.34f, 1.35f}, red);
+    addPart("christmas_santa_sleigh_front", {0.f, 0.48f, 1.14f},
+            {2.2f, 0.16f, 0.18f}, gold);
+    addPart("christmas_santa_sleigh_back", {0.f, 0.48f, -1.12f},
+            {2.2f, 0.16f, 0.18f}, gold);
+    addPart("christmas_santa_sleigh_runner_left", {-1.78f, -0.47f, 0.f},
+            {0.12f, 0.12f, 1.85f}, ivory);
+    addPart("christmas_santa_sleigh_runner_right", {1.78f, -0.47f, 0.f},
+            {0.12f, 0.12f, 1.85f}, ivory);
+    addPart("christmas_santa_sleigh_curl_left", {-1.78f, -0.04f, 1.79f},
+            {0.12f, 0.62f, 0.12f}, gold, PrimitiveShape::Cylinder);
+    addPart("christmas_santa_sleigh_curl_right", {1.78f, -0.04f, 1.79f},
+            {0.12f, 0.62f, 0.12f}, gold, PrimitiveShape::Cylinder);
+
+    addPart("christmas_santa_torso", {0.f, 1.04f, -0.30f},
+            {0.72f, 0.92f, 0.58f}, red);
+    addPart("christmas_santa_belt", {0.f, 0.62f, 0.28f},
+            {0.74f, 0.12f, 0.10f}, dark);
+    addPart("christmas_santa_buckle", {0.f, 0.62f, 0.40f},
+            {0.18f, 0.17f, 0.06f}, gold);
+    addPart("christmas_santa_head", {0.f, 2.12f, -0.18f},
+            {0.58f, 0.58f, 0.56f}, {0.95f, 0.68f, 0.48f}, PrimitiveShape::Sphere);
+    addPart("christmas_santa_beard", {0.f, 1.72f, 0.30f},
+            {0.55f, 0.42f, 0.30f}, ivory, PrimitiveShape::Sphere);
+    addPart("christmas_santa_hat_brim", {0.f, 2.66f, -0.18f},
+            {0.68f, 0.13f, 0.62f}, ivory);
+    addPart("christmas_santa_hat", {0.f, 2.97f, -0.20f},
+            {0.48f, 0.33f, 0.45f}, red);
+    addPart("christmas_santa_hat_pom", {0.f, 3.34f, -0.19f},
+            {0.17f, 0.17f, 0.17f}, ivory, PrimitiveShape::Sphere);
+    addPart("christmas_santa_eye_left", {-0.20f, 2.18f, 0.33f},
+            {0.055f, 0.065f, 0.035f}, dark, PrimitiveShape::Sphere);
+    addPart("christmas_santa_eye_right", {0.20f, 2.18f, 0.33f},
+            {0.055f, 0.065f, 0.035f}, dark, PrimitiveShape::Sphere);
+    addPart("christmas_santa_sad_mouth", {0.f, 1.99f, 0.57f},
+            {0.18f, 0.05f, 0.035f}, {0.34f, 0.10f, 0.12f});
+    addPart("christmas_santa_happy_mouth", {0.f, 1.94f, 0.57f},
+            {0.22f, 0.07f, 0.04f}, {0.28f, 0.075f, 0.09f}, PrimitiveShape::Sphere);
+    addPart("christmas_santa_hand_left", {-0.92f, 0.92f, 0.08f},
+            {0.20f, 0.20f, 0.20f}, ivory, PrimitiveShape::Sphere);
+    addPart("christmas_santa_hand_right", {0.92f, 0.92f, 0.08f},
+            {0.20f, 0.20f, 0.20f}, ivory, PrimitiveShape::Sphere);
+
+    // Two friendly reindeer lead the sleigh with tiny antlers and glowing noses.
+    const Vec3 deerBrown{0.43f, 0.22f, 0.09f};
+    for (int side : {-1, 1}) {
+        const std::string suffix = side < 0 ? "left" : "right";
+        const float x = static_cast<float>(side) * 1.12f;
+        const std::string bodyId = "christmas_santa_reindeer_" + suffix + "_body";
+        const std::string headId = "christmas_santa_reindeer_" + suffix + "_head";
+        const std::string noseId = "christmas_santa_reindeer_" + suffix + "_nose";
+        const std::string antlerA = "christmas_santa_reindeer_" + suffix + "_antler_a";
+        const std::string antlerB = "christmas_santa_reindeer_" + suffix + "_antler_b";
+        addPart(bodyId.c_str(), {x, 0.40f, 2.25f}, {0.46f, 0.48f, 0.78f},
+                deerBrown, PrimitiveShape::Sphere);
+        addPart(headId.c_str(), {x, 0.95f, 2.90f}, {0.32f, 0.40f, 0.34f},
+                deerBrown, PrimitiveShape::Sphere);
+        addPart(noseId.c_str(), {x, 0.86f, 3.25f}, {0.13f, 0.13f, 0.13f},
+                side < 0 ? Vec3{1.f, 0.20f, 0.18f} : gold, PrimitiveShape::Sphere);
+        addPart(antlerA.c_str(), {x - 0.20f, 1.42f, 2.82f},
+                {0.09f, 0.45f, 0.09f}, gold, PrimitiveShape::Cylinder);
+        addPart(antlerB.c_str(), {x + 0.20f, 1.42f, 2.82f},
+                {0.09f, 0.45f, 0.09f}, gold, PrimitiveShape::Cylinder);
+        addPart(("christmas_santa_reindeer_" + suffix + "_harness").c_str(),
+                {x, 0.40f, 1.70f}, {0.49f, 0.10f, 0.10f}, red);
+    }
+    world.setBlockVisible("christmas_santa_happy_mouth", false);
+}
+
+void moveSantaSleigh(PhysicsWorld& world, const Vec3& origin) {
+    static const char* ids[] = {
+        "christmas_santa_sleigh_body", "christmas_santa_sleigh_front",
+        "christmas_santa_sleigh_back", "christmas_santa_sleigh_runner_left",
+        "christmas_santa_sleigh_runner_right", "christmas_santa_sleigh_curl_left",
+        "christmas_santa_sleigh_curl_right", "christmas_santa_torso",
+        "christmas_santa_belt", "christmas_santa_buckle", "christmas_santa_head",
+        "christmas_santa_beard", "christmas_santa_hat_brim", "christmas_santa_hat",
+        "christmas_santa_hat_pom", "christmas_santa_eye_left", "christmas_santa_eye_right",
+        "christmas_santa_sad_mouth", "christmas_santa_happy_mouth",
+        "christmas_santa_hand_left", "christmas_santa_hand_right",
+        "christmas_santa_reindeer_left_body", "christmas_santa_reindeer_left_head",
+        "christmas_santa_reindeer_left_nose", "christmas_santa_reindeer_left_antler_a",
+        "christmas_santa_reindeer_left_antler_b", "christmas_santa_reindeer_left_harness",
+        "christmas_santa_reindeer_right_body", "christmas_santa_reindeer_right_head",
+        "christmas_santa_reindeer_right_nose", "christmas_santa_reindeer_right_antler_a",
+        "christmas_santa_reindeer_right_antler_b", "christmas_santa_reindeer_right_harness"
+    };
+    static const Vec3 offsets[] = {
+        {0.f,0.f,0.f},{0.f,0.48f,1.14f},{0.f,0.48f,-1.12f},
+        {-1.78f,-0.47f,0.f},{1.78f,-0.47f,0.f},
+        {-1.78f,-0.04f,1.79f},{1.78f,-0.04f,1.79f},
+        {0.f,1.04f,-0.30f},{0.f,0.62f,0.28f},{0.f,0.62f,0.40f},
+        {0.f,2.12f,-0.18f},{0.f,1.72f,0.30f},{0.f,2.66f,-0.18f},
+        {0.f,2.97f,-0.20f},{0.f,3.34f,-0.19f},
+        {-0.20f,2.18f,0.33f},{0.20f,2.18f,0.33f},
+        {0.f,1.99f,0.57f},{0.f,1.99f,0.57f},
+        {-0.92f,0.92f,0.08f},{0.92f,0.92f,0.08f},
+        {-1.12f,0.40f,2.25f},{-1.12f,0.95f,2.90f},{-1.12f,0.86f,3.25f},
+        {-1.32f,1.42f,2.82f},{-0.92f,1.42f,2.82f},{-1.12f,0.40f,1.70f},
+        {1.12f,0.40f,2.25f},{1.12f,0.95f,2.90f},{1.12f,0.86f,3.25f},
+        {0.92f,1.42f,2.82f},{1.32f,1.42f,2.82f},{1.12f,0.40f,1.70f}
+    };
+    for (size_t i = 0; i < sizeof(ids) / sizeof(ids[0]); ++i) {
+        world.setBlockPosition(ids[i], origin + offsets[i]);
+    }
+}
+
+void setSantaHappy(PhysicsWorld& world, bool happy) {
+    world.setBlockVisible("christmas_santa_sad_mouth", !happy);
+    world.setBlockVisible("christmas_santa_happy_mouth", happy);
+}
+
+void addChristmasPlayerHouse(PhysicsWorld& world) {
+    const Vec3 wood{0.56f, 0.31f, 0.17f};
+    const Vec3 cream{0.90f, 0.84f, 0.67f};
+    const Vec3 blue{0.16f, 0.48f, 0.72f};
+    const Vec3 gold{1.f, 0.72f, 0.16f};
+    // A walk-in house with a real open doorway, warm interior and a little yard.
+    addBlock(world, "christmas_player_house_foundation", {36.f, 0.18f, 32.f},
+             {6.2f, 0.18f, 5.6f}, {0.76f, 0.87f, 0.95f}, true,
+             PrimitiveShape::Box, WorldMaterial::Stone);
+    addBlock(world, "christmas_player_house_floor", {36.f, 0.40f, 32.f},
+             {5.7f, 0.12f, 5.1f}, {0.72f, 0.46f, 0.25f}, true,
+             PrimitiveShape::Box, WorldMaterial::WoodPlanks);
+    addBlock(world, "christmas_player_house_back", {36.f, 2.48f, 36.85f},
+             {5.7f, 2.0f, 0.18f}, cream, true, PrimitiveShape::Box, WorldMaterial::Brick);
+    addBlock(world, "christmas_player_house_left", {30.45f, 2.48f, 32.f},
+             {0.18f, 2.0f, 4.9f}, cream, true, PrimitiveShape::Box, WorldMaterial::Brick);
+    addBlock(world, "christmas_player_house_right", {41.55f, 2.48f, 32.f},
+             {0.18f, 2.0f, 4.9f}, cream, true, PrimitiveShape::Box, WorldMaterial::Brick);
+    addBlock(world, "christmas_player_house_front_left", {33.1f, 2.48f, 27.15f},
+             {2.65f, 2.0f, 0.18f}, cream, true, PrimitiveShape::Box, WorldMaterial::Brick);
+    addBlock(world, "christmas_player_house_front_right", {39.4f, 2.48f, 27.15f},
+             {2.15f, 2.0f, 0.18f}, cream, true, PrimitiveShape::Box, WorldMaterial::Brick);
+    addBlock(world, "christmas_player_house_door", {36.f, 1.48f, 27.10f},
+             {0.86f, 1.05f, 0.10f}, wood, false, PrimitiveShape::Box, WorldMaterial::WoodPlanks);
+    addBlock(world, "christmas_player_house_door_handle", {36.60f, 1.52f, 26.94f},
+             {0.07f, 0.07f, 0.04f}, gold, false, PrimitiveShape::Sphere);
+    addBlock(world, "christmas_player_house_roof", {36.f, 4.55f, 32.f},
+             {6.5f, 1.35f, 6.0f}, {0.60f, 0.12f, 0.13f}, false,
+             PrimitiveShape::Cone, WorldMaterial::RoofShingle);
+    addBlock(world, "christmas_player_house_roof_front_trim", {36.f, 3.65f, 26.15f},
+             {5.65f, 0.16f, 0.14f}, {0.45f, 0.07f, 0.10f}, false,
+             PrimitiveShape::Box, WorldMaterial::RoofShingle);
+    addBlock(world, "christmas_player_house_roof_side_trim", {42.42f, 3.65f, 32.f},
+             {0.14f, 0.16f, 5.25f}, {0.45f, 0.07f, 0.10f}, false,
+             PrimitiveShape::Box, WorldMaterial::RoofShingle);
+    addBlock(world, "christmas_player_house_roof_cap", {36.f, 5.80f, 32.f},
+             {0.22f, 0.25f, 5.2f}, {0.96f, 0.98f, 1.f}, false,
+             PrimitiveShape::Box, WorldMaterial::Snow);
+    addBlock(world, "christmas_player_house_chimney", {40.0f, 5.20f, 34.8f},
+             {0.55f, 1.2f, 0.55f}, {0.40f, 0.43f, 0.48f}, false,
+             PrimitiveShape::Box, WorldMaterial::Stone);
+    addBlock(world, "christmas_player_house_window_left", {32.0f, 2.55f, 26.92f},
+             {0.9f, 0.68f, 0.07f}, {1.f, 0.73f, 0.34f}, false);
+    addBlock(world, "christmas_player_house_window_right", {40.0f, 2.55f, 26.92f},
+             {0.9f, 0.68f, 0.07f}, {1.f, 0.73f, 0.34f}, false);
+    addBlock(world, "christmas_player_house_lamp", {36.f, 3.85f, 26.75f},
+             {0.17f, 0.44f, 0.17f}, {1.f, 0.79f, 0.34f}, false,
+             PrimitiveShape::Sphere);
+    addBlock(world, "christmas_player_house_porch", {36.f, 0.22f, 25.4f},
+             {3.2f, 0.18f, 1.9f}, wood, true, PrimitiveShape::Box, WorldMaterial::WoodPlanks);
+    addBlock(world, "christmas_player_house_path", {25.f, 0.06f, 22.f},
+             {9.5f, 0.035f, 1.6f}, {0.75f, 0.90f, 1.f}, false,
+             PrimitiveShape::Box, WorldMaterial::Ice);
+    addBlock(world, "christmas_player_house_rug", {36.f, 0.56f, 32.f},
+             {2.0f, 0.025f, 1.45f}, {0.72f, 0.12f, 0.16f}, false);
+    addBlock(world, "christmas_player_house_sofa", {32.5f, 1.08f, 33.9f},
+             {1.55f, 0.52f, 0.68f}, {0.13f, 0.36f, 0.63f}, false);
+    addBlock(world, "christmas_player_house_sofa_back", {32.5f, 1.75f, 34.45f},
+             {1.55f, 0.30f, 0.18f}, blue, false);
+    addBlock(world, "christmas_player_house_table", {39.2f, 0.98f, 33.6f},
+             {1.2f, 0.12f, 0.82f}, wood, false, PrimitiveShape::Box, WorldMaterial::WoodPlanks);
+    addBlock(world, "christmas_player_house_tree", {39.5f, 1.75f, 29.5f},
+             {0.72f, 1.25f, 0.72f}, {0.06f, 0.45f, 0.18f}, false,
+             PrimitiveShape::Cone);
+    addBlock(world, "christmas_player_house_tree_star", {39.5f, 3.12f, 29.5f},
+             {0.18f, 0.18f, 0.18f}, gold, false, PrimitiveShape::Sphere);
+    addBlock(world, "christmas_player_house_mailbox", {42.8f, 1.25f, 26.f},
+             {0.38f, 0.58f, 0.38f}, blue, false, PrimitiveShape::Box, WorldMaterial::Stone);
+    addBlock(world, "christmas_player_house_mailbox_flag", {43.12f, 1.72f, 26.f},
+             {0.38f, 0.06f, 0.06f}, {0.94f, 0.16f, 0.14f}, false);
 }
 
 void setupChristmasEventWorld(PhysicsWorld& world) {
@@ -780,6 +1018,10 @@ void setupChristmasEventWorld(PhysicsWorld& world) {
     };
     for (int i = 0; i < 10; ++i) addChristmasPresent(world, i, giftPositions[i]);
 
+    // Santa's sleigh starts high above the plaza; the story moves it on rails.
+    addSantaSleigh(world, {0.f, 12.5f, -36.f});
+    addChristmasPlayerHouse(world);
+
     // Small snow mounds and ice ornaments finish the ground-level scenery.
     for (int i = 0; i < 12; ++i) {
         const float angle = static_cast<float>(i) * 0.5235988f;
@@ -899,6 +1141,63 @@ void setupOfflineMurderMap(PhysicsWorld& world, int mapIndex) {
     addOfflineMurderLobby(world, offlineMurderLobbySpawn().x);
 }
 
+
+void configureFlingControlTrainingPhysics(FlingSystem& fling) {
+    fling.impactSpeedThreshold = 6.5f;
+    fling.maxLinearSpeed = 118.f;
+    fling.maxAngularSpeed = 48.f;
+    fling.impactImpulseScale = 1.52f;
+    fling.minimumImpactKick = 1.2f;
+}
+
+void setupFlingControlTrainingWorld(PhysicsWorld& world) {
+    const Vec3 wall{0.12f, 0.19f, 0.29f};
+    addBlock(world, "fling_training_floor", {0.f, -0.45f, 0.f},
+             {7.25f, 0.45f, 7.25f}, {0.10f, 0.18f, 0.25f});
+    addBlock(world, "fling_training_left_wall", {-7.f, 9.5f, 0.f},
+             {0.25f, 10.f, 7.25f}, wall);
+    addBlock(world, "fling_training_right_wall", {7.f, 9.5f, 0.f},
+             {0.25f, 10.f, 7.25f}, wall);
+    addBlock(world, "fling_training_back_wall", {0.f, 9.5f, 7.f},
+             {7.25f, 10.f, 0.25f}, wall);
+    addBlock(world, "fling_training_front_wall", {0.f, 9.5f, -7.f},
+             {7.25f, 10.f, 0.25f}, wall);
+    addBlock(world, "fling_training_roof", {0.f, 19.5f, 0.f},
+             {7.25f, 0.25f, 7.25f}, {0.08f, 0.14f, 0.22f});
+
+    addBlock(world, "fling_training_seat", {1.35f, 4.40f, -3.40f},
+             {0.95f, 0.20f, 0.95f}, {0.10f, 0.53f, 0.95f});
+    addBlock(world, "fling_training_seat_back", {1.35f, 5.25f, -4.22f},
+             {0.95f, 0.82f, 0.13f}, {0.08f, 0.31f, 0.68f}, false);
+    addBlock(world, "fling_training_seat_arm_left", {0.40f, 4.85f, -3.40f},
+             {0.14f, 0.42f, 0.78f}, {0.12f, 0.42f, 0.82f}, false);
+    addBlock(world, "fling_training_seat_arm_right", {2.30f, 4.85f, -3.40f},
+             {0.14f, 0.42f, 0.78f}, {0.12f, 0.42f, 0.82f}, false);
+
+    addBlock(world, "fling_training_rotor", {0.f, 0.88f, -3.40f},
+             {3.45f, 0.28f, 3.45f}, {0.13f, 0.19f, 0.27f},
+             true, PrimitiveShape::Cylinder);
+    world.setBlockMotion("fling_training_rotor", {}, {0.f, 58.f, 0.f});
+    // A much larger collidable launch cube extends farther forward (-Z).
+    // Its angular surface speed is transferred into the Bacon avatar on impact.
+    addBlock(world, "fling_training_launch_cube", {0.f, 1.18f, -4.65f},
+             {3.40f, 0.24f, 3.50f}, {1.00f, 0.22f, 0.055f}, true);
+    world.setBlockMotion("fling_training_launch_cube", {}, {0.f, 58.f, 0.f});
+    addBlock(world, "fling_training_rotor_blade_x", {0.f, 1.48f, -4.65f},
+             {3.40f, 0.12f, 0.26f}, {1.00f, 0.25f, 0.075f}, false);
+    addBlock(world, "fling_training_rotor_blade_z", {0.f, 1.48f, -5.10f},
+             {0.26f, 0.12f, 4.00f}, {1.00f, 0.57f, 0.12f}, false);
+    world.setBlockMotion("fling_training_rotor_blade_x", {}, {0.f, 58.f, 0.f});
+    world.setBlockMotion("fling_training_rotor_blade_z", {}, {0.f, 58.f, 0.f});
+    addBlock(world, "fling_training_rotor_hub", {0.f, 1.48f, -4.65f},
+             {0.62f, 0.20f, 0.62f}, {0.95f, 0.78f, 0.16f}, false,
+             PrimitiveShape::Cylinder);
+    addBlock(world, "fling_training_rotor_pedestal", {0.f, 0.20f, -3.40f},
+             {0.58f, 0.38f, 0.58f}, {0.12f, 0.35f, 0.55f}, false);
+    addBlock(world, "fling_training_center_mark", {0.f, -0.005f, 0.f},
+             {2.7f, 0.01f, 2.7f}, {0.08f, 0.72f, 0.90f}, false);
+}
+
 void setupOfflineWorld(GameState& gs) {
     gs.world.clearBlocks();
     gs.remotePlayers.clear();
@@ -910,37 +1209,20 @@ void setupOfflineWorld(GameState& gs) {
     gs.christmasGiftFound.fill(false);
     gs.christmasGiftsCollected = 0;
     gs.christmasEventElapsed = 0.f;
-
-    if (gs.gameId == "christmas-event-2026") {
+    gs.christmasStoryStage = ChristmasStoryStage::Inactive;
+    gs.christmasStoryStageTimer = 0.f;
+    gs.christmasCameraFocusActive = false;
+    gs.christmasCameraFocus = {};
+    gs.christmasHudLastPublished = -1;
+    if (gs.gameId == "fling-control-training") {
+        configureFlingControlTrainingPhysics(gs.flingSystem);
+        setupFlingControlTrainingWorld(gs.world);
+    } else if (gs.gameId == "christmas-event-2026") {
         setupChristmasEventWorld(gs.world);
     } else if (gs.gameId == "murder-mystery") {
         setupOfflineMurderLobbyWorld(gs.world);
     } else if (gs.gameId == "classic-obby") {
         setupWorld(gs.world);
-    } else if (gs.gameId == "fling-control-training") {
-        addBlock(gs.world, "fling_training_ground", {0.f, -0.30f, 60.f},
-                 {40.f, 0.30f, 100.f}, {0.22f, 0.55f, 0.27f});
-        addBlock(gs.world, "fling_training_start", {0.f, 0.05f, 0.f},
-                 {5.f, 0.05f, 7.f}, {0.12f, 0.47f, 0.92f});
-        addBlock(gs.world, "fling_training_pusher", {0.f, 1.20f, -7.f},
-                 {1.75f, 1.15f, 0.55f}, {0.98f, 0.47f, 0.12f});
-        gs.world.setBlockMotion("fling_training_pusher", {0.f, 0.f, 14.5f});
-        for (int i = 0; i < 6; ++i) {
-            const float z = 13.f + static_cast<float>(i) * 10.f;
-            const std::string marker = "fling_training_lane_" + std::to_string(i);
-            addBlock(gs.world, marker.c_str(), {0.f, 0.015f, z},
-                     {0.22f, 0.015f, 2.2f}, {0.15f, 0.68f, 0.92f}, false);
-        }
-        addBlock(gs.world, "fling_training_landing_pad", {0.f, 0.09f, 108.f},
-                 {12.f, 0.09f, 42.f}, {0.16f, 0.77f, 0.39f});
-        addBlock(gs.world, "fling_training_beacon_left", {-12.f, 2.8f, 69.f},
-                 {0.28f, 2.8f, 0.28f}, {0.12f, 0.78f, 0.55f}, false,
-                 PrimitiveShape::Cylinder);
-        addBlock(gs.world, "fling_training_beacon_right", {12.f, 2.8f, 147.f},
-                 {0.28f, 2.8f, 0.28f}, {0.12f, 0.78f, 0.55f}, false,
-                 PrimitiveShape::Cylinder);
-        addBlock(gs.world, "fling_training_beacon_top", {0.f, 5.7f, 108.f},
-                 {0.28f, 0.18f, 39.f}, {0.12f, 0.78f, 0.55f}, false);
     } else if (gs.gameId == "obby-tower") {
         addBlock(gs.world, "tower_start", {0.f, -0.02f, -5.f}, {2.0f, 0.08f, 2.0f}, {0.18f, 0.56f, 0.94f});
         for (int i = 0; i < 24; ++i) {
@@ -1032,9 +1314,31 @@ void setupOfflineWorld(GameState& gs) {
             : (gs.gameId == "christmas-event-2026"
                     ? Vec3{0.f, 0.90f, 20.f}
                     : (gs.gameId == "fling-control-training"
-                    ? Vec3{0.f, 0.90f, 0.f}
+                    ? Vec3{1.35f, 5.50f, -3.40f}
                     : Vec3{0.f, 0.90f, gs.gameId == "classic-stairs" ? -4.f : -5.f}));
     gs.player.resetToSpawn(gs.spawnPosition);
+    if (gs.gameId == "fling-control-training") {
+        gs.player.anim.triggerSit();
+        gs.flingTrainingSeatTimer = 0.f;
+        gs.flingTrainingSeatDropped = false;
+        gs.flingTrainingSawFling = false;
+        gs.flingTrainingNeedsJump = false;
+    }
+    if (gs.gameId == "christmas-event-2026") {
+        gs.christmasStoryStage = ChristmasStoryStage::SantaArrival;
+        gs.christmasStoryStageTimer = 0.f;
+        gs.christmasSavedCamera = gs.camera;
+        gs.camera.setCinematicPose(-0.92f, 0.37f, 15.5f);
+        gs.christmasCameraFocus = {0.f, 15.0f, -36.f};
+        gs.christmasCameraFocusActive = true;
+        setSantaHappy(gs.world, false);
+        moveSantaSleigh(gs.world, {0.f, 12.5f, -36.f});
+        for (int i = 0; i < 10; ++i) {
+            const Vec3 startGift{(static_cast<float>(i) - 4.5f) * 0.34f,
+                                 16.1f, -35.9f};
+            moveChristmasPresent(gs.world, i, startGift, false);
+        }
+    }
     gs.worldLoaded = true;
     gs.worldLoadFailed = false;
     gs.worldRequestPending = false;
@@ -1051,18 +1355,18 @@ void publishFlingControlTutorialStep(GameState& gs, android_app* app, int step) 
     gs.flingTutorialStep = step;
 
     static const char* titles[] = {
-        "PASO 1/4 · PREPÁRATE",
-        "PASO 2/4 · DIRIGE EL FLING",
-        "PASO 3/4 · CORRIGE EL RUMBO",
-        "PASO 4/4 · RECUPERACIÓN",
-        "¡ENTRENAMIENTO COMPLETADO!"
+        "PASO 1/4 · ASIENTO ELEVADO",
+        "PASO 2/4 · ROTOR FLING",
+        "PASO 3/4 · FÍSICAS EN EL AIRE",
+        "PASO 4/4 · LEVÁNTATE",
+        "¡FLING CONTROL COMPLETADO!"
     };
     static const char* instructions[] = {
-        "Quédate en la plataforma azul. El impulsor naranja se acerca y su choque real iniciará el Fling. El joystick izquierdo controla tu movimiento.",
-        "¡Ya estás en el aire! Mantén el joystick izquierdo hacia delante, en dirección a la pista verde. Izquierda y derecha corrigen el lado; adelante y atrás ajustan la profundidad respecto a la cámara.",
-        "Haz correcciones pequeñas mientras vuelas. La pista verde queda justo delante de la plataforma azul. Guía el avatar hacia ella sin borrar el impulso del choque.",
-        "Al aterrizar empieza la recuperación de 0,8 segundos. Puedes volver a moverte durante ella; después podrás repetir la práctica.",
-        "Has practicado el control del Fling. Pulsa RESET para reiniciar el impulsor y volver a intentarlo."
+        "Empiezas sentado en el bloque azul dentro de la arena cerrada. El asiento se retira y caerás hacia el rotor naranja.",
+        "El rotor grande gira a 58 rad/s. El cubo naranja es más ancho y largo hacia delante; su velocidad de contacto te lanza a gran velocidad.",
+        "El impacto te lanza. Las paredes y el techo mantienen el Fling dentro de la arena; usa el joystick para dirigir el cuerpo.",
+        "Cuando termine el Fling quedarás sentado. Pulsa SALTAR para levantarte y recuperar el control.",
+        "Ya te levantaste. Pulsa RESET para repetir el ciclo de asiento, caída, giro y lanzamiento."
     };
     const std::string payload = std::to_string(step) + "|" + titles[step] + "|" + instructions[step];
     callActivityString(app, "onFlingTutorialStep", payload);
@@ -1071,28 +1375,61 @@ void publishFlingControlTutorialStep(GameState& gs, android_app* app, int step) 
 void resetFlingControlTraining(GameState& gs, android_app* app) {
     if (gs.gameId != "fling-control-training") return;
     gs.player.resetToSpawn(gs.spawnPosition);
+    gs.player.anim.triggerSit();
     gs.flingSystem.reset();
-    gs.world.setBlockPosition("fling_training_pusher", {0.f, 1.20f, -7.f});
-    gs.world.setBlockMotion("fling_training_pusher", {0.f, 0.f, 14.5f});
+    configureFlingControlTrainingPhysics(gs.flingSystem);
+    gs.world.setBlockPosition("fling_training_seat", {1.35f, 4.40f, -3.40f});
+    gs.world.setBlockVisible("fling_training_seat", true);
+    gs.world.setBlockCollidable("fling_training_seat", true);
+    gs.world.setBlockMotion("fling_training_seat", {});
+    gs.world.setBlockRotation("fling_training_rotor", {0.f, 1.f, 0.f}, 0.f);
+    gs.world.setBlockMotion("fling_training_rotor", {}, {0.f, 58.f, 0.f});
+    gs.world.setBlockRotation("fling_training_launch_cube", {0.f, 1.f, 0.f}, 0.f);
+    gs.world.setBlockMotion("fling_training_launch_cube", {}, {0.f, 58.f, 0.f});
+    gs.world.setBlockRotation("fling_training_rotor_blade_x", {0.f, 1.f, 0.f}, 0.f);
+    gs.world.setBlockRotation("fling_training_rotor_blade_z", {0.f, 1.f, 0.f}, 0.f);
+    gs.world.setBlockMotion("fling_training_rotor_blade_x", {}, {0.f, 58.f, 0.f});
+    gs.world.setBlockMotion("fling_training_rotor_blade_z", {}, {0.f, 58.f, 0.f});
+    gs.flingTrainingSeatTimer = 0.f;
+    gs.flingTrainingSeatDropped = false;
+    gs.flingTrainingSawFling = false;
+    gs.flingTrainingNeedsJump = false;
     gs.jumpQueued = false;
     gs.previousAnimState = AnimState::Normal;
     gs.flingTutorialStep = -1;
     publishFlingControlTutorialStep(gs, app, 0);
 }
 
-void updateFlingControlTraining(GameState& gs, android_app* app) {
+
+void updateFlingControlTraining(GameState& gs, android_app* app, float dt) {
     if (!gs.offlineMode || gs.gameId != "fling-control-training") return;
+    if (!gs.flingTrainingSeatDropped) {
+        gs.flingTrainingSeatTimer += std::max(0.f, dt);
+        if (gs.flingTrainingSeatTimer >= 0.85f) {
+            gs.world.setBlockCollidable("fling_training_seat", false);
+            gs.world.setBlockVisible("fling_training_seat", false);
+            gs.flingTrainingSeatDropped = true;
+            showJavaChatMessage(app, "El asiento se abrió. ¡Caes hacia el rotor!");
+        }
+    }
     const AnimState state = gs.player.anim.state();
     if (state == AnimState::Flinging) {
-        if (gs.flingTutorialStep < 1) {
-            publishFlingControlTutorialStep(gs, app, 1);
-        } else if (gs.flingTutorialStep < 2 && gs.player.anim.stateTime() >= 0.95f) {
+        gs.flingTrainingSawFling = true;
+        if (gs.flingTutorialStep < 1) publishFlingControlTutorialStep(gs, app, 1);
+        else if (gs.flingTutorialStep < 2 && gs.player.anim.stateTime() >= 0.45f)
             publishFlingControlTutorialStep(gs, app, 2);
-        }
-    } else if (state == AnimState::GettingUp && gs.flingTutorialStep < 3) {
+    } else if (state == AnimState::GettingUp && gs.flingTrainingSawFling &&
+               !gs.flingTrainingNeedsJump) {
+        gs.player.anim.triggerSit();
+        gs.player.body.angularVelocity = {};
+        gs.player.body.orientation.angleRad = 0.f;
+        gs.player.body.orientation.axis = {0.f, 1.f, 0.f};
+        gs.flingTrainingNeedsJump = true;
         publishFlingControlTutorialStep(gs, app, 3);
-    } else if (state == AnimState::Normal && gs.flingTutorialStep == 3) {
+    } else if (state == AnimState::Normal && gs.flingTrainingNeedsJump) {
+        gs.flingTrainingNeedsJump = false;
         publishFlingControlTutorialStep(gs, app, 4);
+        showJavaChatMessage(app, "Te levantaste. Pulsa RESET para repetir Fling Control.");
     }
 }
 
@@ -1290,33 +1627,236 @@ void createOfflineBots(GameState& gs) {
 
 void updateChristmasEvent(GameState& gs, android_app* app, float dt) {
     if (!gs.offlineMode || gs.gameId != "christmas-event-2026") return;
-    gs.christmasEventElapsed += std::max(0.f, dt);
-    static const Vec3 giftPositions[10] = {
-        {-15.f, 0.48f, -14.f}, {-8.f, 0.48f, -19.f}, {8.f, 0.48f, -18.f},
-        {15.f, 0.48f, -5.f}, {-29.f, 0.48f, -50.f}, {22.f, 0.48f, -64.f},
-        {49.f, 0.48f, -34.f}, {-43.f, 0.48f, 59.f}, {-59.f, 0.48f, -7.f},
-        {16.f, 0.48f, 69.f}
+    const float safeDt = std::max(0.f, std::min(dt, 0.05f));
+    gs.christmasEventElapsed += safeDt;
+    gs.christmasStoryStageTimer += safeDt;
+
+    const Vec3 santaStart{0.f, 12.5f, -36.f};
+    const Vec3 santaCruise{0.f, 12.5f, -12.f};
+    const Vec3 santaMeeting{0.f, 8.5f, -8.f};
+    auto smooth = [](float t) {
+        t = std::clamp(t, 0.f, 1.f);
+        return t * t * (3.f - 2.f * t);
     };
-    for (int i = 0; i < 10; ++i) {
-        if (gs.christmasGiftFound[static_cast<size_t>(i)]) continue;
-        const Vec3 delta = giftPositions[i] - gs.player.body.position;
-        if (delta.x * delta.x + delta.z * delta.z > 2.25f || std::fabs(delta.y) > 2.0f) continue;
-        gs.christmasGiftFound[static_cast<size_t>(i)] = true;
-        ++gs.christmasGiftsCollected;
-        const std::string prefix = "christmas_gift_" + std::to_string(i);
-        gs.world.setBlockVisible(prefix + "_body", false);
-        gs.world.setBlockVisible(prefix + "_ribbon_vertical", false);
-        gs.world.setBlockVisible(prefix + "_ribbon_horizontal", false);
-        gs.world.setBlockVisible(prefix + "_bow", false);
-        if (gs.christmasGiftsCollected >= 10) {
-            showJavaChatMessage(app, "Evento completado! Encontraste los 10 regalos.");
-        } else {
-            showJavaChatMessage(app, "Regalo recogido! " +
-                    std::to_string(gs.christmasGiftsCollected) + "/10");
+    auto lerp = [](float a, float b, float t) { return a + (b - a) * t; };
+    auto notifyMessage = [&](const std::string& message) {
+        callActivityString(app, "onChristmasCutsceneMessage", message);
+    };
+    auto setHud = [&](int count) {
+        if (gs.christmasHudLastPublished == count) return;
+        gs.christmasHudLastPublished = count;
+        callActivityString(app, "onChristmasGiftHudProgress", std::to_string(count));
+    };
+    auto keepPlayerStill = [&]() {
+        const Vec3 heldPosition = gs.player.body.position;
+        gs.player.applyMoveInput({}, safeDt);
+        gs.player.update(gs.flingSystem, gs.world, safeDt, true);
+        gs.player.body.position = heldPosition;
+        gs.player.body.velocity = {};
+        gs.player.applyMoveInput({}, safeDt);
+    };
+
+    switch (gs.christmasStoryStage) {
+        case ChristmasStoryStage::SantaArrival: {
+            const float t = smooth(gs.christmasStoryStageTimer / 4.25f);
+            const Vec3 sleigh{
+                lerp(santaStart.x, santaCruise.x, t),
+                santaStart.y + std::sin(t * 3.14159265f) * 1.15f,
+                lerp(santaStart.z, santaCruise.z, t)
+            };
+            moveSantaSleigh(gs.world, sleigh);
+            gs.christmasCameraFocus = sleigh + Vec3{0.f, 2.0f, 0.f};
+            gs.camera.setCinematicPose(-0.93f, 0.35f, 15.5f);
+            if (gs.christmasStoryStageTimer >= 4.25f) {
+                gs.christmasStoryStage = ChristmasStoryStage::GiftsFalling;
+                gs.christmasStoryStageTimer = 0.f;
+                notifyMessage("¡Oh, no! ¡Se me cayeron los regalos!");
+                moveSantaSleigh(gs.world, santaCruise);
+            }
+            break;
         }
+        case ChristmasStoryStage::GiftsFalling: {
+            constexpr float fallDuration = 3.25f;
+            const float t = smooth(gs.christmasStoryStageTimer / fallDuration);
+            Vec3 cameraCenter{};
+            for (int i = 0; i < 10; ++i) {
+                const Vec3 target = christmasGiftPosition(i);
+                const float spread = static_cast<float>(i) - 4.5f;
+                const Vec3 startGift{santaCruise.x + spread * 0.28f,
+                                     15.2f + (i % 3) * 0.55f,
+                                     santaCruise.z + ((i % 2) ? 0.7f : -0.7f)};
+                const Vec3 position{
+                    lerp(startGift.x, target.x, t),
+                    lerp(startGift.y, target.y, t) + std::sin(t * 3.14159265f) * (3.4f + (i % 3) * 0.45f),
+                    lerp(startGift.z, target.z, t)
+                };
+                moveChristmasPresent(gs.world, i, position, true);
+                cameraCenter += position;
+            }
+            cameraCenter = cameraCenter * 0.1f;
+            gs.christmasCameraFocus = cameraCenter + Vec3{0.f, 1.5f, 0.f};
+            gs.camera.setCinematicPose(-0.55f, 0.52f, 34.f);
+            if (gs.christmasStoryStageTimer >= fallDuration) {
+                for (int i = 0; i < 10; ++i) {
+                    moveChristmasPresent(gs.world, i, christmasGiftPosition(i), true);
+                }
+                gs.christmasStoryStage = ChristmasStoryStage::PlayerReaction;
+                gs.christmasStoryStageTimer = 0.f;
+                gs.christmasCameraFocus = gs.player.body.position;
+                gs.camera.setCinematicPose(-0.68f, 0.30f, 8.8f);
+                setHud(0);
+                notifyMessage("¡Ay, no! ¡Tenemos que conseguir los regalos para Santa!");
+            }
+            break;
+        }
+        case ChristmasStoryStage::PlayerReaction:
+            keepPlayerStill();
+            gs.christmasCameraFocus = gs.player.body.position;
+            if (gs.christmasStoryStageTimer >= 2.8f) {
+                gs.christmasStoryStage = ChristmasStoryStage::Collecting;
+                gs.christmasStoryStageTimer = 0.f;
+                gs.camera = gs.christmasSavedCamera;
+                gs.christmasCameraFocusActive = false;
+                notifyMessage("");
+                setHud(0);
+            }
+            break;
+
+        case ChristmasStoryStage::Collecting: {
+            static const Vec3 giftPositions[10] = {
+                {-15.f, 0.48f, -14.f}, {-8.f, 0.48f, -19.f}, {8.f, 0.48f, -18.f},
+                {15.f, 0.48f, -5.f}, {-29.f, 0.48f, -50.f}, {22.f, 0.48f, -64.f},
+                {49.f, 0.48f, -34.f}, {-43.f, 0.48f, 59.f}, {-59.f, 0.48f, -7.f},
+                {16.f, 0.48f, 69.f}
+            };
+            for (int i = 0; i < 10; ++i) {
+                if (gs.christmasGiftFound[static_cast<size_t>(i)]) continue;
+                const Vec3 delta = giftPositions[i] - gs.player.body.position;
+                if (delta.x * delta.x + delta.z * delta.z > 2.25f || std::fabs(delta.y) > 2.0f) continue;
+                gs.christmasGiftFound[static_cast<size_t>(i)] = true;
+                ++gs.christmasGiftsCollected;
+                const std::string prefix = "christmas_gift_" + std::to_string(i);
+                gs.world.setBlockVisible(prefix + "_body", false);
+                gs.world.setBlockVisible(prefix + "_ribbon_vertical", false);
+                gs.world.setBlockVisible(prefix + "_ribbon_horizontal", false);
+                gs.world.setBlockVisible(prefix + "_bow", false);
+                setHud(gs.christmasGiftsCollected);
+                showJavaChatMessage(app, "¡Regalo recogido! " +
+                        std::to_string(gs.christmasGiftsCollected) + "/10");
+            }
+            if (gs.christmasGiftsCollected >= 10) {
+                gs.christmasStoryStage = ChristmasStoryStage::Delivering;
+                gs.christmasStoryStageTimer = 0.f;
+                gs.christmasSavedCamera = gs.camera; // Save the player's latest orbit before the final cutscene.
+                gs.christmasDeliveryStart = gs.player.body.position;
+                gs.christmasCameraFocus = gs.player.body.position;
+                gs.christmasCameraFocusActive = true;
+                gs.camera.setCinematicPose(-0.78f, 0.30f, 11.5f);
+                moveSantaSleigh(gs.world, santaMeeting);
+                notifyMessage("¡Los tenemos todos! ¡Vamos a devolvérselos a Santa!");
+            }
+            break;
+        }
+
+        case ChristmasStoryStage::Delivering: {
+            constexpr float walkDuration = 6.2f;
+            const float t = smooth(gs.christmasStoryStageTimer / walkDuration);
+            const Vec3 meetingPoint{0.f, 0.90f, -1.8f};
+            const Vec3 desiredPosition{
+                lerp(gs.christmasDeliveryStart.x, meetingPoint.x, t),
+                0.90f,
+                lerp(gs.christmasDeliveryStart.z, meetingPoint.z, t)
+            };
+            Vec3 walkDirection = desiredPosition - gs.player.body.position;
+            walkDirection.y = 0.f;
+            if (walkDirection.length() > 0.01f) {
+                const float walkLength = walkDirection.length();
+                walkDirection = walkDirection * (1.f / walkLength);
+                gs.player.applyMoveInput(walkDirection, safeDt);
+                // Advance the normal gait animation, then pin the body to the
+                // cinematic path so the walk cannot collide or drift.
+                gs.player.update(gs.flingSystem, gs.world, safeDt, true);
+            }
+            gs.player.body.position = desiredPosition;
+            gs.player.body.velocity = {};
+            gs.player.applyMoveInput({}, safeDt);
+            gs.player.facingYaw = std::atan2(0.f - gs.player.body.position.x,
+                                             -8.f - gs.player.body.position.z);
+            const float descent = smooth(gs.christmasStoryStageTimer / 4.0f);
+            moveSantaSleigh(gs.world, {
+                lerp(santaCruise.x, santaMeeting.x, descent),
+                lerp(santaCruise.y, santaMeeting.y, descent),
+                lerp(santaCruise.z, santaMeeting.z, descent)
+            });
+            gs.christmasCameraFocus = gs.player.body.position + Vec3{0.f, 0.6f, 0.f};
+            gs.camera.setCinematicPose(-0.74f, 0.34f, 11.5f);
+            if (gs.christmasStoryStageTimer >= walkDuration) {
+                gs.christmasStoryStage = ChristmasStoryStage::GiftReturn;
+                gs.christmasStoryStageTimer = 0.f;
+                gs.player.body.position = meetingPoint;
+                gs.player.body.velocity = {};
+                gs.player.facingYaw = 3.14159265f;
+                gs.christmasCameraFocus = {0.f, 4.5f, -5.0f};
+                gs.camera.setCinematicPose(-0.78f, 0.38f, 14.f);
+                notifyMessage("¡Santa! ¡Aquí están tus regalos!");
+            }
+            break;
+        }
+
+        case ChristmasStoryStage::GiftReturn: {
+            keepPlayerStill();
+            constexpr float returnDuration = 2.85f;
+            const float t = smooth(gs.christmasStoryStageTimer / returnDuration);
+            Vec3 groupCenter{};
+            for (int i = 0; i < 10; ++i) {
+                const Vec3 startGift = christmasGiftPosition(i);
+                const Vec3 position{
+                    lerp(startGift.x, santaMeeting.x, t),
+                    lerp(startGift.y, santaMeeting.y + 3.4f, t) + std::sin(t * 3.14159265f) * 3.8f,
+                    lerp(startGift.z, santaMeeting.z, t)
+                };
+                moveChristmasPresent(gs.world, i, position, true);
+                groupCenter += position;
+            }
+            gs.christmasCameraFocus = groupCenter * 0.1f;
+            gs.camera.setCinematicPose(-0.70f, 0.45f, 18.f);
+            if (gs.christmasStoryStageTimer >= returnDuration) {
+                for (int i = 0; i < 10; ++i) {
+                    moveChristmasPresent(gs.world, i, santaMeeting + Vec3{
+                            (static_cast<float>(i % 5) - 2.f) * 0.55f,
+                            0.52f + (i / 5) * 0.52f,
+                            -0.62f
+                    }, true);
+                }
+                setSantaHappy(gs.world, true);
+                gs.christmasStoryStage = ChristmasStoryStage::SantaThanks;
+                gs.christmasStoryStageTimer = 0.f;
+                gs.christmasCameraFocus = {0.f, 11.f, -8.f};
+                gs.camera.setCinematicPose(-0.72f, 0.32f, 14.f);
+                notifyMessage("¡Gracias! ¡Has salvado la Navidad!");
+            }
+            break;
+        }
+
+        case ChristmasStoryStage::SantaThanks:
+            keepPlayerStill();
+            gs.christmasCameraFocus = {0.f, 10.8f, -8.f};
+            if (gs.christmasStoryStageTimer >= 3.2f) {
+                gs.christmasStoryStage = ChristmasStoryStage::Complete;
+                gs.christmasStoryStageTimer = 0.f;
+                gs.camera = gs.christmasSavedCamera;
+                gs.christmasCameraFocusActive = false;
+                notifyMessage("");
+                setHud(10);
+            }
+            break;
+
+        case ChristmasStoryStage::Inactive:
+        case ChristmasStoryStage::Complete:
+        default:
+            break;
     }
 }
-
 void updateOfflineBots(GameState& gs, float dt, android_app* app) {
     if (!gs.offlineMode || gs.offlineBots.empty()) return;
 
@@ -2427,6 +2967,11 @@ void handleNetMessages(GameState& gs, android_app* app) {
 int32_t onInput(struct android_app* app, AInputEvent* event) {
     auto* gs = static_cast<GameState*>(app->userData);
     if (!gs || AInputEvent_getType(event) != AINPUT_EVENT_TYPE_MOTION || app->window == nullptr) return 0;
+    const bool christmasStoryLocked = gs->offlineMode &&
+            gs->gameId == "christmas-event-2026" &&
+            gs->christmasStoryStage != ChristmasStoryStage::Inactive &&
+            gs->christmasStoryStage != ChristmasStoryStage::Collecting &&
+            gs->christmasStoryStage != ChristmasStoryStage::Complete;
 
     const int action = AMotionEvent_getAction(event);
     const int masked = action & AMOTION_EVENT_ACTION_MASK;
@@ -2460,11 +3005,11 @@ int32_t onInput(struct android_app* app, AInputEvent* event) {
             const bool isJumpTap = x > screenW * 0.76f && x < screenW * 0.94f &&
                                    y > screenH * 0.70f && y < screenH * 0.96f;
             if (isResetTap) {
-                gs->resetQueued = true;
+                if (!christmasStoryLocked) gs->resetQueued = true;
             } else if (isShiftLockTap) {
-                gs->camera.toggleShiftLock();
+                if (!christmasStoryLocked) gs->camera.toggleShiftLock();
             } else if (isJumpTap) {
-                gs->jumpQueued = true;
+                if (!christmasStoryLocked) gs->jumpQueued = true;
             } else {
                 if (canMurderTap && x > screenW * 0.46f &&
                         y > screenH * 0.18f && y < screenH * 0.94f) {
@@ -2495,7 +3040,8 @@ int32_t onInput(struct android_app* app, AInputEvent* event) {
         }
     }
 
-    if (masked == AMOTION_EVENT_ACTION_MOVE && gs->cameraPointerId >= 0) {
+    if (masked == AMOTION_EVENT_ACTION_MOVE && gs->cameraPointerId >= 0 &&
+            !christmasStoryLocked) {
         for (size_t i = 0; i < pointerCount; ++i) {
             if (AMotionEvent_getPointerId(event, i) == gs->cameraPointerId) {
                 const float x = AMotionEvent_getX(event, i);
@@ -2565,8 +3111,8 @@ int32_t onInput(struct android_app* app, AInputEvent* event) {
             float dz = (y - centerY) / radius;
             const float length = std::sqrt(dx * dx + dz * dz);
             if (length > 1.f) { dx /= length; dz /= length; }
-            gs->moveX = dx;
-            gs->moveZ = dz;
+            gs->moveX = christmasStoryLocked ? 0.f : dx;
+            gs->moveZ = christmasStoryLocked ? 0.f : dz;
             joystickActive = true;
             break;
         }
@@ -2650,6 +3196,7 @@ void android_main(struct android_app* app) {
             publishFlingControlTutorialStep(gs, app, 0);
         }
         if (gs.gameId == "christmas-event-2026") {
+            callActivityString(app, "onChristmasGiftHudProgress", "0");
             showJavaChatMessage(app, "Bienvenido al Evento de Navidad! Recoge los 10 regalos de la plaza.");
         } else if (gs.gameId == "murder-mystery") {
             showJavaChatMessage(app, "Robad: 10 bots se unieron a tu partida offline.");
@@ -2827,36 +3374,50 @@ void android_main(struct android_app* app) {
             0.f,
             -gs.moveX * s + gs.moveZ * c
         };
+        const bool christmasStoryLocked = gs.offlineMode &&
+                gs.gameId == "christmas-event-2026" &&
+                gs.christmasStoryStage != ChristmasStoryStage::Inactive &&
+                gs.christmasStoryStage != ChristmasStoryStage::Collecting &&
+                gs.christmasStoryStage != ChristmasStoryStage::Complete;
         const bool offlineMurderSpectator = gs.offlineMurder.active &&
                 gs.offlineMurder.phase == OfflineMurderPhase::Playing &&
                 !gs.offlineMurder.playerAlive;
-        gs.player.setCameraFacing(gs.camera.shiftLockEnabled(),
-                                  gs.camera.characterFacingYawRadians());
-        gs.player.applyMoveInput(offlineMurderSpectator ? Vec3{} : moveWorld, dt);
-        if (g_regenerateRequested.exchange(false, std::memory_order_acq_rel)) {
-            gs.resetQueued = true;
-        }
-        if (gs.resetQueued) {
-            LOGI("Gameplay audio event: Oof / regenerate");
-            callActivityVoid(app, "playDeathSound");
-            gs.player.resetToSpawn(gs.spawnPosition);
-            gs.flingSystem.reset();
+        if (christmasStoryLocked) {
+            gs.moveX = gs.moveZ = 0.f;
             gs.jumpQueued = false;
             gs.resetQueued = false;
-            gs.previousAnimState = AnimState::Normal;
-            if (gs.gameId == "fling-control-training") {
-                resetFlingControlTraining(gs, app);
+            gs.player.body.velocity = {};
+        } else {
+            gs.player.setCameraFacing(gs.camera.shiftLockEnabled(),
+                                      gs.camera.characterFacingYawRadians());
+            gs.player.applyMoveInput(offlineMurderSpectator ? Vec3{} : moveWorld, dt);
+            if (g_regenerateRequested.exchange(false, std::memory_order_acq_rel)) {
+                gs.resetQueued = true;
             }
-        }
-        if (gs.jumpQueued) {
-            if (gs.player.tryJump(gs.world)) {
-                LOGI("Gameplay audio event: Action Jump");
-                callActivityVoid(app, "playJumpSound");
+            if (gs.resetQueued) {
+                LOGI("Gameplay audio event: Oof / regenerate");
+                callActivityVoid(app, "playDeathSound");
+                gs.player.resetToSpawn(gs.spawnPosition);
+                gs.flingSystem.reset();
+                gs.jumpQueued = false;
+                gs.resetQueued = false;
+                gs.previousAnimState = AnimState::Normal;
+                if (gs.gameId == "fling-control-training") {
+                    resetFlingControlTraining(gs, app);
+                }
             }
-            gs.jumpQueued = false;
+            if (gs.jumpQueued) {
+                const bool trainingMustWaitForFling = gs.gameId == "fling-control-training" &&
+                        gs.player.anim.state() == AnimState::Sitting && !gs.flingTrainingNeedsJump;
+                if (!trainingMustWaitForFling && gs.player.tryJump(gs.world)) {
+                    LOGI("Gameplay audio event: Action Jump");
+                    callActivityVoid(app, "playJumpSound");
+                }
+                gs.jumpQueued = false;
+            }
+            gs.player.update(gs.flingSystem, gs.world, dt, gs.offlineMode);
         }
-        gs.player.update(gs.flingSystem, gs.world, dt, gs.offlineMode);
-        updateFlingControlTraining(gs, app);
+        updateFlingControlTraining(gs, app, dt);
         const float playerFeetY = gs.player.body.position.y - gs.player.body.height * 0.5f;
         float stepSupportTop = 0.f;
         const bool hasStepSupport = gs.world.findSupportHeightBelow(
@@ -2926,7 +3487,8 @@ void android_main(struct android_app* app) {
                                 gs.camera.shiftLockEnabled(),
                                 gs.gameId == "christmas-event-2026",
                                 gs.christmasGiftsCollected,
-                                gs.christmasEventElapsed);
+                                gs.christmasEventElapsed,
+                                gs.christmasCameraFocusActive ? &gs.christmasCameraFocus : nullptr);
 
         // Avatar thumbnails are rendered on this same thread so the EGL context
         // remains current. Each player's own device uploads its authentic 3D pose.

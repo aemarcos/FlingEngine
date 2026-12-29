@@ -29,7 +29,8 @@ public:
                      bool shiftLockEnabled = false,
                      bool christmasEvent = false,
                      int christmasGiftsCollected = 0,
-                     float christmasEventElapsed = 0.f);
+                     float christmasEventElapsed = 0.f,
+                     const Vec3* cameraFocusOverride = nullptr);
     bool renderAvatarThumbnail(const Character& avatar, const Vec3& shirtColor,
                                int width, int height, std::vector<uint8_t>& rgba);
 
@@ -42,7 +43,7 @@ private:
     std::string lastError_;
 
     Shader shader_;
-    std::array<GLuint, 5> christmasMaterialTextures_{};
+    std::array<GLuint, 8> christmasMaterialTextures_{};
     GLint materialStyleLoc_ = -1;
     GLint materialTextureLoc_ = -1;
     GLint textureRepeatLoc_ = -1;
@@ -91,7 +92,6 @@ private:
 
     void drawTouchControls(float stickX, float stickZ, bool shiftLockEnabled);
     void createChristmasMaterialTextures();
-    void drawChristmasEventHud(int giftsCollected, float elapsedSeconds);
     void drawChatBubbles(const Character& character, const std::vector<Character>& remotePlayers);
     void drawCircle(float cx, float cy, float rx, float ry, const float color[4]);
     void drawRect(float cx, float cy, float halfW, float halfH, const float color[4]);

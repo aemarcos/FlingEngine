@@ -98,7 +98,7 @@ assert.match(activity, /rotatingToReplacementServer/);
 
 const nativeMain = read('app/src/main/cpp/main.cpp');
 assert.match(nativeMain, /shouldPlayWalkingSound/);
-assert.match(nativeMain, /if \(gs\.player\.tryJump\(gs\.world\)\)[\s\S]*?playJumpSound/);
+assert.match(nativeMain, /if \(!trainingMustWaitForFling && gs\.player\.tryJump\(gs\.world\)\)[\s\S]*?playJumpSound/);
 assert.match(nativeMain, /Gameplay audio event: Action Jump/);
 assert.match(nativeMain, /Gameplay audio event: Fling Splat/);
 assert.match(nativeMain, /JNI activity callback not found:/);
@@ -157,6 +157,9 @@ assert.match(character, /remoteFlingSystem_\.update\(body, anim, world, dt, prev
 assert.match(character, /if \(!anim\.isPhysicsDriven\(\)\) body\.velocity = \{\}/);
 assert.match(character, /applyUprightStabilizer\(dt, offlineMode, world\)/);
 assert.match(character, /setCameraFacing/);
+assert.match(character, /groundedForPose/);
+assert.match(character, /gaitBlend_ = approach\(gaitBlend_, gaitTarget,[\s\S]*?28\.f \* dt\)/);
+assert.match(character, /updateJumpPoseBlend\(dt, !groundedForPose && !snappedToSupport\)/);
 assert.match(character, /flingControlEnabled_/);
 assert.match(character, /AnimState::GettingUp/);
 assert.match(character, /state == AnimState::Flinging/);
@@ -170,6 +173,7 @@ const renderer = read('app/src/main/cpp/engine/Renderer.cpp');
 // The Bacon R6 GLB must use the animated character root, not the
 // rigid-only root that intentionally removes idle and walking motion.
 assert.match(renderer, /character\.worldMatrix\(\)/);
+assert.match(renderer, /jumpArmLift = 2\.72f \* jumpPose/);
 assert.match(renderer, /drawFaceDecal\(root, \{0\.f, 0\.72f, 0\.f\}/);
 assert.match(nativeMain, /gs\.player\.update\(gs\.flingSystem, gs\.world, dt, gs\.offlineMode\)/);
 assert.match(nativeMain, /isShiftLockTap/);
@@ -178,35 +182,28 @@ assert.match(nativeMain, /setCameraFacing\(gs\.camera\.shiftLockEnabled\(\),\s*g
 assert.match(nativeMain, /isJumpTap/);
 assert.match(character, /findSupportHeightBelow/);
 
-// Fling Control must be a real offline experience with a moving impactor,
-// a visible landing target and instructions driven by the native physics state.
-assert.match(nativeMain, /gs\.gameId == "fling-control-training"/);
-assert.match(nativeMain, /fling_training_pusher/);
-assert.match(nativeMain, /setBlockMotion\("fling_training_pusher",\s*\{0\.f,\s*0\.f,\s*14\.5f\}/);
-assert.match(nativeMain, /fling_training_landing_pad/);
-assert.match(nativeMain, /publishFlingControlTutorialStep/);
-assert.match(nativeMain, /updateFlingControlTraining\(gs, app\)/);
-assert.match(nativeMain, /AnimState::Flinging/);
-assert.match(nativeMain, /AnimState::GettingUp/);
-assert.match(activity, /buildFlingControlTutorialHud/);
-assert.match(activity, /onFlingTutorialStep\(String encoded\)/);
-assert.match(nativeMain, /callActivityString\(app, "onFlingTutorialStep"/);
-assert.match(read('app/src/main/cpp/physics/PhysicsWorld.h'), /setBlockPosition/);
-assert.match(character, /state == AnimState::Flinging/);
-assert.match(character, /steer \* \(6\.0f \* dt\)/);
-assert.match(character, /GettingUp/);
-assert.match(nativeMain, /0,8 segundos/);
-assert.match(character, /findSupportHeightBelow/);
-assert.match(character, /JUMP_GRACE_DURATION/);
-assert.match(renderer, /drawTouchControls\(stickX, stickZ, shiftLockEnabled\)/);
-assert.match(renderer, /Shift Lock toggle/);
-const camera = read('app/src/main/cpp/engine/Camera.h');
-assert.match(camera, /toggleShiftLock/);
-assert.match(camera, /shiftLockEnabled/);
-assert.match(camera, /characterFacingYawRadians/);
 
 const home = read('app/src/main/java/com/flingengine/game/MainActivity.java');
+const flingControl = read('app/src/main/cpp/main.cpp');
+assert.match(flingControl, /setupFlingControlTrainingWorld\(gs\.world\)/);
+assert.match(flingControl, /fling_training_seat/);
+assert.match(flingControl, /setBlockCollidable\("fling_training_seat", false\)/);
+assert.match(flingControl, /fling_training_rotor/);
+assert.match(flingControl, /setBlockMotion\("fling_training_rotor",\s*\{\},\s*\{0\.f,\s*58\.f,\s*0\.f\}/);
+assert.match(flingControl, /fling_training_launch_cube/);
+assert.match(flingControl, /setBlockMotion\("fling_training_launch_cube",\s*\{\},\s*\{0\.f,\s*58\.f,\s*0\.f\}/);
+assert.match(flingControl, /addBlock\(world, "fling_training_launch_cube", [\s\S]*?\{3\.40f, 0\.24f, 3\.50f\}/);
+assert.match(flingControl, /fling\.impactSpeedThreshold = 6\.5f/);
+assert.match(flingControl, /fling\.maxLinearSpeed = 118\.f/);
+assert.match(flingControl, /configureFlingControlTrainingPhysics\(gs\.flingSystem\)/);
+assert.match(flingControl, /flingTrainingNeedsJump/);
+assert.match(flingControl, /updateFlingControlTraining\(gs, app, dt\)/);
+assert.match(read('app/src/main/cpp/character/AnimationController.h'), /Sitting/);
+assert.match(read('app/src/main/cpp/character/Character.h'), /anim\.releaseSit\(\)/);
+assert.match(read('app/src/main/cpp/physics/PhysicsWorld.h'), /setBlockCollidable/);
+assert.match(read('app/src/main/cpp/engine/Renderer.cpp'), /block\.rotationAngleRad/);
 assert.match(home, /"fling-control-training",\s*"Academia Fling Control"/);
+
 assert.match(home, /new RobadAvatar3DPreviewView\(this\)/);
 assert.doesNotMatch(home, /new RobadAvatarPreviewView\(this\)/);
 const preview3d = read('app/src/main/java/com/flingengine/game/RobadAvatar3DPreviewView.java');

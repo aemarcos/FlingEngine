@@ -67,6 +67,17 @@ public:
     }
 
     bool tryJump(const PhysicsWorld& world) {
+        if (anim.state() == AnimState::Sitting) {
+            anim.releaseSit();
+            body.orientation.angleRad = 0.f;
+            body.orientation.axis = {0.f, 1.f, 0.f};
+            body.angularVelocity = {};
+            body.velocity.x *= 0.30f;
+            body.velocity.z *= 0.30f;
+            jumpGraceTimer_ = 0.f;
+            body.velocity.y = jumpSpeed * 1.15f;
+            return true;
+        }
         if (anim.isControlLocked() || body.velocity.y > 0.1f) return false;
         float supportTop = 0.f;
         const float feetY = body.position.y - body.height * 0.5f;
@@ -84,7 +95,7 @@ public:
     // Input is buffered and converted into acceleration in update(), avoiding
     // abrupt stops and making keyboard/gamepad/touch input share one path.
     void applyMoveInput(const Vec3& inputDir, float /*dt*/) {
-        if (anim.state() == AnimState::Ragdoll) {
+        if (anim.state() == AnimState::Ragdoll || anim.state() == AnimState::Sitting) {
             moveInput_ = {};
             return;
         }
@@ -112,6 +123,7 @@ public:
         const Vec3 previousPosition = body.position;
         const float previousFeetY = previousPosition.y - body.height * 0.5f;
         bool snappedToSupport = false;
+        bool groundedForPose = false;
         if (flingingAtStart) jumpGraceTimer_ = 0.f;
 
         Vec3 supportVelocity{};
@@ -128,11 +140,15 @@ public:
             const bool grounded = hasSupportBefore &&
                 std::fabs(previousFeetY - supportBefore) <= 0.085f &&
                 (body.velocity.y - supportVelocity.y) <= 0.15f;
+            groundedForPose = grounded;
             if (grounded) jumpGraceTimer_ = JUMP_GRACE_DURATION;
             else jumpGraceTimer_ = std::max(0.f, jumpGraceTimer_ - dt);
 
             const AnimState currentState = anim.state();
-            if (currentState == AnimState::Normal || currentState == AnimState::GettingUp) {
+            if (currentState == AnimState::Sitting) {
+                body.velocity.x = approach(body.velocity.x, 0.f, 26.f * dt);
+                body.velocity.z = approach(body.velocity.z, 0.f, 26.f * dt);
+            } else if (currentState == AnimState::Normal || currentState == AnimState::GettingUp) {
                 const bool gettingUp = currentState == AnimState::GettingUp;
                 const float controlSpeed = gettingUp ? walkSpeed * 0.82f : walkSpeed;
                 const float targetX = moveInput_.x * controlSpeed + (grounded ? supportVelocity.x : 0.f);
@@ -154,13 +170,16 @@ public:
 
                 const float horizontalSpeed = std::sqrt(
                     body.velocity.x * body.velocity.x + body.velocity.z * body.velocity.z);
-                const float gaitTarget = std::min(gettingUp ? 0.58f : 1.f,
-                                                  horizontalSpeed / std::max(0.1f, walkSpeed));
-                gaitBlend_ = approach(gaitBlend_, gaitTarget, (gettingUp ? 7.f : 11.f) * dt);
+                const float gaitTarget = grounded
+                        ? std::min(gettingUp ? 0.58f : 1.f,
+                                   horizontalSpeed / std::max(0.1f, walkSpeed))
+                        : 0.f;
+                gaitBlend_ = approach(gaitBlend_, gaitTarget,
+                                      grounded ? (gettingUp ? 7.f : 11.f) * dt : 28.f * dt);
                 const float runTarget = gettingUp ? 0.f : std::clamp(
                     (horizontalSpeed - walkSpeed * 0.55f) / (walkSpeed * 0.45f), 0.f, 1.f);
                 runBlend_ = approach(runBlend_, runTarget, (gettingUp ? 7.f : 4.5f) * dt);
-                if (horizontalSpeed > 0.12f) {
+                if (grounded && horizontalSpeed > 0.12f) {
                     gaitPhase_ += dt * horizontalSpeed * 2.85f;
                 } else {
                     idleTime_ += dt;
@@ -226,7 +245,7 @@ public:
         // GettingUp always receive balance correction; Flinging is excluded inside the helper.
         applyUprightStabilizer(dt, offlineMode, world);
 
-        updateJumpPoseBlend(dt);
+        updateJumpPoseBlend(dt, !groundedForPose && !snappedToSupport);
         if (anim.state() == AnimState::Normal && std::fabs(body.orientation.angleRad) < 0.015f) {
             body.orientation.angleRad = 0.f;
         }
@@ -310,7 +329,7 @@ public:
         jumpGraceTimer_ = 0.f;
         facingYaw = 0.f;
         moveInput_ = {};
-        gaitPhase_ = gaitBlend_ = runBlend_ = idleTime_ = 0.f;
+        gaitPhase_ = gaitBlend_ = runBlend_ = idleTime_ = jumpPoseBlend_ = 0.f;
     }
 
     // Remote updates are interpolated so 15 Hz network packets still look smooth
@@ -375,7 +394,7 @@ public:
             body.orientation.integrate(body.angularVelocity, dt);
         }
         applyUprightStabilizer(dt, false, world);
-        updateJumpPoseBlend(dt);
+        updateJumpPoseBlend(dt, body.velocity.y > 0.18f);
     }
 
     void updateRemoteVisual(float dt) {
@@ -402,16 +421,15 @@ public:
             body.orientation.angleRad *= std::exp(-6.f * dt);
         }
         anim.update(dt);
-        updateJumpPoseBlend(dt);
+        updateJumpPoseBlend(dt, body.velocity.y > 0.18f);
     }
 
     float facingYaw = 0.f;
 
 private:
-    void updateJumpPoseBlend(float dt) {
-        const float target = anim.state() == AnimState::Normal && body.velocity.y > 0.18f
-                ? 1.f : 0.f;
-        const float response = target > jumpPoseBlend_ ? 4.6f : 5.8f;
+    void updateJumpPoseBlend(float dt, bool airborne = false) {
+        const float target = anim.state() == AnimState::Normal && airborne ? 1.f : 0.f;
+        const float response = target > jumpPoseBlend_ ? 8.0f : 5.8f;
         const float blend = 1.f - std::exp(-response * std::max(0.f, dt));
         jumpPoseBlend_ += (target - jumpPoseBlend_) * blend;
         jumpPoseBlend_ = std::clamp(jumpPoseBlend_, 0.f, 1.f);

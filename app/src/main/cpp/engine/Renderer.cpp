@@ -88,7 +88,10 @@ void main() {
                       (uMaterialStyle == 2 ? 0.16 :
                       (uMaterialStyle == 3 ? 0.66 :
                       (uMaterialStyle == 4 ? 0.27 :
-                      (uMaterialStyle == 5 ? 0.82 : 0.34))));
+                      (uMaterialStyle == 5 ? 0.82 :
+                      (uMaterialStyle == 6 ? 0.76 :
+                      (uMaterialStyle == 7 ? 0.91 :
+                      (uMaterialStyle == 8 ? 0.88 : 0.34)))))));
     vec3 albedo = pow(clamp(sourceColor, 0.0, 1.0), vec3(2.2));
     vec3 f0 = vec3(0.045);
     vec3 fresnel = fresnelSchlick(hDotV, f0);
@@ -305,7 +308,7 @@ static GLuint compileFaceProgram() {
 void Renderer::createChristmasMaterialTextures() {
     constexpr int textureSize = 128;
     constexpr size_t pixelCount = static_cast<size_t>(textureSize) * textureSize * 3u;
-    std::array<std::vector<uint8_t>, 5> materials;
+    std::array<std::vector<uint8_t>, 8> materials;
     for (auto& pixels : materials) pixels.resize(pixelCount);
 
     auto noise = [](int x, int y) {
@@ -381,6 +384,43 @@ void Renderer::createChristmasMaterialTextures() {
                        103.f + stoneMarble + stoneVein * 16.f + stoneGrain,
                        137.f + stoneMarble + stoneVein * 21.f + stoneGrain,
                        159.f + stoneMarble + stoneVein * 27.f + stoneGrain);
+
+            // 5: warm wood planks with visible seams and natural grain.
+            const float plankSeam = std::min(std::fabs(std::fmod(v * 8.f, 1.f) - 0.5f),
+                                             std::fabs(std::fmod(u * 2.f, 1.f) - 0.5f));
+            const float plankEdge = plankSeam < 0.025f ? -38.f : 0.f;
+            const float plankGrain = std::sin((u * 3.f + std::sin(v * 17.f) * 0.025f) * 95.f) * 7.f
+                                   + (n - 0.5f) * 18.f + (n2 - 0.5f) * 10.f;
+            writePixel(materials[5], x, y,
+                       142.f + plankGrain + plankEdge,
+                       83.f + plankGrain * 0.70f + plankEdge,
+                       44.f + plankGrain * 0.45f + plankEdge);
+
+            // 6: hand-laid red roof shingles, offset on alternating rows.
+            const float shingleRow = v * 8.f;
+            const float rowFraction = shingleRow - std::floor(shingleRow);
+            const float shingleCol = u * 5.f + (static_cast<int>(std::floor(shingleRow)) % 2) * 0.5f;
+            const float colFraction = shingleCol - std::floor(shingleCol);
+            const bool shingleSeam = rowFraction < 0.045f || colFraction < 0.035f;
+            const float shingleShade = (n - 0.5f) * 14.f + (n2 - 0.5f) * 9.f;
+            writePixel(materials[6], x, y,
+                       (shingleSeam ? 76.f : 153.f) + shingleShade,
+                       (shingleSeam ? 30.f : 55.f) + shingleShade * 0.55f,
+                       (shingleSeam ? 34.f : 64.f) + shingleShade * 0.45f);
+
+            // 7: warm brickwork in a staggered running-bond pattern.
+            const float brickRow = v * 8.f;
+            const float brickRowIndex = std::floor(brickRow);
+            const float brickColumn = u * 5.f + (static_cast<int>(brickRowIndex) % 2) * 0.5f;
+            const float brickU = brickColumn - std::floor(brickColumn);
+            const float brickV = brickRow - brickRowIndex;
+            const bool mortar = brickU < 0.035f || brickU > 0.965f ||
+                                brickV < 0.055f || brickV > 0.945f;
+            const float brickNoise = (n - 0.5f) * 18.f + (n2 - 0.5f) * 10.f;
+            writePixel(materials[7], x, y,
+                       (mortar ? 180.f : 167.f) + brickNoise,
+                       (mortar ? 174.f : 76.f) + brickNoise * 0.62f,
+                       (mortar ? 162.f : 48.f) + brickNoise * 0.45f);
         }
     }
 
@@ -399,7 +439,7 @@ void Renderer::createChristmasMaterialTextures() {
         glGenerateMipmap(GL_TEXTURE_2D);
     }
     glBindTexture(GL_TEXTURE_2D, 0);
-    LOGI("Christmas material textures ready: snow, ice, wood, peppermint and stone.");
+    LOGI("Christmas material textures ready: snow, ice, wood, peppermint, stone, planks, shingles and brick.");
 }
 
 bool Renderer::init(ANativeWindow* window, int graphicsQuality) {
@@ -741,13 +781,19 @@ void Renderer::drawDefaultAvatar(const Mat4& root, const Character& character,
 
     float leftArm=0.f,rightArm=0.f,leftLeg=0.f,rightLeg=0.f;
     const AnimState state=character.anim.state();
-    if(state==AnimState::Normal || state==AnimState::GettingUp){
+    if(state==AnimState::Sitting){
+        leftArm=-0.22f; rightArm=-0.22f;
+        leftLeg=-1.18f; rightLeg=-1.18f;
+    } else if(state==AnimState::Normal || state==AnimState::GettingUp){
         const float gait=character.walkSwing(), idle=character.classicLimbWobble();
         leftArm=-gait*0.62f+idle; rightArm=gait*0.62f-idle;
         leftLeg=gait*0.66f; rightLeg=-gait*0.66f;
         const float jumpPose=character.jumpPoseBlend();
-        leftArm-=0.88f*jumpPose; rightArm-=0.88f*jumpPose;
-        leftLeg-=0.07f*jumpPose; rightLeg-=0.07f*jumpPose;
+        const float jumpArmLift = 2.72f * jumpPose;
+        leftArm -= jumpArmLift;
+        rightArm -= jumpArmLift;
+        leftLeg -= 0.10f * jumpPose;
+        rightLeg -= 0.10f * jumpPose;
         if(state==AnimState::GettingUp){
             const float progress=std::clamp(character.anim.stateTime()/
                 std::max(0.001f,character.anim.getUpDurationSeconds()),0.f,1.f);
@@ -1127,7 +1173,9 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
                            const Vec3* sheriffShotFrom, const Vec3* sheriffShotTo,
                            float sheriffShotTimer, bool shiftLockEnabled,
                            bool christmasEvent, int christmasGiftsCollected,
-                           float christmasEventElapsed) {
+                           float christmasEventElapsed,
+                           const Vec3* cameraFocusOverride) {
+    (void)christmasGiftsCollected;
     if (display_ == EGL_NO_DISPLAY || surface_ == EGL_NO_SURFACE) return;
     glViewport(0, 0, width_, height_);
     glClearColor(christmasEvent ? 0.58f : 0.48f,
@@ -1142,7 +1190,8 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
     glUniform1i(materialTextureLoc_, 0);
     Camera cam = camera;
     cam.aspect = height_ > 0 ? static_cast<float>(width_) / static_cast<float>(height_) : 1.f;
-    const Mat4 view = cam.viewMatrix(character.body.position);
+    const Vec3& cameraFocus = cameraFocusOverride ? *cameraFocusOverride : character.body.position;
+    const Mat4 view = cam.viewMatrix(cameraFocus);
     const Mat4 proj = cam.projMatrix();
     currentView_ = view;
     currentProjection_ = proj;
@@ -1151,13 +1200,17 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
     uploadAvatarAccessoryMesh();
     shader_.setMat4("uView", view.m);
     shader_.setMat4("uProj", proj.m);
-    const Vec3 cameraPosition = cam.position(character.body.position);
+    const Vec3 cameraPosition = cam.position(cameraFocus);
     currentCameraPosition_ = cameraPosition;
     shader_.setVec3("uCameraPos", cameraPosition.x, cameraPosition.y, cameraPosition.z);
 
     for (const auto& block : world.blocks()) {
         if (!block.visible) continue;
-        Mat4 model = Mat4::multiply(Mat4::translation(block.center), scaleMatrix(block.halfExtents * 2.f));
+        Mat4 model = Mat4::translation(block.center);
+        if (std::fabs(block.rotationAngleRad) > 1e-5f) {
+            model = Mat4::multiply(model, Mat4::rotation(block.rotationAxis, block.rotationAngleRad));
+        }
+        model = Mat4::multiply(model, scaleMatrix(block.halfExtents * 2.f));
         shader_.setMat4("uModel", model.m);
         if (block.crazyCollision) {
             shader_.setVec3("uColor", 1.0f, 0.30f, 0.08f);
@@ -1208,7 +1261,6 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
     christmasEventStyle_ = christmasEvent;
     drawTouchControls(stickX, stickZ, shiftLockEnabled);
     drawChatBubbles(character, remotePlayers);
-    if (christmasEvent) drawChristmasEventHud(christmasGiftsCollected, christmasEventElapsed);
     if (!eglSwapBuffers(display_, surface_)) {
         const EGLint error = eglGetError();
         LOGE("eglSwapBuffers failed: 0x%04x", error);
@@ -1394,141 +1446,6 @@ void Renderer::drawChatBubbles(const Character& character,
                      glyphVertices.data(), GL_STREAM_DRAW);
         glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(glyphVertices.size() / 2));
     }
-    glDisableVertexAttribArray(0);
-    glBindBuffer(GL_ARRAY_BUFFER, 0);
-    glDisable(GL_BLEND);
-    glEnable(GL_DEPTH_TEST);
-    shader_.use();
-}
-
-void Renderer::drawChristmasEventHud(int giftsCollected, float elapsedSeconds) {
-    if (uiProgram_ == 0 || uiVbo_ == 0 || width_ <= 0 || height_ <= 0) return;
-    const float aspect = static_cast<float>(width_) / static_cast<float>(height_);
-    const float deepBlue[4] = {0.025f, 0.095f, 0.20f, 0.94f};
-    const float blueEdge[4] = {0.18f, 0.67f, 0.90f, 0.98f};
-    const float coral[4] = {0.91f, 0.16f, 0.22f, 1.f};
-    const float gold[4] = {1.f, 0.75f, 0.20f, 1.f};
-    const float snowWhite[4] = {0.97f, 0.99f, 1.f, 1.f};
-    const float aqua[4] = {0.24f, 0.82f, 1.f, 1.f};
-    const float muted[4] = {0.32f, 0.48f, 0.63f, 1.f};
-    const float progressTrack[4] = {0.11f, 0.23f, 0.38f, 1.f};
-    const float progressFill[4] = {0.16f, 0.77f, 0.95f, 1.f};
-
-    glDisable(GL_DEPTH_TEST);
-    glEnable(GL_BLEND);
-    glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-    glUseProgram(uiProgram_);
-    glBindBuffer(GL_ARRAY_BUFFER, uiVbo_);
-    glEnableVertexAttribArray(0);
-    glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), nullptr);
-
-    auto roundedPanel = [&](float cx, float cy, float halfW, float halfH,
-                            float radius, const float color[4]) {
-        drawRect(cx, cy, halfW - radius, halfH, color);
-        drawRect(cx, cy, halfW, halfH - radius, color);
-        drawCircle(cx - halfW + radius, cy - halfH + radius, radius, radius * aspect, color);
-        drawCircle(cx + halfW - radius, cy - halfH + radius, radius, radius * aspect, color);
-        drawCircle(cx - halfW + radius, cy + halfH - radius, radius, radius * aspect, color);
-        drawCircle(cx + halfW - radius, cy + halfH - radius, radius, radius * aspect, color);
-    };
-
-    // Compact floating event badge.
-    roundedPanel(-0.62f, 0.84f, 0.32f, 0.085f, 0.055f, blueEdge);
-    roundedPanel(-0.62f, 0.84f, 0.307f, 0.073f, 0.048f, deepBlue);
-    roundedPanel(-0.62f, 0.902f, 0.305f, 0.018f, 0.014f, coral);
-    drawCircle(-0.855f, 0.83f, 0.034f, 0.034f * aspect, gold);
-    drawCircle(-0.855f, 0.83f, 0.015f, 0.015f * aspect, snowWhite);
-    drawRect(-0.855f, 0.83f, 0.005f, 0.035f * aspect, coral);
-    drawRect(-0.855f, 0.83f, 0.035f, 0.005f * aspect, coral);
-
-    // Larger mission card, with a bright outline and rounded candy-red title strip.
-    roundedPanel(0.56f, 0.71f, 0.405f, 0.25f, 0.052f, blueEdge);
-    roundedPanel(0.56f, 0.71f, 0.392f, 0.238f, 0.046f, deepBlue);
-    roundedPanel(0.56f, 0.905f, 0.382f, 0.047f, 0.034f, coral);
-    drawRect(0.56f, 0.842f, 0.37f, 0.004f, aqua);
-
-    // Small gift emblem on the header.
-    roundedPanel(0.855f, 0.905f, 0.031f, 0.028f, 0.010f, gold);
-    drawRect(0.855f, 0.905f, 0.006f, 0.028f, snowWhite);
-    drawRect(0.855f, 0.905f, 0.031f, 0.005f, snowWhite);
-    drawCircle(0.843f, 0.936f, 0.012f, 0.010f * aspect, gold);
-    drawCircle(0.867f, 0.936f, 0.012f, 0.010f * aspect, gold);
-
-    // Native pixel lettering, scaled up to remain clear on a phone display.
-    std::vector<float> glyphVertices;
-    glyphVertices.reserve(7000);
-    const float pixelX = 2.f / static_cast<float>(width_);
-    const float pixelY = 2.f / static_cast<float>(height_);
-    auto addQuad = [&glyphVertices](float cx, float cy, float halfW, float halfH) {
-        const float quad[] = {
-            cx-halfW, cy-halfH, cx+halfW, cy-halfH, cx+halfW, cy+halfH,
-            cx-halfW, cy-halfH, cx+halfW, cy+halfH, cx-halfW, cy+halfH
-        };
-        glyphVertices.insert(glyphVertices.end(), std::begin(quad), std::end(quad));
-    };
-    auto addText = [&](const std::string& source, float leftPx, float topPx, float scalePx) {
-        const std::string value = normalizeChatBubbleText(source);
-        for (size_t i = 0; i < value.size(); ++i) {
-            const auto glyph = chatGlyph3x5(value[i]);
-            const float charLeft = leftPx + static_cast<float>(i) * 8.f * scalePx;
-            for (int row = 0; row < 5; ++row) {
-                for (int column = 0; column < 3; ++column) {
-                    if ((glyph[static_cast<size_t>(row)] & (1u << (2 - column))) == 0) continue;
-                    const float px = -1.f + (charLeft + (static_cast<float>(column) + 0.5f) * scalePx) * pixelX;
-                    const float py = 1.f - (topPx + (static_cast<float>(row) + 0.5f) * scalePx) * pixelY;
-                    addQuad(px, py, scalePx * pixelX * 0.5f, scalePx * pixelY * 0.5f);
-                }
-            }
-        }
-    };
-    addText("INVIERNO 2026", width_ * 0.105f, height_ * 0.112f, 1.30f);
-    addText("MISIONES", width_ * 0.60f, height_ * 0.105f, 1.75f);
-    addText("BUSCA 10 REGALOS", width_ * 0.60f, height_ * 0.175f, 1.0f);
-    addText("REGALOS " + std::to_string(giftsCollected) + "/10",
-            width_ * 0.60f, height_ * 0.235f, 1.20f);
-    addText(giftsCollected >= 10 ? "COMPLETADO" : "EXPLORA EL MAPA",
-            width_ * 0.60f, height_ * 0.295f, 0.95f);
-
-    if (!glyphVertices.empty()) {
-        glUniform4fv(uiColorLoc_, 1, snowWhite);
-        glBufferData(GL_ARRAY_BUFFER, glyphVertices.size() * sizeof(float),
-                     glyphVertices.data(), GL_STREAM_DRAW);
-        glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(glyphVertices.size() / 2u));
-    }
-
-    // A thick glossy meter and ten gift-shaped milestones.
-    drawRect(0.56f, 0.535f, 0.315f, 0.013f * aspect, progressTrack);
-    const float ratio = std::clamp(static_cast<float>(giftsCollected) / 10.f, 0.f, 1.f);
-    const float filled = 0.315f * ratio;
-    if (filled > 0.001f) {
-        drawRect(0.245f + filled, 0.535f, filled, 0.009f * aspect, progressFill);
-    }
-    for (int i = 0; i < 10; ++i) {
-        const float x = 0.265f + static_cast<float>(i) * 0.065f;
-        const float* presentColor = i < giftsCollected ? gold : muted;
-        roundedPanel(x, 0.477f, 0.018f, 0.020f * aspect, 0.009f, presentColor);
-        drawRect(x, 0.477f, 0.0035f, 0.020f * aspect, snowWhite);
-        drawRect(x, 0.477f, 0.018f, 0.0035f * aspect, snowWhite);
-        const float twinkle = 0.5f + 0.5f * std::sin(elapsedSeconds * 3.2f + static_cast<float>(i) * 0.83f);
-        const float sparkle[4] = {1.f, 0.88f, 0.52f, 0.20f + 0.62f * twinkle};
-        drawCircle(x, 0.512f, 0.0045f, 0.0045f * aspect, sparkle);
-    }
-
-    // Animated snowflakes; the larger ones drift at a slower rate for depth.
-    const float snow[4] = {0.92f, 0.98f, 1.f, 0.66f};
-    for (int i = 0; i < 28; ++i) {
-        const float seed = static_cast<float>(i);
-        const float speed = i % 4 == 0 ? 0.035f : 0.075f;
-        const float x = std::fmod(seed * 0.317f + elapsedSeconds * (0.012f + seed * 0.00015f), 1.95f) - 0.975f;
-        const float y = 0.98f - std::fmod(seed * 0.173f + elapsedSeconds * speed, 1.92f);
-        const float radius = i % 5 == 0 ? 0.0043f : 0.0025f;
-        drawCircle(x, y, radius, radius * aspect, snow);
-        if (i % 5 == 0) {
-            drawRect(x, y, radius * 0.20f, radius * 1.8f * aspect, snow);
-            drawRect(x, y, radius * 1.8f, radius * 0.20f * aspect, snow);
-        }
-    }
-
     glDisableVertexAttribArray(0);
     glBindBuffer(GL_ARRAY_BUFFER, 0);
     glDisable(GL_BLEND);
