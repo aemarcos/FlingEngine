@@ -1370,17 +1370,17 @@ void Renderer::drawChristmasEventHud(int giftsCollected, float elapsedSeconds) {
     drawRect(-0.87f, 0.84f, 0.013f, 0.027f * aspect, white);
 
     // Mission panel and live gift progress.
-    drawRect(0.65f, 0.665f, 0.30f, 0.195f, darkPanel);
-    drawRect(0.65f, 0.82f, 0.30f, 0.04f, redHeader);
-    drawRect(0.65f, 0.535f, 0.22f, 0.012f * aspect, track);
+    drawRect(0.65f, 0.57f, 0.30f, 0.24f, darkPanel);
+    drawRect(0.65f, 0.77f, 0.30f, 0.04f, redHeader);
+    drawRect(0.65f, 0.425f, 0.22f, 0.012f * aspect, track);
     const float ratio = std::clamp(static_cast<float>(giftsCollected) / 10.f, 0.f, 1.f);
     const float progressWidth = 0.22f * ratio;
     if (progressWidth > 0.001f) {
-        drawRect(0.43f + progressWidth, 0.535f, progressWidth, 0.012f * aspect, progress);
+        drawRect(0.43f + progressWidth, 0.425f, progressWidth, 0.012f * aspect, progress);
     }
     for (int i = 0; i < 10; ++i) {
         const float x = 0.45f + static_cast<float>(i) * 0.044f;
-        const float y = 0.455f;
+        const float y = 0.355f;
         const float* color = i < giftsCollected ? gold : track;
         drawRect(x, y, 0.014f, 0.012f * aspect, color);
         drawRect(x, y + 0.020f * aspect, 0.004f, 0.018f * aspect, white);
@@ -1415,11 +1415,11 @@ void Renderer::drawChristmasEventHud(int giftsCollected, float elapsedSeconds) {
     };
     addText("EVENTO NAVIDAD", 48.f, height_ * 0.115f, 2.f);
     addText("MISIONES", width_ * 0.69f, height_ * 0.195f, 2.f);
-    addText("RECOGE 10 REGALOS", width_ * 0.50f, height_ * 0.255f, 1.75f);
+    addText("RECOGE 10 REGALOS", width_ * 0.69f, height_ * 0.235f, 1.4f);
     addText("REGALOS " + std::to_string(giftsCollected) + "/10",
-            width_ * 0.50f, height_ * 0.305f, 1.75f);
+            width_ * 0.69f, height_ * 0.275f, 1.45f);
     addText(giftsCollected >= 10 ? "COMPLETADO" : "EXPLORA LA PLAZA",
-            width_ * 0.50f, height_ * 0.345f, 1.55f);
+            width_ * 0.69f, height_ * 0.310f, 1.25f);
     if (!glyphVertices.empty()) {
         glUniform4fv(uiColorLoc_, 1, white);
         glBufferData(GL_ARRAY_BUFFER, glyphVertices.size() * sizeof(float),
