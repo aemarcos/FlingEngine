@@ -459,7 +459,7 @@ void setupChristmasEventWorld(PhysicsWorld& world) {
 
     // Snowfield foundation and a glossy frozen plaza with tiled inlays.
     addBlock(world, "christmas_snow_ground", {0.f, -0.30f, 0.f},
-             {34.f, 0.30f, 34.f}, {1.f, 1.f, 1.f}, true,
+             {94.f, 0.30f, 94.f}, {1.f, 1.f, 1.f}, true,
              PrimitiveShape::Box, WorldMaterial::Snow);
     addBlock(world, "christmas_ice_plaza", {0.f, 0.025f, 0.f},
              {20.f, 0.025f, 20.f}, {0.82f, 0.94f, 1.f}, false,
@@ -475,49 +475,40 @@ void setupChristmasEventWorld(PhysicsWorld& world) {
              {4.2f, 0.018f, 3.f}, {0.20f, 0.63f, 0.88f}, false,
              PrimitiveShape::Box, WorldMaterial::Ice);
 
-    // The main Christmas tree: layered foliage, snow caps, baubles and lights.
-    addBlock(world, "christmas_tree_trunk", {0.f, 1.55f, -8.f},
-             {0.52f, 1.55f, 0.52f}, {0.36f, 0.17f, 0.075f}, false,
+    // One custom-built fir tree: crisp conical tiers replace the old stack of spheres.
+    addBlock(world, "christmas_tree_trunk", {0.f, 1.45f, -8.f},
+             {0.46f, 1.45f, 0.46f}, {0.44f, 0.22f, 0.10f}, false,
              PrimitiveShape::Cylinder, WorldMaterial::Wood);
-    addBlock(world, "christmas_tree_lower", {0.f, 2.45f, -8.f},
-             {2.55f, 1.72f, 2.55f}, {0.045f, 0.35f, 0.15f}, false,
-             PrimitiveShape::Sphere);
-    addBlock(world, "christmas_tree_middle", {0.f, 3.85f, -8.f},
-             {2.02f, 1.50f, 2.02f}, {0.055f, 0.43f, 0.18f}, false,
-             PrimitiveShape::Sphere);
+    addBlock(world, "christmas_tree_lower", {0.f, 2.10f, -8.f},
+             {2.75f, 2.10f, 2.75f}, {0.025f, 0.34f, 0.13f}, false,
+             PrimitiveShape::Cone);
+    addBlock(world, "christmas_tree_middle", {0.f, 3.65f, -8.f},
+             {2.12f, 1.88f, 2.12f}, {0.035f, 0.43f, 0.16f}, false,
+             PrimitiveShape::Cone);
     addBlock(world, "christmas_tree_upper", {0.f, 5.05f, -8.f},
-             {1.38f, 1.18f, 1.38f}, {0.07f, 0.48f, 0.20f}, false,
+             {1.43f, 1.68f, 1.43f}, {0.055f, 0.50f, 0.20f}, false,
+             PrimitiveShape::Cone);
+    addBlock(world, "christmas_tree_star_core", {0.f, 6.85f, -8.f},
+             {0.31f, 0.31f, 0.31f}, {1.f, 0.78f, 0.16f}, false,
              PrimitiveShape::Sphere);
-    addBlock(world, "christmas_tree_snow_lower", {0.f, 3.42f, -8.f},
-             {2.34f, 0.24f, 2.34f}, {0.91f, 0.97f, 1.f}, false,
-             PrimitiveShape::Sphere);
-    addBlock(world, "christmas_tree_snow_middle", {0.f, 4.72f, -8.f},
-             {1.83f, 0.20f, 1.83f}, {0.93f, 0.98f, 1.f}, false,
-             PrimitiveShape::Sphere);
-    addBlock(world, "christmas_tree_snow_upper", {0.f, 5.72f, -8.f},
-             {1.18f, 0.17f, 1.18f}, {0.96f, 0.99f, 1.f}, false,
-             PrimitiveShape::Sphere);
-    addBlock(world, "christmas_tree_star_core", {0.f, 6.58f, -8.f},
-             {0.34f, 0.34f, 0.34f}, {1.f, 0.78f, 0.15f}, false,
-             PrimitiveShape::Sphere);
-    addBlock(world, "christmas_tree_star_vertical", {0.f, 6.58f, -8.f},
-             {0.16f, 0.62f, 0.14f}, {1.f, 0.82f, 0.20f}, false);
-    addBlock(world, "christmas_tree_star_horizontal", {0.f, 6.58f, -8.f},
-             {0.62f, 0.16f, 0.14f}, {1.f, 0.82f, 0.20f}, false);
-    for (int i = 0; i < 28; ++i) {
-        const float t = static_cast<float>(i) / 27.f;
-        const float angle = t * 18.8495559f;
-        const float y = 1.65f + t * 4.25f;
-        const float radius = 2.25f - t * 1.35f;
+    addBlock(world, "christmas_tree_star_vertical", {0.f, 6.85f, -8.f},
+             {0.12f, 0.58f, 0.12f}, {1.f, 0.83f, 0.24f}, false);
+    addBlock(world, "christmas_tree_star_horizontal", {0.f, 6.85f, -8.f},
+             {0.50f, 0.12f, 0.12f}, {1.f, 0.83f, 0.24f}, false);
+    for (int i = 0; i < 24; ++i) {
+        const float t = static_cast<float>(i) / 23.f;
+        const float angle = t * 25.1327412f;
+        const float y = 1.25f + t * 4.75f;
+        const float radius = 2.38f - t * 1.72f;
         const float x = std::cos(angle) * radius;
         const float z = -8.f + std::sin(angle) * radius;
-        const Vec3 lightColor = i % 4 == 0 ? Vec3{1.f, 0.20f, 0.16f}
-                              : i % 4 == 1 ? Vec3{1.f, 0.76f, 0.18f}
-                              : i % 4 == 2 ? Vec3{0.18f, 0.73f, 1.f}
-                                           : Vec3{0.96f, 0.98f, 1.f};
-        const std::string id = "christmas_tree_light_" + std::to_string(i);
-        addBlock(world, id.c_str(), {x, y, z}, {0.13f, 0.13f, 0.13f},
-                 lightColor, false, PrimitiveShape::Sphere);
+        const Vec3 ornamentColor = i % 4 == 0 ? Vec3{1.f, 0.22f, 0.16f}
+                                  : i % 4 == 1 ? Vec3{1.f, 0.76f, 0.16f}
+                                  : i % 4 == 2 ? Vec3{0.16f, 0.70f, 1.f}
+                                               : Vec3{0.98f, 0.96f, 0.82f};
+        const std::string id = "christmas_tree_ornament_" + std::to_string(i);
+        addBlock(world, id.c_str(), {x, y, z}, {0.16f, 0.16f, 0.16f},
+                 ornamentColor, false, PrimitiveShape::Sphere);
     }
 
     // Gift portal with striped candy-cane pillars and a frozen blue doorway.
@@ -608,21 +599,7 @@ void setupChristmasEventWorld(PhysicsWorld& world) {
              {0.16f, 0.78f, 0.16f}, {0.36f, 0.19f, 0.08f}, false,
              PrimitiveShape::Cylinder);
 
-    for (int side : {-1, 1}) {
-        for (int i = 0; i < 3; ++i) {
-            const float x = static_cast<float>(side) * (19.f + i * 3.3f);
-            const float z = 5.f + static_cast<float>(i) * 8.f;
-            const std::string trunk = "christmas_fir_trunk_" + std::to_string(side) + "_" + std::to_string(i);
-            const std::string crown = "christmas_fir_crown_" + std::to_string(side) + "_" + std::to_string(i);
-            const std::string snowCap = "christmas_fir_snow_" + std::to_string(side) + "_" + std::to_string(i);
-            addBlock(world, trunk.c_str(), {x, 1.15f, z}, {0.25f, 1.15f, 0.25f},
-                     {0.34f, 0.16f, 0.07f}, false, PrimitiveShape::Cylinder);
-            addBlock(world, crown.c_str(), {x, 2.45f, z}, {1.15f, 1.45f, 1.15f},
-                     {0.045f, 0.34f, 0.15f}, false, PrimitiveShape::Sphere);
-            addBlock(world, snowCap.c_str(), {x, 3.35f, z}, {0.91f, 0.20f, 0.91f},
-                     {0.91f, 0.97f, 1.f}, false, PrimitiveShape::Sphere);
-        }
-    }
+    // The duplicate mini-firs are removed; distant districts use architecture and terrain landmarks instead.
 
     // Decorated candy-cane markers frame the frozen walkway.
     for (int side : {-1, 1}) {
