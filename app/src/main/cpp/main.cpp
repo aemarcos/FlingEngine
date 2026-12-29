@@ -775,8 +775,8 @@ void setupChristmasEventWorld(PhysicsWorld& world) {
     const Vec3 giftPositions[10] = {
         {-15.f, 0.48f, -14.f}, {-8.f, 0.48f, -19.f}, {8.f, 0.48f, -18.f},
         {15.f, 0.48f, -5.f}, {-29.f, 0.48f, -50.f}, {22.f, 0.48f, -64.f},
-        {49.f, 0.48f, -34.f}, {-43.f, 0.48f, 49.f}, {-59.f, 0.48f, -7.f},
-        {10.f, 0.48f, 65.f}
+        {49.f, 0.48f, -34.f}, {-43.f, 0.48f, 59.f}, {-59.f, 0.48f, -7.f},
+        {16.f, 0.48f, 69.f}
     };
     for (int i = 0; i < 10; ++i) addChristmasPresent(world, i, giftPositions[i]);
 
@@ -1294,8 +1294,8 @@ void updateChristmasEvent(GameState& gs, android_app* app, float dt) {
     static const Vec3 giftPositions[10] = {
         {-15.f, 0.48f, -14.f}, {-8.f, 0.48f, -19.f}, {8.f, 0.48f, -18.f},
         {15.f, 0.48f, -5.f}, {-29.f, 0.48f, -50.f}, {22.f, 0.48f, -64.f},
-        {49.f, 0.48f, -34.f}, {-43.f, 0.48f, 49.f}, {-59.f, 0.48f, -7.f},
-        {10.f, 0.48f, 65.f}
+        {49.f, 0.48f, -34.f}, {-43.f, 0.48f, 59.f}, {-59.f, 0.48f, -7.f},
+        {16.f, 0.48f, 69.f}
     };
     for (int i = 0; i < 10; ++i) {
         if (gs.christmasGiftFound[static_cast<size_t>(i)]) continue;
