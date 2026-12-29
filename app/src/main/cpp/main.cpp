@@ -587,6 +587,7 @@ void addChristmasPlayerHouse(PhysicsWorld& world) {
     const Vec3 wood{0.56f, 0.31f, 0.17f};
     const Vec3 cream{0.90f, 0.84f, 0.67f};
     const Vec3 blue{0.16f, 0.48f, 0.72f};
+    const Vec3 gold{1.f, 0.72f, 0.16f};
     // A walk-in house with a real open doorway, warm interior and a little yard.
     addBlock(world, "christmas_player_house_foundation", {36.f, 0.18f, 32.f},
              {6.2f, 0.18f, 5.6f}, {0.76f, 0.87f, 0.95f}, true,
