@@ -2423,25 +2423,28 @@ public class MainActivity extends Activity {
     }
 
     private void openChristmasEvent() {
-        Intent intent = new Intent(this, GameNativeActivity.class);
-        intent.putExtra("game_id", "christmas-event-2026");
-        intent.putExtra("game_title", "Evento de Navidad 2026");
-        intent.putExtra("game_thumbnail_res", R.drawable.classic_town_scene);
-        intent.putExtra("offline_mode", true);
-        intent.putExtra("lan_mode", false);
-        intent.putExtra("graphics_quality", graphicsQuality);
-        intent.putExtra("player_name", loggedInUser == null ? "Invitado" : loggedInUser);
-        intent.putExtra("shirt_color", apiReady ? avatarShirtColor : "#F07824");
-        intent.putExtra("player_password", "");
-        if (apiReady && apiBase != null && apiToken != null) {
-            intent.putExtra("api_base", apiBase);
-            intent.putExtra("api_token", apiToken);
+        int eventIndex = -1;
+        for (int i = 0; i < games.size(); i++) {
+            if ("christmas-event-2026".equals(games.get(i)[0])) {
+                eventIndex = i;
+                break;
+            }
         }
-        startActivity(intent);
+        if (eventIndex < 0) {
+            games.add(new String[]{"christmas-event-2026", "Evento de Navidad 2026",
+                    "Plaza nevada en 3D, portal helado y diez regalos escondidos.", "0"});
+            eventIndex = games.size() - 1;
+        }
+        selectedGameIndex = eventIndex;
+        // Reuse Robad's normal four-second join animation instead of bypassing it.
+        launchSelectedGame();
     }
 
     private void launchSelectedGame() {
-        if ((!offlineMode && (!connected || loggedInUser == null || activePassword == null)) ||
+        boolean localChristmasEvent = selectedGameIndex >= 0 && selectedGameIndex < games.size()
+                && "christmas-event-2026".equals(games.get(selectedGameIndex)[0]);
+        if ((!offlineMode && !localChristmasEvent &&
+                (!connected || loggedInUser == null || activePassword == null)) ||
                 selectedGameIndex < 0 || selectedGameIndex >= games.size()) {
             setStatus(offlineMode ? "Selecciona un juego oficial de Robad." :
                     "Conecta el servidor, inicia sesión y selecciona un juego.", true);
@@ -2541,34 +2544,39 @@ public class MainActivity extends Activity {
     }
 
     private void launchSelectedGameNow() {
-        if ((!offlineMode && (!connected || loggedInUser == null || activePassword == null)) ||
-                selectedGameIndex < 0 || selectedGameIndex >= games.size()) {
-            setStatus(offlineMode ? "Selecciona un juego oficial de Robad." :
-                    "Conecta el servidor, inicia sesión y selecciona un juego.", true);
+        if (selectedGameIndex < 0 || selectedGameIndex >= games.size()) {
+            setStatus("Selecciona un juego de Robad.", true);
             return;
         }
-        if (!offlineMode) persistActiveSession("launchGame");
         String[] selectedGame = games.get(selectedGameIndex);
         String gameId = selectedGame[0];
+        boolean localChristmasEvent = "christmas-event-2026".equals(gameId);
+        if (!offlineMode && !localChristmasEvent &&
+                (!connected || loggedInUser == null || activePassword == null)) {
+            setStatus("Conecta el servidor, inicia sesión y selecciona un juego.", true);
+            return;
+        }
+        if (!offlineMode && !localChristmasEvent) persistActiveSession("launchGame");
         Intent intent = new Intent(this, GameNativeActivity.class);
         intent.putExtra("game_id", gameId);
-        intent.putExtra("server_instance_id", offlineMode ? "offline"
+        intent.putExtra("server_instance_id", offlineMode || localChristmasEvent ? "offline"
                 : (selectedServerInstanceId == null ? "default" : selectedServerInstanceId));
         intent.putExtra("game_title", selectedGame.length > 1 ? selectedGame[1] : "Partida FlingEngine");
         intent.putExtra("game_thumbnail_res", gameThumbnail(selectedGame));
-        if (lanModeSelected && (selectedLanHost == null || selectedLanHost.trim().isEmpty()
+        if (!localChristmasEvent && lanModeSelected &&
+                (selectedLanHost == null || selectedLanHost.trim().isEmpty()
                 || selectedLanPort < 1 || selectedLanPort > 65535)) {
             setStatus("El servidor Wi-Fi seleccionado ya no es válido. Vuelve a buscarlo.", true);
             return;
         }
-        intent.putExtra("server_host", lanModeSelected ? selectedLanHost : "127.0.0.1");
-        intent.putExtra("server_port", lanModeSelected ? selectedLanPort : DEFAULT_PORT);
-        intent.putExtra("lan_mode", lanModeSelected);
-        intent.putExtra("offline_mode", offlineMode);
+        intent.putExtra("server_host", !localChristmasEvent && lanModeSelected ? selectedLanHost : "127.0.0.1");
+        intent.putExtra("server_port", !localChristmasEvent && lanModeSelected ? selectedLanPort : DEFAULT_PORT);
+        intent.putExtra("lan_mode", !localChristmasEvent && lanModeSelected);
+        intent.putExtra("offline_mode", offlineMode || localChristmasEvent);
         intent.putExtra("graphics_quality", graphicsQuality);
-        intent.putExtra("player_name", offlineMode ? "Invitado" : loggedInUser);
-        intent.putExtra("shirt_color", offlineMode ? "#F07824" : avatarShirtColor);
-        intent.putExtra("player_password", offlineMode || activePassword == null ? "" : activePassword);
+        intent.putExtra("player_name", offlineMode || localChristmasEvent ? "Invitado" : loggedInUser);
+        intent.putExtra("shirt_color", offlineMode || localChristmasEvent ? "#F07824" : avatarShirtColor);
+        intent.putExtra("player_password", offlineMode || localChristmasEvent || activePassword == null ? "" : activePassword);
         if (apiReady && apiBase != null && apiToken != null) {
             intent.putExtra("api_base", apiBase);
             intent.putExtra("api_token", apiToken);
