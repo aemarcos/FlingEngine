@@ -51,6 +51,7 @@ uniform vec3 uColor;
 uniform sampler2D uMaterialTexture;
 uniform int uMaterialStyle;
 uniform float uTextureRepeat;
+uniform int uCartoonStyle;
 uniform float uUseVertexColor;
 uniform vec3 uCameraPos;
 out vec4 fragColor;
@@ -106,14 +107,23 @@ void main() {
     vec3 sunRadiance = vec3(3.4, 3.15, 2.78);
     vec3 directLight = (diffuse + specular) * sunRadiance * nDotL;
     vec3 linearColor = (ambientDiffuse + ambientSpecular) * softContact + directLight;
+    if (uCartoonStyle == 1) {
+        float toonBand = nDotL > 0.72 ? 1.0 : (nDotL > 0.28 ? 0.78 : 0.58);
+        float rim = pow(1.0 - nDotV, 2.6);
+        vec3 toonBase = albedo * (0.58 + toonBand * 0.62);
+        vec3 coolRim = vec3(0.12, 0.28, 0.38) * rim * 0.22;
+        linearColor = toonBase + coolRim;
+    }
 
     // ACES-like filmic mapping preserves detail in bright yellow/blue avatar parts.
     vec3 mapped = (linearColor * (2.51 * linearColor + 0.03)) /
                   (linearColor * (2.43 * linearColor + 0.59) + 0.14);
     mapped = pow(clamp(mapped, 0.0, 1.0), vec3(1.0 / 2.2));
     float cameraDistance = distance(uCameraPos, vWorldPos);
-    float fog = 1.0 - exp(-pow(cameraDistance * 0.012, 2.0));
-    vec3 sky = vec3(0.48, 0.70, 0.91);
+    float fog = uCartoonStyle == 1
+            ? 1.0 - exp(-pow(cameraDistance * 0.0055, 2.0))
+            : 1.0 - exp(-pow(cameraDistance * 0.012, 2.0));
+    vec3 sky = uCartoonStyle == 1 ? vec3(0.63, 0.84, 1.0) : vec3(0.48, 0.70, 0.91);
     fragColor = vec4(mix(mapped, sky, clamp(fog, 0.0, 0.88)), 1.0);
 }
 )";
@@ -128,6 +138,7 @@ uniform vec3 uColor;
 uniform sampler2D uMaterialTexture;
 uniform int uMaterialStyle;
 uniform float uTextureRepeat;
+uniform int uCartoonStyle;
 uniform float uUseVertexColor;
 uniform vec3 uCameraPos;
 out vec4 fragColor;
@@ -137,10 +148,17 @@ void main() {
     vec3 normal = normalize(vNormal);
     vec3 sun = normalize(vec3(-0.42, 0.88, 0.28));
     float diffuse = max(dot(normal, sun), 0.0);
-    vec3 color = sourceColor * (0.48 + diffuse * 0.72);
+    float toonBand = diffuse > 0.70 ? 1.0 : (diffuse > 0.25 ? 0.78 : 0.58);
+    vec3 viewDirection = normalize(uCameraPos - vWorldPos);
+    float rim = pow(1.0 - max(dot(normal, viewDirection), 0.0), 2.4);
+    vec3 cartoonColor = sourceColor * (0.58 + toonBand * 0.62)
+                      + vec3(0.12, 0.28, 0.38) * rim * 0.14;
+    vec3 color = uCartoonStyle == 1 ? cartoonColor : sourceColor * (0.48 + diffuse * 0.72);
     float distanceToCamera = distance(uCameraPos, vWorldPos);
-    float fog = smoothstep(24.0, 72.0, distanceToCamera) * 0.28;
-    vec3 sky = vec3(0.48, 0.70, 0.91);
+    float fog = uCartoonStyle == 1
+            ? smoothstep(90.0, 165.0, distanceToCamera) * 0.34
+            : smoothstep(24.0, 72.0, distanceToCamera) * 0.28;
+    vec3 sky = uCartoonStyle == 1 ? vec3(0.63, 0.84, 1.0) : vec3(0.48, 0.70, 0.91);
     fragColor = vec4(mix(color, sky, fog), 1.0);
 }
 )";
@@ -271,7 +289,7 @@ static GLuint compileFaceProgram() {
 void Renderer::createChristmasMaterialTextures() {
     constexpr int textureSize = 128;
     constexpr size_t pixelCount = static_cast<size_t>(textureSize) * textureSize * 3u;
-    std::array<std::vector<uint8_t>, 4> materials;
+    std::array<std::vector<uint8_t>, 5> materials;
     for (auto& pixels : materials) pixels.resize(pixelCount);
 
     auto noise = [](int x, int y) {
@@ -337,6 +355,16 @@ void Renderer::createChristmasMaterialTextures() {
                        redStripe ? 222.f + shine + candyNoise : 248.f + shine + candyNoise,
                        redStripe ? 19.f + candyNoise : 246.f + candyNoise,
                        redStripe ? 32.f + candyNoise : 255.f);
+
+            // 4: cool blue-grey stone with broad marbling and tiny flecks.
+            const float stoneMarble = std::sin(u * 21.f + std::sin(v * 13.f) * 2.0f) * 10.f;
+            const float stoneVein = std::max(0.f, 1.f - std::fabs(
+                    std::sin(u * 18.f + std::sin(v * 24.f) * 0.8f)) * 18.f);
+            const float stoneGrain = (n - 0.5f) * 22.f + (n2 - 0.5f) * 12.f;
+            writePixel(materials[4], x, y,
+                       103.f + stoneMarble + stoneVein * 16.f + stoneGrain,
+                       137.f + stoneMarble + stoneVein * 21.f + stoneGrain,
+                       159.f + stoneMarble + stoneVein * 27.f + stoneGrain);
         }
     }
 
@@ -355,7 +383,7 @@ void Renderer::createChristmasMaterialTextures() {
         glGenerateMipmap(GL_TEXTURE_2D);
     }
     glBindTexture(GL_TEXTURE_2D, 0);
-    LOGI("Christmas material textures ready: snow, ice, wood and peppermint.");
+    LOGI("Christmas material textures ready: snow, ice, wood, peppermint and stone.");
 }
 
 bool Renderer::init(ANativeWindow* window, int graphicsQuality) {
@@ -463,10 +491,12 @@ bool Renderer::init(ANativeWindow* window, int graphicsQuality) {
     materialStyleLoc_ = shader_.uniformLocation("uMaterialStyle");
     materialTextureLoc_ = shader_.uniformLocation("uMaterialTexture");
     textureRepeatLoc_ = shader_.uniformLocation("uTextureRepeat");
+    cartoonStyleLoc_ = shader_.uniformLocation("uCartoonStyle");
     createChristmasMaterialTextures();
     boxMesh_.create();
     sphereMesh_.create();
     cylinderMesh_.create();
+    coneMesh_.create();
     uiProgram_ = compileUiProgram();
     if (uiProgram_ != 0) {
         uiColorLoc_ = glGetUniformLocation(uiProgram_, "uColor");
@@ -1046,6 +1076,7 @@ bool Renderer::renderAvatarThumbnail(const Character& avatar, const Vec3& shirtC
 
     shader_.use();
     glUniform1i(materialStyleLoc_, 0);
+    glUniform1i(cartoonStyleLoc_, 0);
     shader_.setMat4("uView", currentView_.m);
     shader_.setMat4("uProj", currentProjection_.m);
     shader_.setVec3("uCameraPos", cameraPosition.x, cameraPosition.y, cameraPosition.z);
@@ -1081,11 +1112,14 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
                            float christmasEventElapsed) {
     if (display_ == EGL_NO_DISPLAY || surface_ == EGL_NO_SURFACE) return;
     glViewport(0, 0, width_, height_);
-    glClearColor(0.48f, 0.72f, 0.94f, 1.0f);
+    glClearColor(christmasEvent ? 0.58f : 0.48f,
+                 christmasEvent ? 0.82f : 0.72f,
+                 christmasEvent ? 0.99f : 0.94f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     shader_.use();
     glUniform1f(shader_.uniformLocation("uUseVertexColor"), 0.f);
+    glUniform1i(cartoonStyleLoc_, christmasEvent ? 1 : 0);
     glUniform1i(materialTextureLoc_, 0);
     Camera cam = camera;
     cam.aspect = height_ > 0 ? static_cast<float>(width_) / static_cast<float>(height_) : 1.f;
@@ -1132,6 +1166,9 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
                 break;
             case PrimitiveShape::Cylinder:
                 cylinderMesh_.draw();
+                break;
+            case PrimitiveShape::Cone:
+                coneMesh_.draw();
                 break;
             case PrimitiveShape::Box:
             default:
@@ -1538,6 +1575,7 @@ void Renderer::shutdown() {
         boxMesh_.destroy();
         sphereMesh_.destroy();
         cylinderMesh_.destroy();
+        coneMesh_.destroy();
         shader_.destroy();
         if (defaultAvatarEbo_) glDeleteBuffers(1, &defaultAvatarEbo_);
         if (defaultAvatarVbo_) glDeleteBuffers(1, &defaultAvatarVbo_);
@@ -1575,6 +1613,7 @@ void Renderer::shutdown() {
     uiProgram_ = faceProgram_ = faceTexture_ = 0;
     christmasMaterialTextures_ = {};
     materialStyleLoc_ = materialTextureLoc_ = textureRepeatLoc_ = -1;
+    cartoonStyleLoc_ = -1;
     uiColorLoc_ = faceModelLoc_ = faceViewLoc_ = faceProjLoc_ = faceSamplerLoc_ = -1;
     faceTexturePixels_.clear();
     faceTextureWidth_ = faceTextureHeight_ = 0;
