@@ -192,7 +192,7 @@ assert.match(flingControl, /fling_training_rotor/);
 assert.match(flingControl, /setBlockMotion\("fling_training_rotor",\s*\{\},\s*\{0\.f,\s*58\.f,\s*0\.f\}/);
 assert.match(flingControl, /fling_training_launch_cube/);
 assert.match(flingControl, /setBlockMotion\("fling_training_launch_cube",\s*\{\},\s*\{0\.f,\s*58\.f,\s*0\.f\}/);
-assert.match(flingControl, /halfExtents = \{3\.40f, 0\.24f, 3\.50f\}/);
+assert.match(flingControl, /addBlock\(world, "fling_training_launch_cube", [\s\S]*?\{3\.40f, 0\.24f, 3\.50f\}/);
 assert.match(flingControl, /fling\.maxLinearSpeed = 118\.f/);
 assert.match(flingControl, /configureFlingControlTrainingPhysics\(gs\.flingSystem\)/);
 assert.match(flingControl, /flingTrainingNeedsJump/);
