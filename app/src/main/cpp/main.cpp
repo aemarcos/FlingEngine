@@ -1584,7 +1584,7 @@ void updateChristmasEvent(GameState& gs, android_app* app, float dt) {
             if (gs.christmasStoryStageTimer >= 4.25f) {
                 gs.christmasStoryStage = ChristmasStoryStage::GiftsFalling;
                 gs.christmasStoryStageTimer = 0.f;
-                notifyMessage("¡Oh, no! ¡Se me cayeron los regalos!",);
+                notifyMessage("¡Oh, no! ¡Se me cayeron los regalos!");
                 moveSantaSleigh(gs.world, santaCruise);
             }
             break;
@@ -1682,7 +1682,8 @@ void updateChristmasEvent(GameState& gs, android_app* app, float dt) {
             Vec3 walkDirection = desiredPosition - gs.player.body.position;
             walkDirection.y = 0.f;
             if (walkDirection.length() > 0.01f) {
-                walkDirection = walkDirection.normalized();
+                const float walkLength = walkDirection.length();
+                walkDirection = walkDirection * (1.f / walkLength);
                 gs.player.applyMoveInput(walkDirection, safeDt);
                 // Advance the normal gait animation, then pin the body to the
                 // cinematic path so the walk cannot collide or drift.
