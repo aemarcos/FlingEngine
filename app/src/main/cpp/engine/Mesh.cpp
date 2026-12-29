@@ -191,8 +191,8 @@ void ConeMesh::create() {
     }
     for (int i = 0; i < slices; ++i) {
         indices.insert(indices.end(), {baseCenter,
-                static_cast<unsigned short>(ringStart + i + 1),
-                static_cast<unsigned short>(ringStart + i)});
+                static_cast<unsigned short>(ringStart + i),
+                static_cast<unsigned short>(ringStart + i + 1)});
     }
 
     indexCount_ = static_cast<GLsizei>(indices.size());
