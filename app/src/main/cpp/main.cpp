@@ -646,6 +646,12 @@ void addChristmasPlayerHouse(PhysicsWorld& world) {
     addBlock(world, "christmas_player_house_roof", {36.f, 4.55f, 32.f},
              {6.5f, 1.35f, 6.0f}, {0.60f, 0.12f, 0.13f}, false,
              PrimitiveShape::Cone, WorldMaterial::RoofShingle);
+    addBlock(world, "christmas_player_house_roof_front_trim", {36.f, 3.65f, 26.15f},
+             {5.65f, 0.16f, 0.14f}, {0.45f, 0.07f, 0.10f}, false,
+             PrimitiveShape::Box, WorldMaterial::RoofShingle);
+    addBlock(world, "christmas_player_house_roof_side_trim", {42.42f, 3.65f, 32.f},
+             {0.14f, 0.16f, 5.25f}, {0.45f, 0.07f, 0.10f}, false,
+             PrimitiveShape::Box, WorldMaterial::RoofShingle);
     addBlock(world, "christmas_player_house_roof_cap", {36.f, 5.80f, 32.f},
              {0.22f, 0.25f, 5.2f}, {0.96f, 0.98f, 1.f}, false,
              PrimitiveShape::Box, WorldMaterial::Snow);
