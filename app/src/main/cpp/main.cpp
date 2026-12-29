@@ -1109,6 +1109,11 @@ void setupOfflineWorld(GameState& gs) {
     gs.christmasGiftFound.fill(false);
     gs.christmasGiftsCollected = 0;
     gs.christmasEventElapsed = 0.f;
+    gs.christmasStoryStage = ChristmasStoryStage::Inactive;
+    gs.christmasStoryStageTimer = 0.f;
+    gs.christmasCameraFocusActive = false;
+    gs.christmasCameraFocus = {};
+    gs.christmasHudLastPublished = -1;
 
     if (gs.gameId == "christmas-event-2026") {
         setupChristmasEventWorld(gs.world);
@@ -1234,6 +1239,21 @@ void setupOfflineWorld(GameState& gs) {
                     ? Vec3{0.f, 0.90f, 0.f}
                     : Vec3{0.f, 0.90f, gs.gameId == "classic-stairs" ? -4.f : -5.f}));
     gs.player.resetToSpawn(gs.spawnPosition);
+    if (gs.gameId == "christmas-event-2026") {
+        gs.christmasStoryStage = ChristmasStoryStage::SantaArrival;
+        gs.christmasStoryStageTimer = 0.f;
+        gs.christmasSavedCamera = gs.camera;
+        gs.camera.setCinematicPose(-0.92f, 0.37f, 15.5f);
+        gs.christmasCameraFocus = {-24.f, 15.0f, -12.f};
+        gs.christmasCameraFocusActive = true;
+        setSantaHappy(gs.world, false);
+        moveSantaSleigh(gs.world, {-24.f, 12.5f, -12.f});
+        for (int i = 0; i < 10; ++i) {
+            const Vec3 startGift{-24.f + (static_cast<float>(i) - 4.5f) * 0.34f,
+                                 16.1f, -11.9f};
+            moveChristmasPresent(gs.world, i, startGift, false);
+        }
+    }
     gs.worldLoaded = true;
     gs.worldLoadFailed = false;
     gs.worldRequestPending = false;
@@ -1489,33 +1509,212 @@ void createOfflineBots(GameState& gs) {
 
 void updateChristmasEvent(GameState& gs, android_app* app, float dt) {
     if (!gs.offlineMode || gs.gameId != "christmas-event-2026") return;
-    gs.christmasEventElapsed += std::max(0.f, dt);
-    static const Vec3 giftPositions[10] = {
-        {-15.f, 0.48f, -14.f}, {-8.f, 0.48f, -19.f}, {8.f, 0.48f, -18.f},
-        {15.f, 0.48f, -5.f}, {-29.f, 0.48f, -50.f}, {22.f, 0.48f, -64.f},
-        {49.f, 0.48f, -34.f}, {-43.f, 0.48f, 59.f}, {-59.f, 0.48f, -7.f},
-        {16.f, 0.48f, 69.f}
+    const float safeDt = std::max(0.f, std::min(dt, 0.05f));
+    gs.christmasEventElapsed += safeDt;
+    gs.christmasStoryStageTimer += safeDt;
+
+    const Vec3 santaStart{-24.f, 12.5f, -12.f};
+    const Vec3 santaCruise{2.f, 12.5f, -12.f};
+    const Vec3 santaMeeting{0.f, 8.5f, -8.f};
+    auto smooth = [](float t) {
+        t = std::clamp(t, 0.f, 1.f);
+        return t * t * (3.f - 2.f * t);
     };
-    for (int i = 0; i < 10; ++i) {
-        if (gs.christmasGiftFound[static_cast<size_t>(i)]) continue;
-        const Vec3 delta = giftPositions[i] - gs.player.body.position;
-        if (delta.x * delta.x + delta.z * delta.z > 2.25f || std::fabs(delta.y) > 2.0f) continue;
-        gs.christmasGiftFound[static_cast<size_t>(i)] = true;
-        ++gs.christmasGiftsCollected;
-        const std::string prefix = "christmas_gift_" + std::to_string(i);
-        gs.world.setBlockVisible(prefix + "_body", false);
-        gs.world.setBlockVisible(prefix + "_ribbon_vertical", false);
-        gs.world.setBlockVisible(prefix + "_ribbon_horizontal", false);
-        gs.world.setBlockVisible(prefix + "_bow", false);
-        if (gs.christmasGiftsCollected >= 10) {
-            showJavaChatMessage(app, "Evento completado! Encontraste los 10 regalos.");
-        } else {
-            showJavaChatMessage(app, "Regalo recogido! " +
-                    std::to_string(gs.christmasGiftsCollected) + "/10");
+    auto lerp = [](float a, float b, float t) { return a + (b - a) * t; };
+    auto notifyMessage = [&](const std::string& message) {
+        callActivityString(app, "onChristmasCutsceneMessage", message);
+    };
+    auto setHud = [&](int count) {
+        if (gs.christmasHudLastPublished == count) return;
+        gs.christmasHudLastPublished = count;
+        callActivityString(app, "onChristmasGiftHudProgress", std::to_string(count));
+    };
+
+    switch (gs.christmasStoryStage) {
+        case ChristmasStoryStage::SantaArrival: {
+            const float t = smooth(gs.christmasStoryStageTimer / 4.25f);
+            const Vec3 sleigh{
+                lerp(santaStart.x, santaCruise.x, t),
+                santaStart.y + std::sin(t * 3.14159265f) * 1.15f,
+                lerp(santaStart.z, santaCruise.z, t)
+            };
+            moveSantaSleigh(gs.world, sleigh);
+            gs.christmasCameraFocus = sleigh + Vec3{0.f, 2.0f, 0.f};
+            gs.camera.setCinematicPose(-0.93f, 0.35f, 15.5f);
+            if (gs.christmasStoryStageTimer >= 4.25f) {
+                gs.christmasStoryStage = ChristmasStoryStage::GiftsFalling;
+                gs.christmasStoryStageTimer = 0.f;
+                notifyMessage("¡Ay, no! ¡Los regalos se cayeron del trineo! Tenemos que conseguirlos.");
+                moveSantaSleigh(gs.world, santaCruise);
+            }
+            break;
         }
+        case ChristmasStoryStage::GiftsFalling: {
+            constexpr float fallDuration = 3.25f;
+            const float t = smooth(gs.christmasStoryStageTimer / fallDuration);
+            Vec3 cameraCenter{};
+            for (int i = 0; i < 10; ++i) {
+                const Vec3 target = christmasGiftPosition(i);
+                const float spread = static_cast<float>(i) - 4.5f;
+                const Vec3 startGift{santaCruise.x + spread * 0.28f,
+                                     15.2f + (i % 3) * 0.55f,
+                                     santaCruise.z + ((i % 2) ? 0.7f : -0.7f)};
+                const Vec3 position{
+                    lerp(startGift.x, target.x, t),
+                    lerp(startGift.y, target.y, t) + std::sin(t * 3.14159265f) * (3.4f + (i % 3) * 0.45f),
+                    lerp(startGift.z, target.z, t)
+                };
+                moveChristmasPresent(gs.world, i, position, true);
+                cameraCenter += position;
+            }
+            cameraCenter = cameraCenter * 0.1f;
+            gs.christmasCameraFocus = cameraCenter + Vec3{0.f, 1.5f, 0.f};
+            gs.camera.setCinematicPose(-0.55f, 0.52f, 34.f);
+            if (gs.christmasStoryStageTimer >= fallDuration) {
+                for (int i = 0; i < 10; ++i) {
+                    moveChristmasPresent(gs.world, i, christmasGiftPosition(i), true);
+                }
+                gs.christmasStoryStage = ChristmasStoryStage::PlayerReaction;
+                gs.christmasStoryStageTimer = 0.f;
+                gs.christmasCameraFocus = gs.player.body.position;
+                gs.camera.setCinematicPose(-0.68f, 0.30f, 8.8f);
+                setHud(0);
+                notifyMessage("¡Ay, no! ¡Tenemos que recoger los regalos para Santa!");
+            }
+            break;
+        }
+        case ChristmasStoryStage::PlayerReaction:
+            gs.christmasCameraFocus = gs.player.body.position;
+            if (gs.christmasStoryStageTimer >= 2.8f) {
+                gs.christmasStoryStage = ChristmasStoryStage::Collecting;
+                gs.christmasStoryStageTimer = 0.f;
+                gs.camera = gs.christmasSavedCamera;
+                gs.christmasCameraFocusActive = false;
+                notifyMessage("");
+                setHud(0);
+            }
+            break;
+
+        case ChristmasStoryStage::Collecting: {
+            static const Vec3 giftPositions[10] = {
+                {-15.f, 0.48f, -14.f}, {-8.f, 0.48f, -19.f}, {8.f, 0.48f, -18.f},
+                {15.f, 0.48f, -5.f}, {-29.f, 0.48f, -50.f}, {22.f, 0.48f, -64.f},
+                {49.f, 0.48f, -34.f}, {-43.f, 0.48f, 59.f}, {-59.f, 0.48f, -7.f},
+                {16.f, 0.48f, 69.f}
+            };
+            for (int i = 0; i < 10; ++i) {
+                if (gs.christmasGiftFound[static_cast<size_t>(i)]) continue;
+                const Vec3 delta = giftPositions[i] - gs.player.body.position;
+                if (delta.x * delta.x + delta.z * delta.z > 2.25f || std::fabs(delta.y) > 2.0f) continue;
+                gs.christmasGiftFound[static_cast<size_t>(i)] = true;
+                ++gs.christmasGiftsCollected;
+                const std::string prefix = "christmas_gift_" + std::to_string(i);
+                gs.world.setBlockVisible(prefix + "_body", false);
+                gs.world.setBlockVisible(prefix + "_ribbon_vertical", false);
+                gs.world.setBlockVisible(prefix + "_ribbon_horizontal", false);
+                gs.world.setBlockVisible(prefix + "_bow", false);
+                setHud(gs.christmasGiftsCollected);
+                showJavaChatMessage(app, "¡Regalo recogido! " +
+                        std::to_string(gs.christmasGiftsCollected) + "/10");
+            }
+            if (gs.christmasGiftsCollected >= 10) {
+                gs.christmasStoryStage = ChristmasStoryStage::Delivering;
+                gs.christmasStoryStageTimer = 0.f;
+                gs.christmasDeliveryStart = gs.player.body.position;
+                gs.christmasCameraFocus = gs.player.body.position;
+                gs.christmasCameraFocusActive = true;
+                gs.camera.setCinematicPose(-0.78f, 0.30f, 11.5f);
+                moveSantaSleigh(gs.world, santaMeeting);
+                notifyMessage("¡Los tenemos todos! ¡Vamos a devolvérselos a Santa!");
+            }
+            break;
+        }
+
+        case ChristmasStoryStage::Delivering: {
+            constexpr float walkDuration = 6.2f;
+            const float t = smooth(gs.christmasStoryStageTimer / walkDuration);
+            const Vec3 meetingPoint{0.f, 0.90f, -1.8f};
+            gs.player.body.position = {
+                lerp(gs.christmasDeliveryStart.x, meetingPoint.x, t),
+                0.90f,
+                lerp(gs.christmasDeliveryStart.z, meetingPoint.z, t)
+            };
+            gs.player.body.velocity = {};
+            gs.player.facingYaw = std::atan2(0.f - gs.player.body.position.x,
+                                             -8.f - gs.player.body.position.z);
+            const float descent = smooth(gs.christmasStoryStageTimer / 4.0f);
+            moveSantaSleigh(gs.world, {
+                lerp(santaCruise.x, santaMeeting.x, descent),
+                lerp(santaCruise.y, santaMeeting.y, descent),
+                lerp(santaCruise.z, santaMeeting.z, descent)
+            });
+            gs.christmasCameraFocus = gs.player.body.position + Vec3{0.f, 0.6f, 0.f};
+            gs.camera.setCinematicPose(-0.74f, 0.34f, 11.5f);
+            if (gs.christmasStoryStageTimer >= walkDuration) {
+                gs.christmasStoryStage = ChristmasStoryStage::GiftReturn;
+                gs.christmasStoryStageTimer = 0.f;
+                gs.player.body.position = meetingPoint;
+                gs.player.body.velocity = {};
+                gs.player.facingYaw = 3.14159265f;
+                gs.christmasCameraFocus = {0.f, 4.5f, -5.0f};
+                gs.camera.setCinematicPose(-0.78f, 0.38f, 14.f);
+                notifyMessage("¡Santa! ¡Aquí están tus regalos!");
+            }
+            break;
+        }
+
+        case ChristmasStoryStage::GiftReturn: {
+            constexpr float returnDuration = 2.85f;
+            const float t = smooth(gs.christmasStoryStageTimer / returnDuration);
+            Vec3 groupCenter{};
+            for (int i = 0; i < 10; ++i) {
+                const Vec3 startGift = christmasGiftPosition(i);
+                const Vec3 position{
+                    lerp(startGift.x, santaMeeting.x, t),
+                    lerp(startGift.y, santaMeeting.y + 3.4f, t) + std::sin(t * 3.14159265f) * 3.8f,
+                    lerp(startGift.z, santaMeeting.z, t)
+                };
+                moveChristmasPresent(gs.world, i, position, true);
+                groupCenter += position;
+            }
+            gs.christmasCameraFocus = groupCenter * 0.1f;
+            gs.camera.setCinematicPose(-0.70f, 0.45f, 18.f);
+            if (gs.christmasStoryStageTimer >= returnDuration) {
+                for (int i = 0; i < 10; ++i) {
+                    moveChristmasPresent(gs.world, i, santaMeeting + Vec3{
+                            (static_cast<float>(i % 5) - 2.f) * 0.55f,
+                            1.6f + (i / 5) * 0.48f,
+                            0.2f
+                    }, false);
+                }
+                setSantaHappy(gs.world, true);
+                gs.christmasStoryStage = ChristmasStoryStage::SantaThanks;
+                gs.christmasStoryStageTimer = 0.f;
+                gs.christmasCameraFocus = {0.f, 11.f, -8.f};
+                gs.camera.setCinematicPose(-0.72f, 0.32f, 14.f);
+                notifyMessage("¡Gracias! ¡Has salvado la Navidad!");
+            }
+            break;
+        }
+
+        case ChristmasStoryStage::SantaThanks:
+            gs.christmasCameraFocus = {0.f, 10.8f, -8.f};
+            if (gs.christmasStoryStageTimer >= 3.2f) {
+                gs.christmasStoryStage = ChristmasStoryStage::Complete;
+                gs.christmasStoryStageTimer = 0.f;
+                gs.camera = gs.christmasSavedCamera;
+                gs.christmasCameraFocusActive = false;
+                notifyMessage("");
+                setHud(10);
+            }
+            break;
+
+        case ChristmasStoryStage::Inactive:
+        case ChristmasStoryStage::Complete:
+        default:
+            break;
     }
 }
-
 void updateOfflineBots(GameState& gs, float dt, android_app* app) {
     if (!gs.offlineMode || gs.offlineBots.empty()) return;
 
