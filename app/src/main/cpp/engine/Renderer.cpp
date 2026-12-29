@@ -781,7 +781,10 @@ void Renderer::drawDefaultAvatar(const Mat4& root, const Character& character,
 
     float leftArm=0.f,rightArm=0.f,leftLeg=0.f,rightLeg=0.f;
     const AnimState state=character.anim.state();
-    if(state==AnimState::Normal || state==AnimState::GettingUp){
+    if(state==AnimState::Sitting){
+        leftArm=-0.22f; rightArm=-0.22f;
+        leftLeg=-1.18f; rightLeg=-1.18f;
+    } else if(state==AnimState::Normal || state==AnimState::GettingUp){
         const float gait=character.walkSwing(), idle=character.classicLimbWobble();
         leftArm=-gait*0.62f+idle; rightArm=gait*0.62f-idle;
         leftLeg=gait*0.66f; rightLeg=-gait*0.66f;
@@ -1203,7 +1206,11 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
 
     for (const auto& block : world.blocks()) {
         if (!block.visible) continue;
-        Mat4 model = Mat4::multiply(Mat4::translation(block.center), scaleMatrix(block.halfExtents * 2.f));
+        Mat4 model = Mat4::translation(block.center);
+        if (std::fabs(block.rotationAngleRad) > 1e-5f) {
+            model = Mat4::multiply(model, Mat4::rotation(block.rotationAxis, block.rotationAngleRad));
+        }
+        model = Mat4::multiply(model, scaleMatrix(block.halfExtents * 2.f));
         shader_.setMat4("uModel", model.m);
         if (block.crazyCollision) {
             shader_.setVec3("uColor", 1.0f, 0.30f, 0.08f);
