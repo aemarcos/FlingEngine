@@ -49,6 +49,7 @@ jobs:
           node tests/test_native_voice_catalog_services.js
           node tests/test_robad_default_avatar_asset.js
           node tests/test_robad_gameplay_updates.js
+          node tests/test_robad_christmas_story.js
           node robad-platform/scripts/test-android-shorts-entry.js
           node --check robad-platform/public/client.js
           node tests/test_robad_studio_native_contract.js
