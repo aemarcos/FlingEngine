@@ -86,7 +86,8 @@ void main() {
     float roughness = uMaterialStyle == 1 ? 0.88 :
                       (uMaterialStyle == 2 ? 0.16 :
                       (uMaterialStyle == 3 ? 0.66 :
-                      (uMaterialStyle == 4 ? 0.27 : 0.34)));
+                      (uMaterialStyle == 4 ? 0.27 :
+                      (uMaterialStyle == 5 ? 0.82 : 0.34))));
     vec3 albedo = pow(clamp(sourceColor, 0.0, 1.0), vec3(2.2));
     vec3 f0 = vec3(0.045);
     vec3 fresnel = fresnelSchlick(hDotV, f0);
@@ -1384,13 +1385,15 @@ void Renderer::drawChatBubbles(const Character& character,
 void Renderer::drawChristmasEventHud(int giftsCollected, float elapsedSeconds) {
     if (uiProgram_ == 0 || uiVbo_ == 0 || width_ <= 0 || height_ <= 0) return;
     const float aspect = static_cast<float>(width_) / static_cast<float>(height_);
-    const float darkPanel[4] = {0.025f, 0.075f, 0.15f, 0.91f};
-    const float redHeader[4] = {0.66f, 0.075f, 0.12f, 0.96f};
-    const float gold[4] = {1.f, 0.73f, 0.16f, 1.f};
-    const float white[4] = {0.96f, 0.99f, 1.f, 1.f};
-    const float track[4] = {0.18f, 0.29f, 0.43f, 1.f};
-    const float progress[4] = {0.17f, 0.78f, 0.94f, 1.f};
-    const float snow[4] = {0.90f, 0.97f, 1.f, 0.54f};
+    const float deepBlue[4] = {0.025f, 0.095f, 0.20f, 0.94f};
+    const float blueEdge[4] = {0.18f, 0.67f, 0.90f, 0.98f};
+    const float coral[4] = {0.91f, 0.16f, 0.22f, 1.f};
+    const float gold[4] = {1.f, 0.75f, 0.20f, 1.f};
+    const float snowWhite[4] = {0.97f, 0.99f, 1.f, 1.f};
+    const float aqua[4] = {0.24f, 0.82f, 1.f, 1.f};
+    const float muted[4] = {0.32f, 0.48f, 0.63f, 1.f};
+    const float progressTrack[4] = {0.11f, 0.23f, 0.38f, 1.f};
+    const float progressFill[4] = {0.16f, 0.77f, 0.95f, 1.f};
 
     glDisable(GL_DEPTH_TEST);
     glEnable(GL_BLEND);
@@ -1400,32 +1403,41 @@ void Renderer::drawChristmasEventHud(int giftsCollected, float elapsedSeconds) {
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), nullptr);
 
-    // Event banner, modeled after the Robad home-screen holiday header.
-    drawRect(-0.64f, 0.84f, 0.31f, 0.085f, darkPanel);
-    drawRect(-0.64f, 0.905f, 0.31f, 0.02f, redHeader);
-    drawCircle(-0.87f, 0.84f, 0.035f, 0.035f * aspect, gold);
-    drawRect(-0.87f, 0.84f, 0.013f, 0.027f * aspect, white);
+    auto roundedPanel = [&](float cx, float cy, float halfW, float halfH,
+                            float radius, const float color[4]) {
+        drawRect(cx, cy, halfW - radius, halfH, color);
+        drawRect(cx, cy, halfW, halfH - radius, color);
+        drawCircle(cx - halfW + radius, cy - halfH + radius, radius, radius * aspect, color);
+        drawCircle(cx + halfW - radius, cy - halfH + radius, radius, radius * aspect, color);
+        drawCircle(cx - halfW + radius, cy + halfH - radius, radius, radius * aspect, color);
+        drawCircle(cx + halfW - radius, cy + halfH - radius, radius, radius * aspect, color);
+    };
 
-    // Mission panel and live gift progress.
-    drawRect(0.52f, 0.58f, 0.43f, 0.13f, darkPanel);
-    drawRect(0.52f, 0.68f, 0.43f, 0.03f, redHeader);
-    drawRect(0.52f, 0.475f, 0.34f, 0.010f * aspect, track);
-    const float ratio = std::clamp(static_cast<float>(giftsCollected) / 10.f, 0.f, 1.f);
-    const float progressWidth = 0.34f * ratio;
-    if (progressWidth > 0.001f) {
-        drawRect(0.18f + progressWidth, 0.475f, progressWidth, 0.010f * aspect, progress);
-    }
-    for (int i = 0; i < 10; ++i) {
-        const float x = 0.20f + static_cast<float>(i) * 0.071f;
-        const float y = 0.455f;
-        const float* color = i < giftsCollected ? gold : track;
-        drawRect(x, y, 0.014f, 0.012f * aspect, color);
-        drawRect(x, y + 0.020f * aspect, 0.004f, 0.018f * aspect, white);
-    }
+    // Compact floating event badge.
+    roundedPanel(-0.62f, 0.84f, 0.32f, 0.085f, 0.055f, blueEdge);
+    roundedPanel(-0.62f, 0.84f, 0.307f, 0.073f, 0.048f, deepBlue);
+    roundedPanel(-0.62f, 0.902f, 0.305f, 0.018f, 0.014f, coral);
+    drawCircle(-0.855f, 0.83f, 0.034f, 0.034f * aspect, gold);
+    drawCircle(-0.855f, 0.83f, 0.015f, 0.015f * aspect, snowWhite);
+    drawRect(-0.855f, 0.83f, 0.005f, 0.035f * aspect, coral);
+    drawRect(-0.855f, 0.83f, 0.035f, 0.005f * aspect, coral);
 
-    // Tiny 3x5 pixel font keeps the overlay native, legible and asset-free.
+    // Larger mission card, with a bright outline and rounded candy-red title strip.
+    roundedPanel(0.56f, 0.71f, 0.405f, 0.25f, 0.052f, blueEdge);
+    roundedPanel(0.56f, 0.71f, 0.392f, 0.238f, 0.046f, deepBlue);
+    roundedPanel(0.56f, 0.905f, 0.382f, 0.047f, 0.034f, coral);
+    drawRect(0.56f, 0.842f, 0.37f, 0.004f, aqua);
+
+    // Small gift emblem on the header.
+    roundedPanel(0.855f, 0.905f, 0.031f, 0.028f, 0.010f, gold);
+    drawRect(0.855f, 0.905f, 0.006f, 0.028f, snowWhite);
+    drawRect(0.855f, 0.905f, 0.031f, 0.005f, snowWhite);
+    drawCircle(0.843f, 0.936f, 0.012f, 0.010f * aspect, gold);
+    drawCircle(0.867f, 0.936f, 0.012f, 0.010f * aspect, gold);
+
+    // Native pixel lettering, scaled up to remain clear on a phone display.
     std::vector<float> glyphVertices;
-    glyphVertices.reserve(6000);
+    glyphVertices.reserve(7000);
     const float pixelX = 2.f / static_cast<float>(width_);
     const float pixelY = 2.f / static_cast<float>(height_);
     auto addQuad = [&glyphVertices](float cx, float cy, float halfW, float halfH) {
@@ -1450,26 +1462,52 @@ void Renderer::drawChristmasEventHud(int giftsCollected, float elapsedSeconds) {
             }
         }
     };
-    addText("EVENTO NAVIDAD", 48.f, height_ * 0.115f, 2.f);
-    addText("MISIONES", width_ * 0.56f, height_ * 0.165f, 1.2f);
-    addText("RECOGE REGALOS", width_ * 0.56f, height_ * 0.205f, 1.0f);
+    addText("INVIERNO 2026", width_ * 0.105f, height_ * 0.112f, 1.30f);
+    addText("MISIONES", width_ * 0.60f, height_ * 0.105f, 1.75f);
+    addText("BUSCA 10 REGALOS", width_ * 0.60f, height_ * 0.175f, 1.0f);
     addText("REGALOS " + std::to_string(giftsCollected) + "/10",
-            width_ * 0.56f, height_ * 0.245f, 1.0f);
-    addText(giftsCollected >= 10 ? "COMPLETADO" : "EXPLORA LA PLAZA",
-            width_ * 0.56f, height_ * 0.280f, 0.9f);
+            width_ * 0.60f, height_ * 0.235f, 1.20f);
+    addText(giftsCollected >= 10 ? "COMPLETADO" : "EXPLORA EL MAPA",
+            width_ * 0.60f, height_ * 0.295f, 0.95f);
+
     if (!glyphVertices.empty()) {
-        glUniform4fv(uiColorLoc_, 1, white);
+        glUniform4fv(uiColorLoc_, 1, snowWhite);
         glBufferData(GL_ARRAY_BUFFER, glyphVertices.size() * sizeof(float),
                      glyphVertices.data(), GL_STREAM_DRAW);
         glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(glyphVertices.size() / 2u));
     }
 
-    // Light snowfall is animated from elapsed game time, without spawning CPU objects.
-    for (int i = 0; i < 22; ++i) {
+    // A thick glossy meter and ten gift-shaped milestones.
+    drawRect(0.56f, 0.535f, 0.315f, 0.013f * aspect, progressTrack);
+    const float ratio = std::clamp(static_cast<float>(giftsCollected) / 10.f, 0.f, 1.f);
+    const float filled = 0.315f * ratio;
+    if (filled > 0.001f) {
+        drawRect(0.245f + filled, 0.535f, filled, 0.009f * aspect, progressFill);
+    }
+    for (int i = 0; i < 10; ++i) {
+        const float x = 0.265f + static_cast<float>(i) * 0.065f;
+        const float* presentColor = i < giftsCollected ? gold : muted;
+        roundedPanel(x, 0.477f, 0.018f, 0.020f * aspect, 0.009f, presentColor);
+        drawRect(x, 0.477f, 0.0035f, 0.020f * aspect, snowWhite);
+        drawRect(x, 0.477f, 0.018f, 0.0035f * aspect, snowWhite);
+        const float twinkle = 0.5f + 0.5f * std::sin(elapsedSeconds * 3.2f + static_cast<float>(i) * 0.83f);
+        const float sparkle[4] = {1.f, 0.88f, 0.52f, 0.20f + 0.62f * twinkle};
+        drawCircle(x, 0.512f, 0.0045f, 0.0045f * aspect, sparkle);
+    }
+
+    // Animated snowflakes; the larger ones drift at a slower rate for depth.
+    const float snow[4] = {0.92f, 0.98f, 1.f, 0.66f};
+    for (int i = 0; i < 28; ++i) {
         const float seed = static_cast<float>(i);
+        const float speed = i % 4 == 0 ? 0.035f : 0.075f;
         const float x = std::fmod(seed * 0.317f + elapsedSeconds * (0.012f + seed * 0.00015f), 1.95f) - 0.975f;
-        const float y = 0.98f - std::fmod(seed * 0.173f + elapsedSeconds * 0.075f, 1.92f);
-        drawCircle(x, y, 0.0026f, 0.0026f * aspect, snow);
+        const float y = 0.98f - std::fmod(seed * 0.173f + elapsedSeconds * speed, 1.92f);
+        const float radius = i % 5 == 0 ? 0.0043f : 0.0025f;
+        drawCircle(x, y, radius, radius * aspect, snow);
+        if (i % 5 == 0) {
+            drawRect(x, y, radius * 0.20f, radius * 1.8f * aspect, snow);
+            drawRect(x, y, radius * 1.8f, radius * 0.20f * aspect, snow);
+        }
     }
 
     glDisableVertexAttribArray(0);
