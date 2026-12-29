@@ -2825,6 +2825,11 @@ void handleNetMessages(GameState& gs, android_app* app) {
 int32_t onInput(struct android_app* app, AInputEvent* event) {
     auto* gs = static_cast<GameState*>(app->userData);
     if (!gs || AInputEvent_getType(event) != AINPUT_EVENT_TYPE_MOTION || app->window == nullptr) return 0;
+    const bool christmasStoryLocked = gs->offlineMode &&
+            gs->gameId == "christmas-event-2026" &&
+            gs->christmasStoryStage != ChristmasStoryStage::Inactive &&
+            gs->christmasStoryStage != ChristmasStoryStage::Collecting &&
+            gs->christmasStoryStage != ChristmasStoryStage::Complete;
 
     const int action = AMotionEvent_getAction(event);
     const int masked = action & AMOTION_EVENT_ACTION_MASK;
@@ -2858,11 +2863,11 @@ int32_t onInput(struct android_app* app, AInputEvent* event) {
             const bool isJumpTap = x > screenW * 0.76f && x < screenW * 0.94f &&
                                    y > screenH * 0.70f && y < screenH * 0.96f;
             if (isResetTap) {
-                gs->resetQueued = true;
+                if (!christmasStoryLocked) gs->resetQueued = true;
             } else if (isShiftLockTap) {
-                gs->camera.toggleShiftLock();
+                if (!christmasStoryLocked) gs->camera.toggleShiftLock();
             } else if (isJumpTap) {
-                gs->jumpQueued = true;
+                if (!christmasStoryLocked) gs->jumpQueued = true;
             } else {
                 if (canMurderTap && x > screenW * 0.46f &&
                         y > screenH * 0.18f && y < screenH * 0.94f) {
@@ -2893,7 +2898,8 @@ int32_t onInput(struct android_app* app, AInputEvent* event) {
         }
     }
 
-    if (masked == AMOTION_EVENT_ACTION_MOVE && gs->cameraPointerId >= 0) {
+    if (masked == AMOTION_EVENT_ACTION_MOVE && gs->cameraPointerId >= 0 &&
+            !christmasStoryLocked) {
         for (size_t i = 0; i < pointerCount; ++i) {
             if (AMotionEvent_getPointerId(event, i) == gs->cameraPointerId) {
                 const float x = AMotionEvent_getX(event, i);
@@ -2963,8 +2969,8 @@ int32_t onInput(struct android_app* app, AInputEvent* event) {
             float dz = (y - centerY) / radius;
             const float length = std::sqrt(dx * dx + dz * dz);
             if (length > 1.f) { dx /= length; dz /= length; }
-            gs->moveX = dx;
-            gs->moveZ = dz;
+            gs->moveX = christmasStoryLocked ? 0.f : dx;
+            gs->moveZ = christmasStoryLocked ? 0.f : dz;
             joystickActive = true;
             break;
         }
@@ -3225,35 +3231,47 @@ void android_main(struct android_app* app) {
             0.f,
             -gs.moveX * s + gs.moveZ * c
         };
+        const bool christmasStoryLocked = gs.offlineMode &&
+                gs.gameId == "christmas-event-2026" &&
+                gs.christmasStoryStage != ChristmasStoryStage::Inactive &&
+                gs.christmasStoryStage != ChristmasStoryStage::Collecting &&
+                gs.christmasStoryStage != ChristmasStoryStage::Complete;
         const bool offlineMurderSpectator = gs.offlineMurder.active &&
                 gs.offlineMurder.phase == OfflineMurderPhase::Playing &&
                 !gs.offlineMurder.playerAlive;
-        gs.player.setCameraFacing(gs.camera.shiftLockEnabled(),
-                                  gs.camera.characterFacingYawRadians());
-        gs.player.applyMoveInput(offlineMurderSpectator ? Vec3{} : moveWorld, dt);
-        if (g_regenerateRequested.exchange(false, std::memory_order_acq_rel)) {
-            gs.resetQueued = true;
-        }
-        if (gs.resetQueued) {
-            LOGI("Gameplay audio event: Oof / regenerate");
-            callActivityVoid(app, "playDeathSound");
-            gs.player.resetToSpawn(gs.spawnPosition);
-            gs.flingSystem.reset();
+        if (christmasStoryLocked) {
+            gs.moveX = gs.moveZ = 0.f;
             gs.jumpQueued = false;
             gs.resetQueued = false;
-            gs.previousAnimState = AnimState::Normal;
-            if (gs.gameId == "fling-control-training") {
-                resetFlingControlTraining(gs, app);
+            gs.player.body.velocity = {};
+        } else {
+            gs.player.setCameraFacing(gs.camera.shiftLockEnabled(),
+                                      gs.camera.characterFacingYawRadians());
+            gs.player.applyMoveInput(offlineMurderSpectator ? Vec3{} : moveWorld, dt);
+            if (g_regenerateRequested.exchange(false, std::memory_order_acq_rel)) {
+                gs.resetQueued = true;
             }
-        }
-        if (gs.jumpQueued) {
-            if (gs.player.tryJump(gs.world)) {
-                LOGI("Gameplay audio event: Action Jump");
-                callActivityVoid(app, "playJumpSound");
+            if (gs.resetQueued) {
+                LOGI("Gameplay audio event: Oof / regenerate");
+                callActivityVoid(app, "playDeathSound");
+                gs.player.resetToSpawn(gs.spawnPosition);
+                gs.flingSystem.reset();
+                gs.jumpQueued = false;
+                gs.resetQueued = false;
+                gs.previousAnimState = AnimState::Normal;
+                if (gs.gameId == "fling-control-training") {
+                    resetFlingControlTraining(gs, app);
+                }
             }
-            gs.jumpQueued = false;
+            if (gs.jumpQueued) {
+                if (gs.player.tryJump(gs.world)) {
+                    LOGI("Gameplay audio event: Action Jump");
+                    callActivityVoid(app, "playJumpSound");
+                }
+                gs.jumpQueued = false;
+            }
+            gs.player.update(gs.flingSystem, gs.world, dt, gs.offlineMode);
         }
-        gs.player.update(gs.flingSystem, gs.world, dt, gs.offlineMode);
         updateFlingControlTraining(gs, app);
         const float playerFeetY = gs.player.body.position.y - gs.player.body.height * 0.5f;
         float stepSupportTop = 0.f;
@@ -3324,7 +3342,8 @@ void android_main(struct android_app* app) {
                                 gs.camera.shiftLockEnabled(),
                                 gs.gameId == "christmas-event-2026",
                                 gs.christmasGiftsCollected,
-                                gs.christmasEventElapsed);
+                                gs.christmasEventElapsed,
+                                gs.christmasCameraFocusActive ? &gs.christmasCameraFocus : nullptr);
 
         // Avatar thumbnails are rendered on this same thread so the EGL context
         // remains current. Each player's own device uploads its authentic 3D pose.
