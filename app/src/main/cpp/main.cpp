@@ -541,8 +541,8 @@ void addSantaSleigh(PhysicsWorld& world, const Vec3& origin) {
             {0.055f, 0.065f, 0.035f}, dark, PrimitiveShape::Sphere);
     addPart("christmas_santa_sad_mouth", {0.f, 1.99f, 0.57f},
             {0.18f, 0.05f, 0.035f}, {0.34f, 0.10f, 0.12f});
-    addPart("christmas_santa_happy_mouth", {0.f, 1.99f, 0.57f},
-            {0.18f, 0.05f, 0.035f}, {0.34f, 0.10f, 0.12f});
+    addPart("christmas_santa_happy_mouth", {0.f, 1.94f, 0.57f},
+            {0.22f, 0.07f, 0.04f}, {0.28f, 0.075f, 0.09f}, PrimitiveShape::Sphere);
     addPart("christmas_santa_hand_left", {-0.92f, 0.92f, 0.08f},
             {0.20f, 0.20f, 0.20f}, ivory, PrimitiveShape::Sphere);
     addPart("christmas_santa_hand_right", {0.92f, 0.92f, 0.08f},
@@ -1735,9 +1735,9 @@ void updateChristmasEvent(GameState& gs, android_app* app, float dt) {
                 for (int i = 0; i < 10; ++i) {
                     moveChristmasPresent(gs.world, i, santaMeeting + Vec3{
                             (static_cast<float>(i % 5) - 2.f) * 0.55f,
-                            1.6f + (i / 5) * 0.48f,
-                            0.2f
-                    }, false);
+                            0.52f + (i / 5) * 0.52f,
+                            -0.62f
+                    }, true);
                 }
                 setSantaHappy(gs.world, true);
                 gs.christmasStoryStage = ChristmasStoryStage::SantaThanks;
