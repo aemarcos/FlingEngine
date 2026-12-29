@@ -1660,6 +1660,7 @@ void updateChristmasEvent(GameState& gs, android_app* app, float dt) {
             if (gs.christmasGiftsCollected >= 10) {
                 gs.christmasStoryStage = ChristmasStoryStage::Delivering;
                 gs.christmasStoryStageTimer = 0.f;
+                gs.christmasSavedCamera = gs.camera; // Save the player's latest orbit before the final cutscene.
                 gs.christmasDeliveryStart = gs.player.body.position;
                 gs.christmasCameraFocus = gs.player.body.position;
                 gs.christmasCameraFocusActive = true;
