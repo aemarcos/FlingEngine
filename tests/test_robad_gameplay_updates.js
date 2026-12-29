@@ -160,7 +160,6 @@ assert.match(character, /setCameraFacing/);
 assert.match(character, /groundedForPose/);
 assert.match(character, /gaitBlend_ = approach\(gaitBlend_, gaitTarget,[\s\S]*?28\.f \* dt\)/);
 assert.match(character, /updateJumpPoseBlend\(dt, !groundedForPose && !snappedToSupport\)/);
-assert.match(renderer, /jumpArmLift = 2\.72f \* jumpPose/);
 assert.match(character, /flingControlEnabled_/);
 assert.match(character, /AnimState::GettingUp/);
 assert.match(character, /state == AnimState::Flinging/);
@@ -174,6 +173,7 @@ const renderer = read('app/src/main/cpp/engine/Renderer.cpp');
 // The Bacon R6 GLB must use the animated character root, not the
 // rigid-only root that intentionally removes idle and walking motion.
 assert.match(renderer, /character\.worldMatrix\(\)/);
+assert.match(renderer, /jumpArmLift = 2\.72f \* jumpPose/);
 assert.match(renderer, /drawFaceDecal\(root, \{0\.f, 0\.72f, 0\.f\}/);
 assert.match(nativeMain, /gs\.player\.update\(gs\.flingSystem, gs\.world, dt, gs\.offlineMode\)/);
 assert.match(nativeMain, /isShiftLockTap/);
