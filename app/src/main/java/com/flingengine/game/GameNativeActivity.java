@@ -134,6 +134,12 @@ public class GameNativeActivity extends NativeActivity {
     private LinearLayout murderHotbar;
     private TextView murderWeaponSlot;
     private FrameLayout overlayRoot;
+    private FrameLayout christmasHudRoot;
+    private LinearLayout christmasGiftSlots;
+    private TextView christmasGiftCountText;
+    private FrameLayout christmasMessageCard;
+    private TextView christmasMessageText;
+    private final ArrayList<TextView> christmasSlotViews = new ArrayList<>();
     private FrameLayout joiningOverlay;
     private Dialog joiningDialog;
     private long joiningStartedAt;
@@ -706,6 +712,7 @@ public class GameNativeActivity extends NativeActivity {
         overlayRoot.setClickable(false);
         addContentView(overlayRoot, new ViewGroup.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        buildChristmasEventOverlay();
 
         LinearLayout controls = new LinearLayout(this);
         controls.setOrientation(LinearLayout.VERTICAL);
@@ -804,6 +811,185 @@ public class GameNativeActivity extends NativeActivity {
         if (offlineMode && "fling-control-training".equals(presenceGameId)) {
             buildFlingControlTutorialHud();
         }
+    }
+
+    private GradientDrawable festivePanel(int topColor, int bottomColor, int strokeColor) {
+        GradientDrawable panel = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{topColor, bottomColor});
+        panel.setCornerRadius(dp(18));
+        panel.setStroke(dp(2), strokeColor);
+        return panel;
+    }
+
+    /** Android overlay artwork replaces the former gift HUD drawn by OpenGL. */
+    private void buildChristmasEventOverlay() {
+        christmasHudRoot = new FrameLayout(this);
+        christmasHudRoot.setClipChildren(false);
+        christmasHudRoot.setClipToPadding(false);
+        christmasHudRoot.setClickable(false);
+        christmasHudRoot.setFocusable(false);
+        christmasHudRoot.setVisibility(View.GONE);
+
+        LinearLayout banner = new LinearLayout(this);
+        banner.setOrientation(LinearLayout.VERTICAL);
+        banner.setGravity(Gravity.CENTER);
+        banner.setPadding(dp(9), dp(7), dp(9), dp(7));
+        banner.setBackground(festivePanel(0xF42CBAF4, 0xF20C4D9F, 0xFFB8F2FF));
+        banner.setElevation(dp(8));
+
+        TextView title = new TextView(this);
+        title.setText("🎁  RECUPERA LOS REGALOS  🎁");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(15);
+        title.setGravity(Gravity.CENTER);
+        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        title.setShadowLayer(dp(3), 0f, dp(2), 0xCC04335F);
+        banner.addView(title, new LinearLayout.LayoutParams(-1, -2));
+
+        TextView subtitle = new TextView(this);
+        subtitle.setText("AYUDA A SANTA");
+        subtitle.setTextColor(0xFFFFE8A5);
+        subtitle.setTextSize(9);
+        subtitle.setGravity(Gravity.CENTER);
+        subtitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        subtitle.setPadding(0, dp(1), 0, dp(5));
+        banner.addView(subtitle, new LinearLayout.LayoutParams(-1, -2));
+
+        christmasGiftSlots = new LinearLayout(this);
+        christmasGiftSlots.setOrientation(LinearLayout.HORIZONTAL);
+        christmasGiftSlots.setGravity(Gravity.CENTER);
+        for (int i = 0; i < 10; i++) {
+            TextView slot = new TextView(this);
+            slot.setText("🎁");
+            slot.setTextSize(13);
+            slot.setGravity(Gravity.CENTER);
+            slot.setTextColor(Color.WHITE);
+            slot.setBackground(festivePanel(0xFF1762A7, 0xFF07386F, 0xFF77DDFB));
+            slot.setContentDescription("Regalo " + (i + 1) + " pendiente");
+            LinearLayout.LayoutParams slotParams = new LinearLayout.LayoutParams(0, dp(34), 1f);
+            slotParams.leftMargin = dp(1);
+            slotParams.rightMargin = dp(1);
+            christmasGiftSlots.addView(slot, slotParams);
+            christmasSlotViews.add(slot);
+        }
+        banner.addView(christmasGiftSlots, new LinearLayout.LayoutParams(-1, dp(35)));
+
+        FrameLayout.LayoutParams bannerParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        bannerParams.leftMargin = dp(7);
+        bannerParams.rightMargin = dp(7);
+        bannerParams.topMargin = dp(7);
+        christmasHudRoot.addView(banner, bannerParams);
+
+        FrameLayout counter = new FrameLayout(this);
+        counter.setBackground(festivePanel(0xF7F2C75D, 0xF4B86611, 0xFFFFE5A3));
+        counter.setElevation(dp(9));
+        TextView giftIcon = new TextView(this);
+        giftIcon.setText("🎁");
+        giftIcon.setTextSize(22);
+        giftIcon.setGravity(Gravity.CENTER);
+        FrameLayout.LayoutParams iconParams = new FrameLayout.LayoutParams(dp(48), -1, Gravity.LEFT | Gravity.CENTER_VERTICAL);
+        counter.addView(giftIcon, iconParams);
+        christmasGiftCountText = new TextView(this);
+        christmasGiftCountText.setText("0 / 10");
+        christmasGiftCountText.setTextColor(Color.WHITE);
+        christmasGiftCountText.setTextSize(17);
+        christmasGiftCountText.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        christmasGiftCountText.setGravity(Gravity.CENTER);
+        christmasGiftCountText.setShadowLayer(dp(2), 0f, dp(1), 0xAA4C2600);
+        FrameLayout.LayoutParams countParams = new FrameLayout.LayoutParams(
+                dp(92), -1, Gravity.RIGHT | Gravity.CENTER_VERTICAL);
+        countParams.rightMargin = dp(5);
+        counter.addView(christmasGiftCountText, countParams);
+        FrameLayout.LayoutParams counterParams = new FrameLayout.LayoutParams(
+                dp(158), dp(50), Gravity.RIGHT | Gravity.BOTTOM);
+        counterParams.rightMargin = dp(10);
+        counterParams.bottomMargin = dp(14);
+        christmasHudRoot.addView(counter, counterParams);
+
+        overlayRoot.addView(christmasHudRoot, new FrameLayout.LayoutParams(-1, -1));
+
+        christmasMessageCard = new FrameLayout(this);
+        christmasMessageCard.setPadding(dp(14), dp(10), dp(14), dp(10));
+        christmasMessageCard.setBackground(festivePanel(0xF02E86BF, 0xF00B315E, 0xFFFFD77C));
+        christmasMessageCard.setElevation(dp(12));
+        christmasMessageCard.setVisibility(View.GONE);
+        christmasMessageText = new TextView(this);
+        christmasMessageText.setTextColor(Color.WHITE);
+        christmasMessageText.setTextSize(16);
+        christmasMessageText.setGravity(Gravity.CENTER);
+        christmasMessageText.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        christmasMessageText.setShadowLayer(dp(2), 0f, dp(1), 0xCC092B52);
+        christmasMessageText.setMaxLines(3);
+        christmasMessageCard.addView(christmasMessageText, new FrameLayout.LayoutParams(-1, -2));
+        FrameLayout.LayoutParams messageParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        messageParams.leftMargin = dp(30);
+        messageParams.rightMargin = dp(30);
+        messageParams.bottomMargin = dp(112);
+        overlayRoot.addView(christmasMessageCard, messageParams);
+    }
+
+    /** Native story messages use a soft pop-in and fade-out, above the game. */
+    public void onChristmasCutsceneMessage(String message) {
+        ui.post(() -> {
+            if (christmasMessageCard == null || isFinishing()) return;
+            christmasMessageCard.animate().cancel();
+            if (message == null || message.trim().isEmpty()) {
+                christmasMessageCard.animate().alpha(0f).scaleX(0.94f).scaleY(0.94f)
+                        .setDuration(220L)
+                        .withEndAction(() -> {
+                            if (christmasMessageCard != null) christmasMessageCard.setVisibility(View.GONE);
+                        }).start();
+                return;
+            }
+            christmasMessageText.setText(message);
+            christmasMessageCard.setVisibility(View.VISIBLE);
+            christmasMessageCard.setAlpha(0f);
+            christmasMessageCard.setScaleX(0.94f);
+            christmasMessageCard.setScaleY(0.94f);
+            christmasMessageCard.animate().alpha(1f).scaleX(1f).scaleY(1f)
+                    .setDuration(360L)
+                    .setInterpolator(new AccelerateDecelerateInterpolator())
+                    .start();
+        });
+    }
+
+    /** Progress comes from native collection state; the engine no longer draws this HUD. */
+    public void onChristmasGiftHudProgress(String encodedCount) {
+        int count;
+        try {
+            count = Integer.parseInt(encodedCount == null ? "-1" : encodedCount.trim());
+        } catch (NumberFormatException invalid) {
+            return;
+        }
+        final int progress = Math.max(-1, Math.min(10, count));
+        ui.post(() -> {
+            if (christmasHudRoot == null || isFinishing()) return;
+            if (progress < 0) {
+                christmasHudRoot.setVisibility(View.GONE);
+                return;
+            }
+            christmasHudRoot.setVisibility(View.VISIBLE);
+            christmasGiftCountText.setText(progress + " / 10");
+            for (int i = 0; i < christmasSlotViews.size(); i++) {
+                TextView slot = christmasSlotViews.get(i);
+                boolean collected = i < progress;
+                slot.setText(collected ? "✨" : "🎁");
+                slot.setBackground(festivePanel(
+                        collected ? 0xFFFFCF54 : 0xFF1762A7,
+                        collected ? 0xFFD57A12 : 0xFF07386F,
+                        collected ? 0xFFFFF1B4 : 0xFF77DDFB));
+                slot.setContentDescription("Regalo " + (i + 1) +
+                        (collected ? " recogido" : " pendiente"));
+            }
+            if (progress == 10) {
+                christmasGiftCountText.setText("10 / 10 ✓");
+            }
+            christmasHudRoot.setAlpha(1f);
+        });
     }
 
     private void buildFlingControlTutorialHud() {
