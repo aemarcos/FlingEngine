@@ -136,7 +136,6 @@ public class GameNativeActivity extends NativeActivity {
     private TextView murderWeaponSlot;
     private FrameLayout overlayRoot;
     private FrameLayout christmasHudRoot;
-    private TextView flingFanClassText;
     private LinearLayout christmasGiftSlots;
     private TextView christmasGiftCountText;
     private FrameLayout christmasMessageCard;
@@ -713,7 +712,6 @@ public class GameNativeActivity extends NativeActivity {
         overlayRoot.setBackgroundColor(Color.TRANSPARENT);
         overlayRoot.setClickable(false);
         buildChristmasEventOverlay();
-        buildFlingFanGameOverlay();
         overlayDialog = new Dialog(this, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen);
         overlayDialog.setContentView(overlayRoot);
         overlayDialog.setCancelable(false);
@@ -731,7 +729,6 @@ public class GameNativeActivity extends NativeActivity {
                     ViewGroup.LayoutParams.MATCH_PARENT);
         }
         if ("christmas-event-2026".equals(presenceGameId)) onChristmasGiftHudProgress("0");
-        if ("fling-fan-game".equals(presenceGameId)) onFlingFanClassUpdate("1|0");
 
         LinearLayout controls = new LinearLayout(this);
         controls.setOrientation(LinearLayout.VERTICAL);
@@ -942,43 +939,6 @@ public class GameNativeActivity extends NativeActivity {
         messageParams.rightMargin = dp(30);
         messageParams.bottomMargin = dp(112);
         overlayRoot.addView(christmasMessageCard, messageParams);
-    }
-
-    private void buildFlingFanGameOverlay() {
-        flingFanClassText = new TextView(this);
-        flingFanClassText.setText("FLING FAN GAME  ·  CLASE 1 / 24\nCHECKPOINT 0");
-        flingFanClassText.setTextColor(Color.WHITE);
-        flingFanClassText.setTextSize(13);
-        flingFanClassText.setGravity(Gravity.CENTER);
-        flingFanClassText.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        flingFanClassText.setPadding(dp(16), dp(9), dp(16), dp(9));
-        flingFanClassText.setBackground(festivePanel(0xED172A49, 0xED071322, 0xFF62D5FF));
-        flingFanClassText.setElevation(dp(10));
-        flingFanClassText.setVisibility(View.GONE);
-        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        params.topMargin = dp(12);
-        overlayRoot.addView(flingFanClassText, params);
-    }
-
-    public void onFlingFanClassUpdate(String encodedProgress) {
-        if (encodedProgress == null) return;
-        String[] parts = encodedProgress.split("\\|", 2);
-        if (parts.length != 2) return;
-        final int gameClass;
-        final int checkpoint;
-        try {
-            gameClass = Math.max(1, Math.min(24, Integer.parseInt(parts[0].trim())));
-            checkpoint = Math.max(0, Math.min(24, Integer.parseInt(parts[1].trim())));
-        } catch (NumberFormatException invalid) {
-            return;
-        }
-        ui.post(() -> {
-            if (flingFanClassText == null || isFinishing()) return;
-            flingFanClassText.setText("FLING FAN GAME  ·  CLASE " + gameClass + " / 24\nCHECKPOINT " + checkpoint);
-            flingFanClassText.setVisibility(View.VISIBLE);
-        });
     }
 
     /** Native story messages use a soft pop-in and fade-out, above the game. */
