@@ -98,7 +98,7 @@ assert.match(activity, /rotatingToReplacementServer/);
 
 const nativeMain = read('app/src/main/cpp/main.cpp');
 assert.match(nativeMain, /shouldPlayWalkingSound/);
-assert.match(nativeMain, /if \(gs\.player\.tryJump\(gs\.world\)\)[\s\S]*?playJumpSound/);
+assert.match(nativeMain, /if \(!trainingMustWaitForFling && gs\.player\.tryJump\(gs\.world\)\)[\s\S]*?playJumpSound/);
 assert.match(nativeMain, /Gameplay audio event: Action Jump/);
 assert.match(nativeMain, /Gameplay audio event: Fling Splat/);
 assert.match(nativeMain, /JNI activity callback not found:/);
