@@ -48,6 +48,7 @@ private:
     GLint textureRepeatLoc_ = -1;
     GLint cartoonStyleLoc_ = -1;
     GLint cartoonTimeLoc_ = -1;
+    bool christmasEventStyle_ = false;
     BoxMesh boxMesh_;
     SphereMesh sphereMesh_;
     CylinderMesh cylinderMesh_;
@@ -88,7 +89,7 @@ private:
     int avatarThumbnailWidth_ = 0;
     int avatarThumbnailHeight_ = 0;
 
-    void drawTouchControls(float stickX, float stickZ, bool shiftLockEnabled, bool christmasEvent);
+    void drawTouchControls(float stickX, float stickZ, bool shiftLockEnabled);
     void createChristmasMaterialTextures();
     void drawChristmasEventHud(int giftsCollected, float elapsedSeconds);
     void drawChatBubbles(const Character& character, const std::vector<Character>& remotePlayers);
