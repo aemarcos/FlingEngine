@@ -28,6 +28,8 @@ struct Block {
     Vec3 linearVelocity{};
     Vec3 angularVelocity{};
     Vec3 previousCenter{};
+    Vec3 rotationAxis{0.f, 1.f, 0.f};
+    float rotationAngleRad = 0.f;
 
     Vec3 pointVelocity(const Vec3& worldPoint, const Vec3& referenceCenter) const {
         return linearVelocity + Vec3::cross(angularVelocity, worldPoint - referenceCenter);
@@ -69,6 +71,12 @@ public:
         for (Block& block : blocks_) {
             block.previousCenter = block.center;
             block.center += block.linearVelocity * safeDt;
+            const float angularSpeed = block.angularVelocity.length();
+            if (angularSpeed > 1e-5f) {
+                block.rotationAxis = block.angularVelocity * (1.f / angularSpeed);
+                block.rotationAngleRad = std::fmod(block.rotationAngleRad + angularSpeed * safeDt,
+                                                    6.28318530718f);
+            }
         }
     }
 
@@ -78,6 +86,27 @@ public:
             if (block.id == blockId) {
                 block.linearVelocity = linear;
                 block.angularVelocity = angular;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool setBlockCollidable(const std::string& blockId, bool collidable) {
+        for (Block& block : blocks_) {
+            if (block.id == blockId) {
+                block.collidable = collidable;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool setBlockRotation(const std::string& blockId, const Vec3& axis, float angleRad) {
+        for (Block& block : blocks_) {
+            if (block.id == blockId) {
+                block.rotationAxis = axis.length() > 1e-5f ? axis.normalized() : Vec3{0.f, 1.f, 0.f};
+                block.rotationAngleRad = angleRad;
                 return true;
             }
         }
