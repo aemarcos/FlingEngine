@@ -1016,7 +1016,7 @@ void setupChristmasEventWorld(PhysicsWorld& world) {
     for (int i = 0; i < 10; ++i) addChristmasPresent(world, i, giftPositions[i]);
 
     // Santa's sleigh starts high above the plaza; the story moves it on rails.
-    addSantaSleigh(world, {-24.f, 12.5f, -12.f});
+    addSantaSleigh(world, {0.f, 12.5f, -36.f});
     addChristmasPlayerHouse(world);
 
     // Small snow mounds and ice ornaments finish the ground-level scenery.
@@ -1284,13 +1284,13 @@ void setupOfflineWorld(GameState& gs) {
         gs.christmasStoryStageTimer = 0.f;
         gs.christmasSavedCamera = gs.camera;
         gs.camera.setCinematicPose(-0.92f, 0.37f, 15.5f);
-        gs.christmasCameraFocus = {-24.f, 15.0f, -12.f};
+        gs.christmasCameraFocus = {0.f, 15.0f, -36.f};
         gs.christmasCameraFocusActive = true;
         setSantaHappy(gs.world, false);
-        moveSantaSleigh(gs.world, {-24.f, 12.5f, -12.f});
+        moveSantaSleigh(gs.world, {0.f, 12.5f, -36.f});
         for (int i = 0; i < 10; ++i) {
-            const Vec3 startGift{-24.f + (static_cast<float>(i) - 4.5f) * 0.34f,
-                                 16.1f, -11.9f};
+            const Vec3 startGift{(static_cast<float>(i) - 4.5f) * 0.34f,
+                                 16.1f, -35.9f};
             moveChristmasPresent(gs.world, i, startGift, false);
         }
     }
@@ -1553,8 +1553,8 @@ void updateChristmasEvent(GameState& gs, android_app* app, float dt) {
     gs.christmasEventElapsed += safeDt;
     gs.christmasStoryStageTimer += safeDt;
 
-    const Vec3 santaStart{-24.f, 12.5f, -12.f};
-    const Vec3 santaCruise{2.f, 12.5f, -12.f};
+    const Vec3 santaStart{0.f, 12.5f, -36.f};
+    const Vec3 santaCruise{0.f, 12.5f, -12.f};
     const Vec3 santaMeeting{0.f, 8.5f, -8.f};
     auto smooth = [](float t) {
         t = std::clamp(t, 0.f, 1.f);
