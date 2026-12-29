@@ -92,7 +92,6 @@ private:
 
     void drawTouchControls(float stickX, float stickZ, bool shiftLockEnabled);
     void createChristmasMaterialTextures();
-    void drawChristmasEventHud(int giftsCollected, float elapsedSeconds);
     void drawChatBubbles(const Character& character, const std::vector<Character>& remotePlayers);
     void drawCircle(float cx, float cy, float rx, float ry, const float color[4]);
     void drawRect(float cx, float cy, float halfW, float halfH, const float color[4]);
