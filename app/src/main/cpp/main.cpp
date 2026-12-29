@@ -77,6 +77,18 @@ struct OfflineBot {
     bool alive = true;
 };
 
+enum class ChristmasStoryStage {
+    Inactive,
+    SantaArrival,
+    GiftsFalling,
+    PlayerReaction,
+    Collecting,
+    Delivering,
+    GiftReturn,
+    SantaThanks,
+    Complete
+};
+
 struct GameState {
     Renderer renderer;
     Camera camera;
@@ -91,6 +103,13 @@ struct GameState {
     std::array<bool, 10> christmasGiftFound{};
     int christmasGiftsCollected = 0;
     float christmasEventElapsed = 0.f;
+    ChristmasStoryStage christmasStoryStage = ChristmasStoryStage::Inactive;
+    float christmasStoryStageTimer = 0.f;
+    Vec3 christmasCameraFocus{};
+    bool christmasCameraFocusActive = false;
+    Camera christmasSavedCamera;
+    Vec3 christmasDeliveryStart{};
+    int christmasHudLastPublished = -1;
 
     bool rendererReady = false;
     bool worldLoaded = false;
@@ -454,6 +473,181 @@ void addChristmasPresent(PhysicsWorld& world, int index, const Vec3& center) {
              PrimitiveShape::Sphere);
 }
 
+Vec3 christmasGiftPosition(int index) {
+    static const Vec3 positions[10] = {
+        {-15.f, 0.48f, -14.f}, {-8.f, 0.48f, -19.f}, {8.f, 0.48f, -18.f},
+        {15.f, 0.48f, -5.f}, {-29.f, 0.48f, -50.f}, {22.f, 0.48f, -64.f},
+        {49.f, 0.48f, -34.f}, {-43.f, 0.48f, 59.f}, {-59.f, 0.48f, -7.f},
+        {16.f, 0.48f, 69.f}
+    };
+    return positions[static_cast<size_t>(std::clamp(index, 0, 9))];
+}
+
+void moveChristmasPresent(PhysicsWorld& world, int index, const Vec3& center, bool visible) {
+    const std::string prefix = "christmas_gift_" + std::to_string(index);
+    world.setBlockPosition(prefix + "_body", center);
+    world.setBlockPosition(prefix + "_ribbon_vertical", {center.x, center.y + 0.025f, center.z});
+    world.setBlockPosition(prefix + "_ribbon_horizontal", {center.x, center.y + 0.025f, center.z});
+    world.setBlockPosition(prefix + "_bow", {center.x, center.y + 0.51f, center.z});
+    world.setBlockVisible(prefix + "_body", visible);
+    world.setBlockVisible(prefix + "_ribbon_vertical", visible);
+    world.setBlockVisible(prefix + "_ribbon_horizontal", visible);
+    world.setBlockVisible(prefix + "_bow", visible);
+}
+
+void addSantaSleigh(PhysicsWorld& world, const Vec3& origin) {
+    const Vec3 red{0.78f, 0.055f, 0.10f};
+    const Vec3 gold{1.f, 0.72f, 0.16f};
+    const Vec3 ivory{0.98f, 0.95f, 0.86f};
+    const Vec3 dark{0.09f, 0.12f, 0.18f};
+    auto addPart = [&](const char* id, const Vec3& offset, const Vec3& half,
+                       const Vec3& color, PrimitiveShape shape = PrimitiveShape::Box) {
+        addBlock(world, id, origin + offset, half, color, false, shape);
+    };
+    addPart("christmas_santa_sleigh_body", {0.f, 0.f, 0.f},
+            {2.4f, 0.34f, 1.35f}, red);
+    addPart("christmas_santa_sleigh_front", {0.f, 0.48f, 1.14f},
+            {2.2f, 0.16f, 0.18f}, gold);
+    addPart("christmas_santa_sleigh_back", {0.f, 0.48f, -1.12f},
+            {2.2f, 0.16f, 0.18f}, gold);
+    addPart("christmas_santa_sleigh_runner_left", {-1.78f, -0.47f, 0.f},
+            {0.12f, 0.12f, 1.85f}, ivory);
+    addPart("christmas_santa_sleigh_runner_right", {1.78f, -0.47f, 0.f},
+            {0.12f, 0.12f, 1.85f}, ivory);
+    addPart("christmas_santa_sleigh_curl_left", {-1.78f, -0.04f, 1.79f},
+            {0.12f, 0.62f, 0.12f}, gold, PrimitiveShape::Cylinder);
+    addPart("christmas_santa_sleigh_curl_right", {1.78f, -0.04f, 1.79f},
+            {0.12f, 0.62f, 0.12f}, gold, PrimitiveShape::Cylinder);
+
+    addPart("christmas_santa_torso", {0.f, 1.04f, -0.30f},
+            {0.72f, 0.92f, 0.58f}, red);
+    addPart("christmas_santa_belt", {0.f, 0.62f, 0.28f},
+            {0.74f, 0.12f, 0.10f}, dark);
+    addPart("christmas_santa_buckle", {0.f, 0.62f, 0.40f},
+            {0.18f, 0.17f, 0.06f}, gold);
+    addPart("christmas_santa_head", {0.f, 2.12f, -0.18f},
+            {0.58f, 0.58f, 0.56f}, {0.95f, 0.68f, 0.48f}, PrimitiveShape::Sphere);
+    addPart("christmas_santa_beard", {0.f, 1.72f, 0.30f},
+            {0.55f, 0.42f, 0.30f}, ivory, PrimitiveShape::Sphere);
+    addPart("christmas_santa_hat_brim", {0.f, 2.66f, -0.18f},
+            {0.68f, 0.13f, 0.62f}, ivory);
+    addPart("christmas_santa_hat", {0.f, 2.97f, -0.20f},
+            {0.48f, 0.33f, 0.45f}, red);
+    addPart("christmas_santa_hat_pom", {0.f, 3.34f, -0.19f},
+            {0.17f, 0.17f, 0.17f}, ivory, PrimitiveShape::Sphere);
+    addPart("christmas_santa_eye_left", {-0.20f, 2.18f, 0.33f},
+            {0.055f, 0.065f, 0.035f}, dark, PrimitiveShape::Sphere);
+    addPart("christmas_santa_eye_right", {0.20f, 2.18f, 0.33f},
+            {0.055f, 0.065f, 0.035f}, dark, PrimitiveShape::Sphere);
+    addPart("christmas_santa_sad_mouth", {0.f, 1.99f, 0.57f},
+            {0.18f, 0.05f, 0.035f}, {0.34f, 0.10f, 0.12f});
+    addPart("christmas_santa_happy_mouth", {0.f, 1.99f, 0.57f},
+            {0.18f, 0.05f, 0.035f}, {0.34f, 0.10f, 0.12f});
+    addPart("christmas_santa_hand_left", {-0.92f, 0.92f, 0.08f},
+            {0.20f, 0.20f, 0.20f}, ivory, PrimitiveShape::Sphere);
+    addPart("christmas_santa_hand_right", {0.92f, 0.92f, 0.08f},
+            {0.20f, 0.20f, 0.20f}, ivory, PrimitiveShape::Sphere);
+    world.setBlockVisible("christmas_santa_happy_mouth", false);
+}
+
+void moveSantaSleigh(PhysicsWorld& world, const Vec3& origin) {
+    static const char* ids[] = {
+        "christmas_santa_sleigh_body", "christmas_santa_sleigh_front",
+        "christmas_santa_sleigh_back", "christmas_santa_sleigh_runner_left",
+        "christmas_santa_sleigh_runner_right", "christmas_santa_sleigh_curl_left",
+        "christmas_santa_sleigh_curl_right", "christmas_santa_torso",
+        "christmas_santa_belt", "christmas_santa_buckle", "christmas_santa_head",
+        "christmas_santa_beard", "christmas_santa_hat_brim", "christmas_santa_hat",
+        "christmas_santa_hat_pom", "christmas_santa_eye_left", "christmas_santa_eye_right",
+        "christmas_santa_sad_mouth", "christmas_santa_happy_mouth",
+        "christmas_santa_hand_left", "christmas_santa_hand_right"
+    };
+    static const Vec3 offsets[] = {
+        {0.f,0.f,0.f},{0.f,0.48f,1.14f},{0.f,0.48f,-1.12f},
+        {-1.78f,-0.47f,0.f},{1.78f,-0.47f,0.f},
+        {-1.78f,-0.04f,1.79f},{1.78f,-0.04f,1.79f},
+        {0.f,1.04f,-0.30f},{0.f,0.62f,0.28f},{0.f,0.62f,0.40f},
+        {0.f,2.12f,-0.18f},{0.f,1.72f,0.30f},{0.f,2.66f,-0.18f},
+        {0.f,2.97f,-0.20f},{0.f,3.34f,-0.19f},
+        {-0.20f,2.18f,0.33f},{0.20f,2.18f,0.33f},
+        {0.f,1.99f,0.57f},{0.f,1.99f,0.57f},
+        {-0.92f,0.92f,0.08f},{0.92f,0.92f,0.08f}
+    };
+    for (size_t i = 0; i < sizeof(ids) / sizeof(ids[0]); ++i) {
+        world.setBlockPosition(ids[i], origin + offsets[i]);
+    }
+}
+
+void setSantaHappy(PhysicsWorld& world, bool happy) {
+    world.setBlockVisible("christmas_santa_sad_mouth", !happy);
+    world.setBlockVisible("christmas_santa_happy_mouth", happy);
+}
+
+void addChristmasPlayerHouse(PhysicsWorld& world) {
+    const Vec3 wood{0.56f, 0.31f, 0.17f};
+    const Vec3 cream{0.90f, 0.84f, 0.67f};
+    const Vec3 blue{0.16f, 0.48f, 0.72f};
+    // A walk-in house with a real open doorway, warm interior and a little yard.
+    addBlock(world, "christmas_player_house_foundation", {36.f, 0.18f, 32.f},
+             {6.2f, 0.18f, 5.6f}, {0.76f, 0.87f, 0.95f}, true,
+             PrimitiveShape::Box, WorldMaterial::Stone);
+    addBlock(world, "christmas_player_house_floor", {36.f, 0.40f, 32.f},
+             {5.7f, 0.12f, 5.1f}, {0.72f, 0.46f, 0.25f}, true,
+             PrimitiveShape::Box, WorldMaterial::WoodPlanks);
+    addBlock(world, "christmas_player_house_back", {36.f, 2.48f, 36.85f},
+             {5.7f, 2.0f, 0.18f}, cream, true, PrimitiveShape::Box, WorldMaterial::Brick);
+    addBlock(world, "christmas_player_house_left", {30.45f, 2.48f, 32.f},
+             {0.18f, 2.0f, 4.9f}, cream, true, PrimitiveShape::Box, WorldMaterial::Brick);
+    addBlock(world, "christmas_player_house_right", {41.55f, 2.48f, 32.f},
+             {0.18f, 2.0f, 4.9f}, cream, true, PrimitiveShape::Box, WorldMaterial::Brick);
+    addBlock(world, "christmas_player_house_front_left", {33.1f, 2.48f, 27.15f},
+             {2.65f, 2.0f, 0.18f}, cream, true, PrimitiveShape::Box, WorldMaterial::Brick);
+    addBlock(world, "christmas_player_house_front_right", {39.4f, 2.48f, 27.15f},
+             {2.15f, 2.0f, 0.18f}, cream, true, PrimitiveShape::Box, WorldMaterial::Brick);
+    addBlock(world, "christmas_player_house_door", {36.f, 1.48f, 27.10f},
+             {0.86f, 1.05f, 0.10f}, wood, false, PrimitiveShape::Box, WorldMaterial::WoodPlanks);
+    addBlock(world, "christmas_player_house_door_handle", {36.60f, 1.52f, 26.94f},
+             {0.07f, 0.07f, 0.04f}, gold, false, PrimitiveShape::Sphere);
+    addBlock(world, "christmas_player_house_roof", {36.f, 4.55f, 32.f},
+             {6.5f, 1.35f, 6.0f}, {0.60f, 0.12f, 0.13f}, false,
+             PrimitiveShape::Cone, WorldMaterial::RoofShingle);
+    addBlock(world, "christmas_player_house_roof_cap", {36.f, 5.80f, 32.f},
+             {0.22f, 0.25f, 5.2f}, {0.96f, 0.98f, 1.f}, false,
+             PrimitiveShape::Box, WorldMaterial::Snow);
+    addBlock(world, "christmas_player_house_chimney", {40.0f, 5.20f, 34.8f},
+             {0.55f, 1.2f, 0.55f}, {0.40f, 0.43f, 0.48f}, false,
+             PrimitiveShape::Box, WorldMaterial::Stone);
+    addBlock(world, "christmas_player_house_window_left", {32.0f, 2.55f, 26.92f},
+             {0.9f, 0.68f, 0.07f}, {1.f, 0.73f, 0.34f}, false);
+    addBlock(world, "christmas_player_house_window_right", {40.0f, 2.55f, 26.92f},
+             {0.9f, 0.68f, 0.07f}, {1.f, 0.73f, 0.34f}, false);
+    addBlock(world, "christmas_player_house_lamp", {36.f, 3.85f, 26.75f},
+             {0.17f, 0.44f, 0.17f}, {1.f, 0.79f, 0.34f}, false,
+             PrimitiveShape::Sphere);
+    addBlock(world, "christmas_player_house_porch", {36.f, 0.22f, 25.4f},
+             {3.2f, 0.18f, 1.9f}, wood, true, PrimitiveShape::Box, WorldMaterial::WoodPlanks);
+    addBlock(world, "christmas_player_house_path", {25.f, 0.06f, 22.f},
+             {9.5f, 0.035f, 1.6f}, {0.75f, 0.90f, 1.f}, false,
+             PrimitiveShape::Box, WorldMaterial::Ice);
+    addBlock(world, "christmas_player_house_rug", {36.f, 0.56f, 32.f},
+             {2.0f, 0.025f, 1.45f}, {0.72f, 0.12f, 0.16f}, false);
+    addBlock(world, "christmas_player_house_sofa", {32.5f, 1.08f, 33.9f},
+             {1.55f, 0.52f, 0.68f}, {0.13f, 0.36f, 0.63f}, false);
+    addBlock(world, "christmas_player_house_sofa_back", {32.5f, 1.75f, 34.45f},
+             {1.55f, 0.30f, 0.18f}, blue, false);
+    addBlock(world, "christmas_player_house_table", {39.2f, 0.98f, 33.6f},
+             {1.2f, 0.12f, 0.82f}, wood, false, PrimitiveShape::Box, WorldMaterial::WoodPlanks);
+    addBlock(world, "christmas_player_house_tree", {39.5f, 1.75f, 29.5f},
+             {0.72f, 1.25f, 0.72f}, {0.06f, 0.45f, 0.18f}, false,
+             PrimitiveShape::Cone);
+    addBlock(world, "christmas_player_house_tree_star", {39.5f, 3.12f, 29.5f},
+             {0.18f, 0.18f, 0.18f}, gold, false, PrimitiveShape::Sphere);
+    addBlock(world, "christmas_player_house_mailbox", {42.8f, 1.25f, 26.f},
+             {0.38f, 0.58f, 0.38f}, blue, false, PrimitiveShape::Box, WorldMaterial::Stone);
+    addBlock(world, "christmas_player_house_mailbox_flag", {43.12f, 1.72f, 26.f},
+             {0.38f, 0.06f, 0.06f}, {0.94f, 0.16f, 0.14f}, false);
+}
+
 void setupChristmasEventWorld(PhysicsWorld& world) {
     world.clearBlocks();
 
@@ -779,6 +973,10 @@ void setupChristmasEventWorld(PhysicsWorld& world) {
         {16.f, 0.48f, 69.f}
     };
     for (int i = 0; i < 10; ++i) addChristmasPresent(world, i, giftPositions[i]);
+
+    // Santa's sleigh starts high above the plaza; the story moves it on rails.
+    addSantaSleigh(world, {-24.f, 12.5f, -12.f});
+    addChristmasPlayerHouse(world);
 
     // Small snow mounds and ice ornaments finish the ground-level scenery.
     for (int i = 0; i < 12; ++i) {
