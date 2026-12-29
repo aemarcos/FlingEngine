@@ -547,6 +547,30 @@ void addSantaSleigh(PhysicsWorld& world, const Vec3& origin) {
             {0.20f, 0.20f, 0.20f}, ivory, PrimitiveShape::Sphere);
     addPart("christmas_santa_hand_right", {0.92f, 0.92f, 0.08f},
             {0.20f, 0.20f, 0.20f}, ivory, PrimitiveShape::Sphere);
+
+    // Two friendly reindeer lead the sleigh with tiny antlers and glowing noses.
+    const Vec3 deerBrown{0.43f, 0.22f, 0.09f};
+    for (int side : {-1, 1}) {
+        const std::string suffix = side < 0 ? "left" : "right";
+        const float x = static_cast<float>(side) * 1.12f;
+        const std::string bodyId = "christmas_santa_reindeer_" + suffix + "_body";
+        const std::string headId = "christmas_santa_reindeer_" + suffix + "_head";
+        const std::string noseId = "christmas_santa_reindeer_" + suffix + "_nose";
+        const std::string antlerA = "christmas_santa_reindeer_" + suffix + "_antler_a";
+        const std::string antlerB = "christmas_santa_reindeer_" + suffix + "_antler_b";
+        addPart(bodyId.c_str(), {x, 0.40f, 2.25f}, {0.46f, 0.48f, 0.78f},
+                deerBrown, PrimitiveShape::Sphere);
+        addPart(headId.c_str(), {x, 0.95f, 2.90f}, {0.32f, 0.40f, 0.34f},
+                deerBrown, PrimitiveShape::Sphere);
+        addPart(noseId.c_str(), {x, 0.86f, 3.25f}, {0.13f, 0.13f, 0.13f},
+                side < 0 ? Vec3{1.f, 0.20f, 0.18f} : gold, PrimitiveShape::Sphere);
+        addPart(antlerA.c_str(), {x - 0.20f, 1.42f, 2.82f},
+                {0.09f, 0.45f, 0.09f}, gold, PrimitiveShape::Cylinder);
+        addPart(antlerB.c_str(), {x + 0.20f, 1.42f, 2.82f},
+                {0.09f, 0.45f, 0.09f}, gold, PrimitiveShape::Cylinder);
+        addPart(("christmas_santa_reindeer_" + suffix + "_harness").c_str(),
+                {x, 0.40f, 1.70f}, {0.49f, 0.10f, 0.10f}, red);
+    }
     world.setBlockVisible("christmas_santa_happy_mouth", false);
 }
 
@@ -560,7 +584,13 @@ void moveSantaSleigh(PhysicsWorld& world, const Vec3& origin) {
         "christmas_santa_beard", "christmas_santa_hat_brim", "christmas_santa_hat",
         "christmas_santa_hat_pom", "christmas_santa_eye_left", "christmas_santa_eye_right",
         "christmas_santa_sad_mouth", "christmas_santa_happy_mouth",
-        "christmas_santa_hand_left", "christmas_santa_hand_right"
+        "christmas_santa_hand_left", "christmas_santa_hand_right",
+        "christmas_santa_reindeer_left_body", "christmas_santa_reindeer_left_head",
+        "christmas_santa_reindeer_left_nose", "christmas_santa_reindeer_left_antler_a",
+        "christmas_santa_reindeer_left_antler_b", "christmas_santa_reindeer_left_harness",
+        "christmas_santa_reindeer_right_body", "christmas_santa_reindeer_right_head",
+        "christmas_santa_reindeer_right_nose", "christmas_santa_reindeer_right_antler_a",
+        "christmas_santa_reindeer_right_antler_b", "christmas_santa_reindeer_right_harness"
     };
     static const Vec3 offsets[] = {
         {0.f,0.f,0.f},{0.f,0.48f,1.14f},{0.f,0.48f,-1.12f},
@@ -571,7 +601,11 @@ void moveSantaSleigh(PhysicsWorld& world, const Vec3& origin) {
         {0.f,2.97f,-0.20f},{0.f,3.34f,-0.19f},
         {-0.20f,2.18f,0.33f},{0.20f,2.18f,0.33f},
         {0.f,1.99f,0.57f},{0.f,1.99f,0.57f},
-        {-0.92f,0.92f,0.08f},{0.92f,0.92f,0.08f}
+        {-0.92f,0.92f,0.08f},{0.92f,0.92f,0.08f},
+        {-1.12f,0.40f,2.25f},{-1.12f,0.95f,2.90f},{-1.12f,0.86f,3.25f},
+        {-1.32f,1.42f,2.82f},{-0.92f,1.42f,2.82f},{-1.12f,0.40f,1.70f},
+        {1.12f,0.40f,2.25f},{1.12f,0.95f,2.90f},{1.12f,0.86f,3.25f},
+        {0.92f,1.42f,2.82f},{1.32f,1.42f,2.82f},{1.12f,0.40f,1.70f}
     };
     for (size_t i = 0; i < sizeof(ids) / sizeof(ids[0]); ++i) {
         world.setBlockPosition(ids[i], origin + offsets[i]);
