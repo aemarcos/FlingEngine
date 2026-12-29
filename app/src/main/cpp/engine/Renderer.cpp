@@ -1205,7 +1205,8 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
                         std::min(1.f, sheriffShotTimer / 0.18f));
     }
 
-    drawTouchControls(stickX, stickZ, shiftLockEnabled, christmasEvent);
+    christmasEventStyle_ = christmasEvent;
+    drawTouchControls(stickX, stickZ, shiftLockEnabled);
     drawChatBubbles(character, remotePlayers);
     if (christmasEvent) drawChristmasEventHud(christmasGiftsCollected, christmasEventElapsed);
     if (!eglSwapBuffers(display_, surface_)) {
@@ -1562,7 +1563,7 @@ void Renderer::drawRect(float cx, float cy, float halfW, float halfH, const floa
     glDrawArrays(GL_TRIANGLES, 0, 6);
 }
 
-void Renderer::drawTouchControls(float stickX, float stickZ, bool shiftLockEnabled, bool christmasEvent) {
+void Renderer::drawTouchControls(float stickX, float stickZ, bool shiftLockEnabled) {
     if (uiProgram_ == 0 || width_ <= 0 || height_ <= 0) return;
     const float aspect = static_cast<float>(width_) / static_cast<float>(height_);
     const float joystickRx = 0.19f;
@@ -1583,11 +1584,11 @@ void Renderer::drawTouchControls(float stickX, float stickZ, bool shiftLockEnabl
     const float winterKnob[4] = {0.96f, 0.76f, 0.29f, 0.98f};
     const float winterJump[4] = {0.70f, 0.12f, 0.18f, 0.82f};
     const float winterJumpInner[4] = {1.f, 0.68f, 0.22f, 1.f};
-    const float* activeBase = christmasEvent ? winterBase : base;
-    const float* activeRim = christmasEvent ? winterRim : rim;
-    const float* activeKnob = christmasEvent ? winterKnob : knob;
-    const float* activeJump = christmasEvent ? winterJump : jumpBase;
-    const float* activeJumpInner = christmasEvent ? winterJumpInner : jumpInner;
+    const float* activeBase = christmasEventStyle_ ? winterBase : base;
+    const float* activeRim = christmasEventStyle_ ? winterRim : rim;
+    const float* activeKnob = christmasEventStyle_ ? winterKnob : knob;
+    const float* activeJump = christmasEventStyle_ ? winterJump : jumpBase;
+    const float* activeJumpInner = christmasEventStyle_ ? winterJumpInner : jumpInner;
     glDisable(GL_DEPTH_TEST);
     glEnable(GL_BLEND);
     glUseProgram(uiProgram_);
@@ -1618,10 +1619,10 @@ void Renderer::drawTouchControls(float stickX, float stickZ, bool shiftLockEnabl
     const float shiftMark[4] = {0.96f, 0.98f, 1.f, 1.f};
     const float shiftDark[4] = {0.04f, 0.10f, 0.16f, 1.f};
     const float* activeLockColor = shiftLockEnabled
-            ? (christmasEvent ? winterShiftOn : shiftOn)
-            : (christmasEvent ? winterShiftOff : shiftOff);
+            ? (christmasEventStyle_ ? winterShiftOn : shiftOn)
+            : (christmasEventStyle_ ? winterShiftOff : shiftOff);
     drawCircle(0.84f, 0.36f, 0.075f, 0.075f * aspect,
-               christmasEvent ? winterShiftBase : shiftBase);
+               christmasEventStyle_ ? winterShiftBase : shiftBase);
     drawCircle(0.84f, 0.385f, 0.025f, 0.025f * aspect, activeLockColor);
     drawCircle(0.84f, 0.385f, 0.014f, 0.014f * aspect, shiftBase);
     drawRect(0.84f, 0.335f, 0.030f, 0.022f * aspect, shiftMark);
