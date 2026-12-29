@@ -5606,7 +5606,7 @@ function updateLocalPhysics(dt) {
   // The foot sensor is deliberately smaller than the cubic character collider.
   if (socket?.connected && worldData?.blocks) {
     for (const block of worldData.blocks) {
-      if (block.type !== 'bounce') continue;
+      if (block.type !== 'bounce' && block.type !== 'fling') continue;
       const top = block.y + block.h / 2;
       const touch = Math.abs(pos.x - block.x) <= block.w / 2 + 0.34 &&
         Math.abs(pos.z - block.z) <= block.d / 2 + 0.34 &&
