@@ -110,10 +110,6 @@ struct GameState {
     Camera christmasSavedCamera;
     Vec3 christmasDeliveryStart{};
     int christmasHudLastPublished = -1;
-    int flingFanCurrentClass = 0;
-    int flingFanCheckpointClass = 0;
-    int flingFanLastPublishedClass = -1;
-
     bool rendererReady = false;
     bool worldLoaded = false;
     bool offlineMode = false;
@@ -156,6 +152,10 @@ struct GameState {
     Vec3 sheriffShotTo{};
     float sheriffShotTimer = 0.f;
     int flingTutorialStep = -1;
+    float flingTrainingSeatTimer = 0.f;
+    bool flingTrainingSeatDropped = false;
+    bool flingTrainingSawFling = false;
+    bool flingTrainingNeedsJump = false;
     float networkSendTimer = 0.f;
     AnimState previousAnimState = AnimState::Normal;
     std::string gameId;
@@ -1141,63 +1141,48 @@ void setupOfflineMurderMap(PhysicsWorld& world, int mapIndex) {
     addOfflineMurderLobby(world, offlineMurderLobbySpawn().x);
 }
 
-Vec3 flingFanPlatformCenter(int index) {
-    static const float laneOffsets[6] = {-1.45f, 1.45f, 0.0f, -1.65f, 1.65f, 0.0f};
-    const int safeIndex = std::max(0, std::min(23, index));
-    return {laneOffsets[safeIndex % 6], 0.34f + static_cast<float>(safeIndex) * 0.27f,
-            -0.30f + static_cast<float>(safeIndex) * 2.25f};
-}
 
-void setupFlingFanGameWorld(PhysicsWorld& world) {
-    const Vec3 palette[8] = {
-        {0.20f, 0.78f, 0.98f}, {0.27f, 0.94f, 0.62f},
-        {0.98f, 0.84f, 0.22f}, {0.98f, 0.47f, 0.16f},
-        {0.95f, 0.28f, 0.43f}, {0.76f, 0.34f, 0.96f},
-        {0.35f, 0.42f, 0.98f}, {0.22f, 0.85f, 0.91f}
-    };
-    addBlock(world, "fling_fan_start_platform", {0.f, -0.12f, -5.1f},
-             {3.4f, 0.12f, 3.1f}, {0.18f, 0.56f, 0.98f});
-    addBlock(world, "fling_fan_bottom_recovery_floor", {0.f, -20.2f, 24.f},
-             {6.2f, 0.25f, 36.f}, {0.19f, 0.24f, 0.34f});
-    addBlock(world, "fling_fan_left_tower_wall", {-5.15f, 8.2f, 24.5f},
-             {0.18f, 8.5f, 33.f}, {0.13f, 0.19f, 0.29f}, false);
-    addBlock(world, "fling_fan_right_tower_wall", {5.15f, 8.2f, 24.5f},
-             {0.18f, 8.5f, 33.f}, {0.13f, 0.19f, 0.29f}, false);
-    addBlock(world, "fling_fan_back_wall", {0.f, 8.2f, 58.f},
-             {5.3f, 8.5f, 0.22f}, {0.10f, 0.16f, 0.25f}, false);
-    for (int i = 0; i < 24; ++i) {
-        const Vec3 platform = flingFanPlatformCenter(i);
-        const std::string id = "fling_fan_class_platform_" + std::to_string(i + 1);
-        const std::string trim = "fling_fan_class_trim_" + std::to_string(i + 1);
-        const std::string marker = "fling_fan_class_marker_" + std::to_string(i + 1);
-        addBlock(world, id.c_str(), platform, {0.88f, 0.14f, 0.96f},
-                 palette[i % 8], true, PrimitiveShape::Box, WorldMaterial::Solid);
-        addBlock(world, trim.c_str(), {platform.x, platform.y - 0.17f, platform.z},
-                 {0.93f, 0.035f, 1.01f}, {0.92f, 0.96f, 1.0f}, false);
-        addBlock(world, marker.c_str(),
-                 {platform.x < 0.f ? -3.95f : 3.95f, platform.y + 0.38f, platform.z},
-                 {0.10f, 0.38f, 0.10f}, palette[(i / 3) % 8], false,
-                 PrimitiveShape::Cylinder);
-        if ((i + 1) % 4 == 0) {
-            const std::string checkpoint = "fling_fan_checkpoint_" + std::to_string(i + 1);
-            addBlock(world, checkpoint.c_str(), {platform.x, platform.y - 0.24f, platform.z},
-                     {0.62f, 0.045f, 0.70f}, {0.98f, 0.88f, 0.30f}, false);
-        }
-        if (i == 4 || i == 10 || i == 16 || i == 22) {
-            const std::string pusher = "fling_fan_moving_fling_bar_" + std::to_string(i + 1);
-            addBlock(world, pusher.c_str(), {0.f, platform.y + 1.25f, platform.z + 0.10f},
-                     {1.55f, 0.34f, 0.20f}, {1.f, 0.30f, 0.14f});
-            world.setBlockMotion(pusher, {7.5f, 0.f, 0.f});
-        }
-    }
-    const Vec3 finalPlatform = flingFanPlatformCenter(23);
-    addBlock(world, "fling_fan_finish_platform",
-             {finalPlatform.x, finalPlatform.y + 0.45f, finalPlatform.z + 2.6f},
-             {2.5f, 0.16f, 2.5f}, {0.16f, 0.82f, 0.39f});
-    addBlock(world, "fling_fan_finish_beacon",
-             {finalPlatform.x, finalPlatform.y + 2.0f, finalPlatform.z + 2.6f},
-             {0.22f, 1.4f, 0.22f}, {0.20f, 0.92f, 0.98f}, false,
+void setupFlingControlTrainingWorld(PhysicsWorld& world) {
+    const Vec3 wall{0.12f, 0.19f, 0.29f};
+    addBlock(world, "fling_training_floor", {0.f, -0.45f, 0.f},
+             {7.25f, 0.45f, 7.25f}, {0.10f, 0.18f, 0.25f});
+    addBlock(world, "fling_training_left_wall", {-7.f, 9.5f, 0.f},
+             {0.25f, 10.f, 7.25f}, wall);
+    addBlock(world, "fling_training_right_wall", {7.f, 9.5f, 0.f},
+             {0.25f, 10.f, 7.25f}, wall);
+    addBlock(world, "fling_training_back_wall", {0.f, 9.5f, 7.f},
+             {7.25f, 10.f, 0.25f}, wall);
+    addBlock(world, "fling_training_front_wall", {0.f, 9.5f, -7.f},
+             {7.25f, 10.f, 0.25f}, wall);
+    addBlock(world, "fling_training_roof", {0.f, 19.5f, 0.f},
+             {7.25f, 0.25f, 7.25f}, {0.08f, 0.14f, 0.22f});
+
+    addBlock(world, "fling_training_seat", {1.35f, 4.40f, -3.40f},
+             {0.95f, 0.20f, 0.95f}, {0.10f, 0.53f, 0.95f});
+    addBlock(world, "fling_training_seat_back", {1.35f, 5.25f, -4.22f},
+             {0.95f, 0.82f, 0.13f}, {0.08f, 0.31f, 0.68f}, false);
+    addBlock(world, "fling_training_seat_arm_left", {0.40f, 4.85f, -3.40f},
+             {0.14f, 0.42f, 0.78f}, {0.12f, 0.42f, 0.82f}, false);
+    addBlock(world, "fling_training_seat_arm_right", {2.30f, 4.85f, -3.40f},
+             {0.14f, 0.42f, 0.78f}, {0.12f, 0.42f, 0.82f}, false);
+
+    addBlock(world, "fling_training_rotor", {0.f, 0.80f, -3.40f},
+             {2.75f, 0.22f, 2.75f}, {0.13f, 0.19f, 0.27f},
+             true, PrimitiveShape::Cylinder);
+    world.setBlockMotion("fling_training_rotor", {}, {0.f, 42.f, 0.f});
+    addBlock(world, "fling_training_rotor_blade_x", {0.f, 1.06f, -3.40f},
+             {2.75f, 0.08f, 0.20f}, {1.00f, 0.25f, 0.075f}, false);
+    addBlock(world, "fling_training_rotor_blade_z", {0.f, 1.06f, -3.40f},
+             {0.20f, 0.08f, 2.75f}, {1.00f, 0.57f, 0.12f}, false);
+    world.setBlockMotion("fling_training_rotor_blade_x", {}, {0.f, 42.f, 0.f});
+    world.setBlockMotion("fling_training_rotor_blade_z", {}, {0.f, 42.f, 0.f});
+    addBlock(world, "fling_training_rotor_hub", {0.f, 1.06f, -3.40f},
+             {0.52f, 0.18f, 0.52f}, {0.95f, 0.78f, 0.16f}, false,
              PrimitiveShape::Cylinder);
+    addBlock(world, "fling_training_rotor_pedestal", {0.f, 0.20f, -3.40f},
+             {0.58f, 0.38f, 0.58f}, {0.12f, 0.35f, 0.55f}, false);
+    addBlock(world, "fling_training_center_mark", {0.f, -0.005f, 0.f},
+             {2.7f, 0.01f, 2.7f}, {0.08f, 0.72f, 0.90f}, false);
 }
 
 void setupOfflineWorld(GameState& gs) {
@@ -1216,42 +1201,14 @@ void setupOfflineWorld(GameState& gs) {
     gs.christmasCameraFocusActive = false;
     gs.christmasCameraFocus = {};
     gs.christmasHudLastPublished = -1;
-    gs.flingFanCurrentClass = 0;
-    gs.flingFanCheckpointClass = 0;
-    gs.flingFanLastPublishedClass = -1;
-
-    if (gs.gameId == "fling-fan-game") {
-        setupFlingFanGameWorld(gs.world);
+    if (gs.gameId == "fling-control-training") {
+        setupFlingControlTrainingWorld(gs.world);
     } else if (gs.gameId == "christmas-event-2026") {
         setupChristmasEventWorld(gs.world);
     } else if (gs.gameId == "murder-mystery") {
         setupOfflineMurderLobbyWorld(gs.world);
     } else if (gs.gameId == "classic-obby") {
         setupWorld(gs.world);
-    } else if (gs.gameId == "fling-control-training") {
-        addBlock(gs.world, "fling_training_ground", {0.f, -0.30f, 60.f},
-                 {40.f, 0.30f, 100.f}, {0.22f, 0.55f, 0.27f});
-        addBlock(gs.world, "fling_training_start", {0.f, 0.05f, 0.f},
-                 {5.f, 0.05f, 7.f}, {0.12f, 0.47f, 0.92f});
-        addBlock(gs.world, "fling_training_pusher", {0.f, 1.20f, -7.f},
-                 {1.75f, 1.15f, 0.55f}, {0.98f, 0.47f, 0.12f});
-        gs.world.setBlockMotion("fling_training_pusher", {0.f, 0.f, 14.5f});
-        for (int i = 0; i < 6; ++i) {
-            const float z = 13.f + static_cast<float>(i) * 10.f;
-            const std::string marker = "fling_training_lane_" + std::to_string(i);
-            addBlock(gs.world, marker.c_str(), {0.f, 0.015f, z},
-                     {0.22f, 0.015f, 2.2f}, {0.15f, 0.68f, 0.92f}, false);
-        }
-        addBlock(gs.world, "fling_training_landing_pad", {0.f, 0.09f, 108.f},
-                 {12.f, 0.09f, 42.f}, {0.16f, 0.77f, 0.39f});
-        addBlock(gs.world, "fling_training_beacon_left", {-12.f, 2.8f, 69.f},
-                 {0.28f, 2.8f, 0.28f}, {0.12f, 0.78f, 0.55f}, false,
-                 PrimitiveShape::Cylinder);
-        addBlock(gs.world, "fling_training_beacon_right", {12.f, 2.8f, 147.f},
-                 {0.28f, 2.8f, 0.28f}, {0.12f, 0.78f, 0.55f}, false,
-                 PrimitiveShape::Cylinder);
-        addBlock(gs.world, "fling_training_beacon_top", {0.f, 5.7f, 108.f},
-                 {0.28f, 0.18f, 39.f}, {0.12f, 0.78f, 0.55f}, false);
     } else if (gs.gameId == "obby-tower") {
         addBlock(gs.world, "tower_start", {0.f, -0.02f, -5.f}, {2.0f, 0.08f, 2.0f}, {0.18f, 0.56f, 0.94f});
         for (int i = 0; i < 24; ++i) {
@@ -1340,14 +1297,19 @@ void setupOfflineWorld(GameState& gs) {
 
     gs.spawnPosition = gs.gameId == "murder-mystery"
             ? offlineMurderLobbySpawn()
-            : (gs.gameId == "fling-fan-game"
-                    ? Vec3{0.f, 0.90f, -5.1f}
-                    : (gs.gameId == "christmas-event-2026"
+            : (gs.gameId == "christmas-event-2026"
                     ? Vec3{0.f, 0.90f, 20.f}
                     : (gs.gameId == "fling-control-training"
-                    ? Vec3{0.f, 0.90f, 0.f}
-                    : Vec3{0.f, 0.90f, gs.gameId == "classic-stairs" ? -4.f : -5.f})));
+                    ? Vec3{1.35f, 5.50f, -3.40f}
+                    : Vec3{0.f, 0.90f, gs.gameId == "classic-stairs" ? -4.f : -5.f}));
     gs.player.resetToSpawn(gs.spawnPosition);
+    if (gs.gameId == "fling-control-training") {
+        gs.player.anim.triggerSit();
+        gs.flingTrainingSeatTimer = 0.f;
+        gs.flingTrainingSeatDropped = false;
+        gs.flingTrainingSawFling = false;
+        gs.flingTrainingNeedsJump = false;
+    }
     if (gs.gameId == "christmas-event-2026") {
         gs.christmasStoryStage = ChristmasStoryStage::SantaArrival;
         gs.christmasStoryStageTimer = 0.f;
@@ -1379,18 +1341,18 @@ void publishFlingControlTutorialStep(GameState& gs, android_app* app, int step) 
     gs.flingTutorialStep = step;
 
     static const char* titles[] = {
-        "PASO 1/4 · PREPÁRATE",
-        "PASO 2/4 · DIRIGE EL FLING",
-        "PASO 3/4 · CORRIGE EL RUMBO",
-        "PASO 4/4 · RECUPERACIÓN",
-        "¡ENTRENAMIENTO COMPLETADO!"
+        "PASO 1/4 · ASIENTO ELEVADO",
+        "PASO 2/4 · ROTOR FLING",
+        "PASO 3/4 · FÍSICAS EN EL AIRE",
+        "PASO 4/4 · LEVÁNTATE",
+        "¡FLING CONTROL COMPLETADO!"
     };
     static const char* instructions[] = {
-        "Quédate en la plataforma azul. El impulsor naranja se acerca y su choque real iniciará el Fling. El joystick izquierdo controla tu movimiento.",
-        "¡Ya estás en el aire! Mantén el joystick izquierdo hacia delante, en dirección a la pista verde. Izquierda y derecha corrigen el lado; adelante y atrás ajustan la profundidad respecto a la cámara.",
-        "Haz correcciones pequeñas mientras vuelas. La pista verde queda justo delante de la plataforma azul. Guía el avatar hacia ella sin borrar el impulso del choque.",
-        "Al aterrizar empieza la recuperación de 0,8 segundos. Puedes volver a moverte durante ella; después podrás repetir la práctica.",
-        "Has practicado el control del Fling. Pulsa RESET para reiniciar el impulsor y volver a intentarlo."
+        "Empiezas sentado en el bloque azul dentro de la arena cerrada. El asiento se retira y caerás hacia el rotor naranja.",
+        "El rotor gira a 42 rad/s, más rápido que el giro normal de Fling. Su velocidad de contacto se transfiere al avatar mediante la física real.",
+        "El impacto te lanza. Las paredes y el techo mantienen el Fling dentro de la arena; usa el joystick para dirigir el cuerpo.",
+        "Cuando termine el Fling quedarás sentado. Pulsa SALTAR para levantarte y recuperar el control.",
+        "Ya te levantaste. Pulsa RESET para repetir el ciclo de asiento, caída, giro y lanzamiento."
     };
     const std::string payload = std::to_string(step) + "|" + titles[step] + "|" + instructions[step];
     callActivityString(app, "onFlingTutorialStep", payload);
@@ -1399,67 +1361,58 @@ void publishFlingControlTutorialStep(GameState& gs, android_app* app, int step) 
 void resetFlingControlTraining(GameState& gs, android_app* app) {
     if (gs.gameId != "fling-control-training") return;
     gs.player.resetToSpawn(gs.spawnPosition);
+    gs.player.anim.triggerSit();
     gs.flingSystem.reset();
-    gs.world.setBlockPosition("fling_training_pusher", {0.f, 1.20f, -7.f});
-    gs.world.setBlockMotion("fling_training_pusher", {0.f, 0.f, 14.5f});
+    gs.world.setBlockPosition("fling_training_seat", {1.35f, 4.40f, -3.40f});
+    gs.world.setBlockVisible("fling_training_seat", true);
+    gs.world.setBlockCollidable("fling_training_seat", true);
+    gs.world.setBlockMotion("fling_training_seat", {});
+    gs.world.setBlockRotation("fling_training_rotor", {0.f, 1.f, 0.f}, 0.f);
+    gs.world.setBlockMotion("fling_training_rotor", {}, {0.f, 42.f, 0.f});
+    gs.world.setBlockRotation("fling_training_rotor_blade_x", {0.f, 1.f, 0.f}, 0.f);
+    gs.world.setBlockRotation("fling_training_rotor_blade_z", {0.f, 1.f, 0.f}, 0.f);
+    gs.world.setBlockMotion("fling_training_rotor_blade_x", {}, {0.f, 42.f, 0.f});
+    gs.world.setBlockMotion("fling_training_rotor_blade_z", {}, {0.f, 42.f, 0.f});
+    gs.flingTrainingSeatTimer = 0.f;
+    gs.flingTrainingSeatDropped = false;
+    gs.flingTrainingSawFling = false;
+    gs.flingTrainingNeedsJump = false;
     gs.jumpQueued = false;
     gs.previousAnimState = AnimState::Normal;
     gs.flingTutorialStep = -1;
     publishFlingControlTutorialStep(gs, app, 0);
 }
 
-void updateFlingFanGame(GameState& gs, android_app* app) {
-    if (!gs.offlineMode || gs.gameId != "fling-fan-game") return;
-    const float playerFeetY = gs.player.body.position.y - gs.player.body.height * 0.5f;
-    if (gs.player.anim.state() == AnimState::Normal) {
-        for (int i = gs.flingFanCurrentClass; i < 24; ++i) {
-            const Vec3 platform = flingFanPlatformCenter(i);
-            const float platformTop = platform.y + 0.14f;
-            const bool overPlatform = std::fabs(gs.player.body.position.x - platform.x) <= 1.22f &&
-                    std::fabs(gs.player.body.position.z - platform.z) <= 1.30f;
-            const bool groundedOnPlatform = std::fabs(playerFeetY - platformTop) <= 0.20f &&
-                    std::fabs(gs.player.body.velocity.y) < 0.45f;
-            if (!overPlatform || !groundedOnPlatform) continue;
-            gs.flingFanCurrentClass = i + 1;
-            if (gs.flingFanCurrentClass % 4 == 0 || gs.flingFanCurrentClass == 24) {
-                gs.flingFanCheckpointClass = gs.flingFanCurrentClass;
-                gs.spawnPosition = {platform.x, platformTop + gs.player.body.height * 0.5f + 0.02f,
-                                    platform.z};
-            }
-            break;
+
+void updateFlingControlTraining(GameState& gs, android_app* app, float dt) {
+    if (!gs.offlineMode || gs.gameId != "fling-control-training") return;
+    if (!gs.flingTrainingSeatDropped) {
+        gs.flingTrainingSeatTimer += std::max(0.f, dt);
+        if (gs.flingTrainingSeatTimer >= 0.85f) {
+            gs.world.setBlockCollidable("fling_training_seat", false);
+            gs.world.setBlockVisible("fling_training_seat", false);
+            gs.flingTrainingSeatDropped = true;
+            showJavaChatMessage(app, "El asiento se abrió. ¡Caes hacia el rotor!");
         }
     }
-    if (gs.player.body.position.y < -18.f) {
-        gs.player.resetToSpawn(gs.spawnPosition);
-        gs.flingSystem.reset();
-        gs.flingFanCurrentClass = gs.flingFanCheckpointClass;
-        showJavaChatMessage(app, gs.flingFanCheckpointClass > 0
-                ? "Caíste. Vuelves al último checkpoint de la torre."
-                : "Caíste. Vuelve a intentar el primer salto.");
-    }
-    if (gs.flingFanLastPublishedClass != gs.flingFanCurrentClass) {
-        gs.flingFanLastPublishedClass = gs.flingFanCurrentClass;
-        const std::string progress = std::to_string(std::max(1, gs.flingFanCurrentClass)) + "|" +
-                std::to_string(gs.flingFanCheckpointClass);
-        callActivityString(app, "onFlingFanClassUpdate", progress);
-        if (gs.flingFanCurrentClass == 24)
-            showJavaChatMessage(app, "¡Completaste las 24 clases de Fling Fan Game!");
-    }
-}
-
-void updateFlingControlTraining(GameState& gs, android_app* app) {
-    if (!gs.offlineMode || gs.gameId != "fling-control-training") return;
     const AnimState state = gs.player.anim.state();
     if (state == AnimState::Flinging) {
-        if (gs.flingTutorialStep < 1) {
-            publishFlingControlTutorialStep(gs, app, 1);
-        } else if (gs.flingTutorialStep < 2 && gs.player.anim.stateTime() >= 0.95f) {
+        gs.flingTrainingSawFling = true;
+        if (gs.flingTutorialStep < 1) publishFlingControlTutorialStep(gs, app, 1);
+        else if (gs.flingTutorialStep < 2 && gs.player.anim.stateTime() >= 0.45f)
             publishFlingControlTutorialStep(gs, app, 2);
-        }
-    } else if (state == AnimState::GettingUp && gs.flingTutorialStep < 3) {
+    } else if (state == AnimState::GettingUp && gs.flingTrainingSawFling &&
+               !gs.flingTrainingNeedsJump) {
+        gs.player.anim.triggerSit();
+        gs.player.body.angularVelocity = {};
+        gs.player.body.orientation.angleRad = 0.f;
+        gs.player.body.orientation.axis = {0.f, 1.f, 0.f};
+        gs.flingTrainingNeedsJump = true;
         publishFlingControlTutorialStep(gs, app, 3);
-    } else if (state == AnimState::Normal && gs.flingTutorialStep == 3) {
+    } else if (state == AnimState::Normal && gs.flingTrainingNeedsJump) {
+        gs.flingTrainingNeedsJump = false;
         publishFlingControlTutorialStep(gs, app, 4);
+        showJavaChatMessage(app, "Te levantaste. Pulsa RESET para repetir Fling Control.");
     }
 }
 
@@ -3228,8 +3181,6 @@ void android_main(struct android_app* app) {
         if (gs.gameId == "christmas-event-2026") {
             callActivityString(app, "onChristmasGiftHudProgress", "0");
             showJavaChatMessage(app, "Bienvenido al Evento de Navidad! Recoge los 10 regalos de la plaza.");
-        } else if (gs.gameId == "fling-fan-game") {
-            callActivityString(app, "onFlingFanClassUpdate", "1|0");
         } else if (gs.gameId == "murder-mystery") {
             showJavaChatMessage(app, "Robad: 10 bots se unieron a tu partida offline.");
         }
@@ -3439,7 +3390,9 @@ void android_main(struct android_app* app) {
                 }
             }
             if (gs.jumpQueued) {
-                if (gs.player.tryJump(gs.world)) {
+                const bool trainingMustWaitForFling = gs.gameId == "fling-control-training" &&
+                        gs.player.anim.state() == AnimState::Sitting && !gs.flingTrainingNeedsJump;
+                if (!trainingMustWaitForFling && gs.player.tryJump(gs.world)) {
                     LOGI("Gameplay audio event: Action Jump");
                     callActivityVoid(app, "playJumpSound");
                 }
@@ -3447,8 +3400,7 @@ void android_main(struct android_app* app) {
             }
             gs.player.update(gs.flingSystem, gs.world, dt, gs.offlineMode);
         }
-        updateFlingControlTraining(gs, app);
-        updateFlingFanGame(gs, app);
+        updateFlingControlTraining(gs, app, dt);
         const float playerFeetY = gs.player.body.position.y - gs.player.body.height * 0.5f;
         float stepSupportTop = 0.f;
         const bool hasStepSupport = gs.world.findSupportHeightBelow(
