@@ -158,7 +158,7 @@ assert.match(character, /if \(!anim\.isPhysicsDriven\(\)\) body\.velocity = \{\}
 assert.match(character, /applyUprightStabilizer\(dt, offlineMode, world\)/);
 assert.match(character, /setCameraFacing/);
 assert.match(character, /groundedForPose/);
-assert.match(character, /gaitBlend_ = approach\(gaitBlend_, gaitTarget,[\\s\\S]*?28\.f \* dt\)/);
+assert.match(character, /gaitBlend_ = approach\(gaitBlend_, gaitTarget,[\s\S]*?28\.f \* dt\)/);
 assert.match(character, /updateJumpPoseBlend\(dt, !groundedForPose && !snappedToSupport\)/);
 assert.match(renderer, /jumpArmLift = 2\.72f \* jumpPose/);
 assert.match(character, /flingControlEnabled_/);
