@@ -49,7 +49,8 @@ assert.match(camera, /void setCinematicPose\(/);
 assert.match(java, /buildChristmasEventOverlay\(\)/);
 assert.match(java, /onChristmasGiftHudProgress\(String encodedCount\)/);
 assert.match(java, /onChristmasCutsceneMessage\(String message\)/);
-assert.match(java, /RECUPERA LOS REGALOS/);
+assert.match(java, /CHRISTMAS_GIFT_HUD_IMAGE_WEBP/);
+assert.match(java, /BitmapFactory\.decodeByteArray/);
 assert.match(java, /setContentDescription/);
 assert.match(java, /recogido/);
 
