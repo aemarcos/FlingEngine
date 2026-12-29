@@ -652,7 +652,7 @@ void setupChristmasEventWorld(PhysicsWorld& world) {
              {6.25f, 1.85f, 5.3f}, {0.76f, 0.12f, 0.17f}, false,
              PrimitiveShape::Cone);
     addBlock(world, "christmas_lakeside_roof_snow", {-35.f, 5.32f, -55.f},
-             {5.95f, 0.20f, 5.0f}, {0.97f, 0.99f, 1.f}, false);
+             {1.85f, 0.16f, 1.55f}, {0.97f, 0.99f, 1.f}, false);
     addBlock(world, "christmas_lakeside_door", {-35.f, 1.05f, -50.22f},
              {0.85f, 1.05f, 0.10f}, {0.22f, 0.09f, 0.065f}, false);
     addBlock(world, "christmas_lakeside_window_left", {-38.55f, 2.35f, -50.19f},
@@ -700,7 +700,7 @@ void setupChristmasEventWorld(PhysicsWorld& world) {
              {8.4f, 2.0f, 6.5f}, {0.10f, 0.38f, 0.29f}, false,
              PrimitiveShape::Cone);
     addBlock(world, "christmas_toy_workshop_roof_snow", {-43.f, 5.82f, 48.f},
-             {7.8f, 0.22f, 6.0f}, {0.98f, 0.99f, 1.f}, false);
+             {2.05f, 0.16f, 1.72f}, {0.98f, 0.99f, 1.f}, false);
     addBlock(world, "christmas_toy_workshop_door", {-43.f, 1.1f, 53.74f},
              {1.05f, 1.1f, 0.10f}, {0.10f, 0.20f, 0.37f}, false);
     addBlock(world, "christmas_toy_workshop_window_left", {-47.5f, 2.65f, 53.76f},
