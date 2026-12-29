@@ -162,10 +162,9 @@ public:
                         : 0.f;
                 gaitBlend_ = approach(gaitBlend_, gaitTarget,
                                       grounded ? (gettingUp ? 7.f : 11.f) * dt : 28.f * dt);
-                const float runTarget = grounded && !gettingUp ? std::clamp(
-                    (horizontalSpeed - walkSpeed * 0.55f) / (walkSpeed * 0.45f), 0.f, 1.f) : 0.f;
-                runBlend_ = approach(runBlend_, runTarget,
-                                     grounded ? (gettingUp ? 7.f : 4.5f) * dt : 16.f * dt);
+                const float runTarget = gettingUp ? 0.f : std::clamp(
+                    (horizontalSpeed - walkSpeed * 0.55f) / (walkSpeed * 0.45f), 0.f, 1.f);
+                runBlend_ = approach(runBlend_, runTarget, (gettingUp ? 7.f : 4.5f) * dt);
                 if (grounded && horizontalSpeed > 0.12f) {
                     gaitPhase_ += dt * horizontalSpeed * 2.85f;
                 } else {
