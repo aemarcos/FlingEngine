@@ -459,7 +459,7 @@ void setupChristmasEventWorld(PhysicsWorld& world) {
 
     // Snowfield foundation and a glossy frozen plaza with tiled inlays.
     addBlock(world, "christmas_snow_ground", {0.f, -0.30f, 0.f},
-             {34.f, 0.30f, 34.f}, {1.f, 1.f, 1.f}, true,
+             {94.f, 0.30f, 94.f}, {1.f, 1.f, 1.f}, true,
              PrimitiveShape::Box, WorldMaterial::Snow);
     addBlock(world, "christmas_ice_plaza", {0.f, 0.025f, 0.f},
              {20.f, 0.025f, 20.f}, {0.82f, 0.94f, 1.f}, false,
@@ -475,49 +475,40 @@ void setupChristmasEventWorld(PhysicsWorld& world) {
              {4.2f, 0.018f, 3.f}, {0.20f, 0.63f, 0.88f}, false,
              PrimitiveShape::Box, WorldMaterial::Ice);
 
-    // The main Christmas tree: layered foliage, snow caps, baubles and lights.
-    addBlock(world, "christmas_tree_trunk", {0.f, 1.55f, -8.f},
-             {0.52f, 1.55f, 0.52f}, {0.36f, 0.17f, 0.075f}, false,
+    // One custom-built fir tree: crisp conical tiers replace the old stack of spheres.
+    addBlock(world, "christmas_tree_trunk", {0.f, 1.45f, -8.f},
+             {0.46f, 1.45f, 0.46f}, {0.44f, 0.22f, 0.10f}, false,
              PrimitiveShape::Cylinder, WorldMaterial::Wood);
-    addBlock(world, "christmas_tree_lower", {0.f, 2.45f, -8.f},
-             {2.55f, 1.72f, 2.55f}, {0.045f, 0.35f, 0.15f}, false,
-             PrimitiveShape::Sphere);
-    addBlock(world, "christmas_tree_middle", {0.f, 3.85f, -8.f},
-             {2.02f, 1.50f, 2.02f}, {0.055f, 0.43f, 0.18f}, false,
-             PrimitiveShape::Sphere);
+    addBlock(world, "christmas_tree_lower", {0.f, 2.10f, -8.f},
+             {2.75f, 2.10f, 2.75f}, {0.025f, 0.34f, 0.13f}, false,
+             PrimitiveShape::Cone);
+    addBlock(world, "christmas_tree_middle", {0.f, 3.65f, -8.f},
+             {2.12f, 1.88f, 2.12f}, {0.035f, 0.43f, 0.16f}, false,
+             PrimitiveShape::Cone);
     addBlock(world, "christmas_tree_upper", {0.f, 5.05f, -8.f},
-             {1.38f, 1.18f, 1.38f}, {0.07f, 0.48f, 0.20f}, false,
+             {1.43f, 1.68f, 1.43f}, {0.055f, 0.50f, 0.20f}, false,
+             PrimitiveShape::Cone);
+    addBlock(world, "christmas_tree_star_core", {0.f, 6.85f, -8.f},
+             {0.31f, 0.31f, 0.31f}, {1.f, 0.78f, 0.16f}, false,
              PrimitiveShape::Sphere);
-    addBlock(world, "christmas_tree_snow_lower", {0.f, 3.42f, -8.f},
-             {2.34f, 0.24f, 2.34f}, {0.91f, 0.97f, 1.f}, false,
-             PrimitiveShape::Sphere);
-    addBlock(world, "christmas_tree_snow_middle", {0.f, 4.72f, -8.f},
-             {1.83f, 0.20f, 1.83f}, {0.93f, 0.98f, 1.f}, false,
-             PrimitiveShape::Sphere);
-    addBlock(world, "christmas_tree_snow_upper", {0.f, 5.72f, -8.f},
-             {1.18f, 0.17f, 1.18f}, {0.96f, 0.99f, 1.f}, false,
-             PrimitiveShape::Sphere);
-    addBlock(world, "christmas_tree_star_core", {0.f, 6.58f, -8.f},
-             {0.34f, 0.34f, 0.34f}, {1.f, 0.78f, 0.15f}, false,
-             PrimitiveShape::Sphere);
-    addBlock(world, "christmas_tree_star_vertical", {0.f, 6.58f, -8.f},
-             {0.16f, 0.62f, 0.14f}, {1.f, 0.82f, 0.20f}, false);
-    addBlock(world, "christmas_tree_star_horizontal", {0.f, 6.58f, -8.f},
-             {0.62f, 0.16f, 0.14f}, {1.f, 0.82f, 0.20f}, false);
-    for (int i = 0; i < 28; ++i) {
-        const float t = static_cast<float>(i) / 27.f;
-        const float angle = t * 18.8495559f;
-        const float y = 1.65f + t * 4.25f;
-        const float radius = 2.25f - t * 1.35f;
+    addBlock(world, "christmas_tree_star_vertical", {0.f, 6.85f, -8.f},
+             {0.12f, 0.58f, 0.12f}, {1.f, 0.83f, 0.24f}, false);
+    addBlock(world, "christmas_tree_star_horizontal", {0.f, 6.85f, -8.f},
+             {0.50f, 0.12f, 0.12f}, {1.f, 0.83f, 0.24f}, false);
+    for (int i = 0; i < 24; ++i) {
+        const float t = static_cast<float>(i) / 23.f;
+        const float angle = t * 25.1327412f;
+        const float y = 1.25f + t * 4.75f;
+        const float radius = 2.38f - t * 1.72f;
         const float x = std::cos(angle) * radius;
         const float z = -8.f + std::sin(angle) * radius;
-        const Vec3 lightColor = i % 4 == 0 ? Vec3{1.f, 0.20f, 0.16f}
-                              : i % 4 == 1 ? Vec3{1.f, 0.76f, 0.18f}
-                              : i % 4 == 2 ? Vec3{0.18f, 0.73f, 1.f}
-                                           : Vec3{0.96f, 0.98f, 1.f};
-        const std::string id = "christmas_tree_light_" + std::to_string(i);
-        addBlock(world, id.c_str(), {x, y, z}, {0.13f, 0.13f, 0.13f},
-                 lightColor, false, PrimitiveShape::Sphere);
+        const Vec3 ornamentColor = i % 4 == 0 ? Vec3{1.f, 0.22f, 0.16f}
+                                  : i % 4 == 1 ? Vec3{1.f, 0.76f, 0.16f}
+                                  : i % 4 == 2 ? Vec3{0.16f, 0.70f, 1.f}
+                                               : Vec3{0.98f, 0.96f, 0.82f};
+        const std::string id = "christmas_tree_ornament_" + std::to_string(i);
+        addBlock(world, id.c_str(), {x, y, z}, {0.16f, 0.16f, 0.16f},
+                 ornamentColor, false, PrimitiveShape::Sphere);
     }
 
     // Gift portal with striped candy-cane pillars and a frozen blue doorway.
@@ -608,21 +599,7 @@ void setupChristmasEventWorld(PhysicsWorld& world) {
              {0.16f, 0.78f, 0.16f}, {0.36f, 0.19f, 0.08f}, false,
              PrimitiveShape::Cylinder);
 
-    for (int side : {-1, 1}) {
-        for (int i = 0; i < 3; ++i) {
-            const float x = static_cast<float>(side) * (19.f + i * 3.3f);
-            const float z = 5.f + static_cast<float>(i) * 8.f;
-            const std::string trunk = "christmas_fir_trunk_" + std::to_string(side) + "_" + std::to_string(i);
-            const std::string crown = "christmas_fir_crown_" + std::to_string(side) + "_" + std::to_string(i);
-            const std::string snowCap = "christmas_fir_snow_" + std::to_string(side) + "_" + std::to_string(i);
-            addBlock(world, trunk.c_str(), {x, 1.15f, z}, {0.25f, 1.15f, 0.25f},
-                     {0.34f, 0.16f, 0.07f}, false, PrimitiveShape::Cylinder);
-            addBlock(world, crown.c_str(), {x, 2.45f, z}, {1.15f, 1.45f, 1.15f},
-                     {0.045f, 0.34f, 0.15f}, false, PrimitiveShape::Sphere);
-            addBlock(world, snowCap.c_str(), {x, 3.35f, z}, {0.91f, 0.20f, 0.91f},
-                     {0.91f, 0.97f, 1.f}, false, PrimitiveShape::Sphere);
-        }
-    }
+    // The duplicate mini-firs are removed; distant districts use architecture and terrain landmarks instead.
 
     // Decorated candy-cane markers frame the frozen walkway.
     for (int side : {-1, 1}) {
@@ -639,12 +616,167 @@ void setupChristmasEventWorld(PhysicsWorld& world) {
         }
     }
 
-    // Ten collectible presents are spread from the main tree to the outer plaza.
+    // NORTH DISTRICT: a broad frozen lake, a wooden dock and one alpine cabin.
+    addBlock(world, "christmas_north_path", {0.f, 0.045f, -30.f},
+             {4.8f, 0.025f, 14.f}, {0.74f, 0.91f, 1.f}, false,
+             PrimitiveShape::Box, WorldMaterial::Ice);
+    addBlock(world, "christmas_lake_ice", {0.f, 0.065f, -55.f},
+             {25.f, 0.045f, 15.f}, {0.80f, 0.94f, 1.f}, true,
+             PrimitiveShape::Box, WorldMaterial::Ice);
+    addBlock(world, "christmas_lake_shore_snow", {0.f, 0.12f, -71.f},
+             {29.f, 0.16f, 2.6f}, {0.96f, 0.99f, 1.f}, false,
+             PrimitiveShape::Box, WorldMaterial::Snow);
+    addBlock(world, "christmas_lake_rink_marking", {0.f, 0.116f, -55.f},
+             {0.08f, 0.008f, 12.f}, {0.92f, 0.98f, 1.f}, false);
+    addBlock(world, "christmas_lake_goal_left", {-16.f, 0.42f, -55.f},
+             {0.18f, 0.42f, 1.25f}, {0.92f, 0.16f, 0.20f}, false);
+    addBlock(world, "christmas_lake_goal_right", {16.f, 0.42f, -55.f},
+             {0.18f, 0.42f, 1.25f}, {0.92f, 0.16f, 0.20f}, false);
+    addBlock(world, "christmas_dock_walkway", {-9.f, 0.22f, -43.f},
+             {2.3f, 0.20f, 8.2f}, {0.78f, 0.43f, 0.22f}, true,
+             PrimitiveShape::Box, WorldMaterial::Wood);
+    addBlock(world, "christmas_dock_end", {-9.f, 0.24f, -51.f},
+             {4.6f, 0.18f, 2.0f}, {0.82f, 0.50f, 0.25f}, true,
+             PrimitiveShape::Box, WorldMaterial::Wood);
+    addBlock(world, "christmas_dock_lamp", {-9.f, 2.0f, -50.f},
+             {0.12f, 1.65f, 0.12f}, {0.26f, 0.17f, 0.10f}, false,
+             PrimitiveShape::Cylinder, WorldMaterial::Wood);
+    addBlock(world, "christmas_dock_lantern", {-9.f, 3.72f, -50.f},
+             {0.42f, 0.45f, 0.42f}, {1.f, 0.75f, 0.32f}, false,
+             PrimitiveShape::Sphere);
+
+    addBlock(world, "christmas_lakeside_cabin", {-35.f, 2.0f, -55.f},
+             {5.6f, 2.0f, 4.7f}, {0.80f, 0.43f, 0.23f}, false,
+             PrimitiveShape::Box, WorldMaterial::Wood);
+    addBlock(world, "christmas_lakeside_roof", {-35.f, 4.45f, -55.f},
+             {6.25f, 1.85f, 5.3f}, {0.76f, 0.12f, 0.17f}, false,
+             PrimitiveShape::Cone);
+    addBlock(world, "christmas_lakeside_roof_snow", {-35.f, 5.32f, -55.f},
+             {1.85f, 0.16f, 1.55f}, {0.97f, 0.99f, 1.f}, false);
+    addBlock(world, "christmas_lakeside_door", {-35.f, 1.05f, -50.22f},
+             {0.85f, 1.05f, 0.10f}, {0.22f, 0.09f, 0.065f}, false);
+    addBlock(world, "christmas_lakeside_window_left", {-38.55f, 2.35f, -50.19f},
+             {1.10f, 0.78f, 0.09f}, {1.f, 0.74f, 0.34f}, false);
+    addBlock(world, "christmas_lakeside_window_right", {-31.45f, 2.35f, -50.19f},
+             {1.10f, 0.78f, 0.09f}, {0.55f, 0.84f, 1.f}, false);
+    addBlock(world, "christmas_lakeside_chimney", {-31.f, 5.8f, -57.f},
+             {0.75f, 1.5f, 0.75f}, {0.36f, 0.43f, 0.52f}, false,
+             PrimitiveShape::Box, WorldMaterial::Stone);
+    addBlock(world, "christmas_lakeside_sign", {-42.f, 1.6f, -49.f},
+             {1.6f, 0.65f, 0.16f}, {0.16f, 0.43f, 0.70f}, false,
+             PrimitiveShape::Box, WorldMaterial::Wood);
+
+    // EAST DISTRICT: a distinct observatory tower and a raised sky-viewing deck.
+    addBlock(world, "christmas_observatory_deck", {49.f, 0.20f, -38.f},
+             {11.f, 0.20f, 10.f}, {0.45f, 0.63f, 0.76f}, true,
+             PrimitiveShape::Box, WorldMaterial::Stone);
+    addBlock(world, "christmas_observatory_floor_inlay", {49.f, 0.42f, -38.f},
+             {8.6f, 0.025f, 7.6f}, {0.29f, 0.72f, 0.91f}, false,
+             PrimitiveShape::Box, WorldMaterial::Ice);
+    addBlock(world, "christmas_observatory_tower", {49.f, 3.4f, -38.f},
+             {3.2f, 3.0f, 3.2f}, {0.38f, 0.57f, 0.72f}, false,
+             PrimitiveShape::Box, WorldMaterial::Stone);
+    addBlock(world, "christmas_observatory_roof", {49.f, 6.65f, -38.f},
+             {4.0f, 1.2f, 4.0f}, {0.17f, 0.24f, 0.55f}, false,
+             PrimitiveShape::Cone);
+    addBlock(world, "christmas_observatory_dome", {49.f, 8.15f, -38.f},
+             {1.05f, 1.05f, 1.05f}, {0.28f, 0.83f, 1.f}, false,
+             PrimitiveShape::Sphere);
+    addBlock(world, "christmas_observatory_spire", {49.f, 9.75f, -38.f},
+             {0.20f, 1.15f, 0.20f}, {1.f, 0.78f, 0.20f}, false,
+             PrimitiveShape::Cone);
+    addBlock(world, "christmas_observatory_sign", {49.f, 1.45f, -27.75f},
+             {3.2f, 0.65f, 0.14f}, {0.12f, 0.36f, 0.62f}, false,
+             PrimitiveShape::Box, WorldMaterial::Stone);
+    addBlock(world, "christmas_observatory_path", {27.f, 0.045f, -25.f},
+             {13.f, 0.025f, 3.2f}, {0.75f, 0.91f, 1.f}, false,
+             PrimitiveShape::Box, WorldMaterial::Ice);
+
+    // SOUTH DISTRICT: one larger toy workshop, with a chimney and colorful windows.
+    addBlock(world, "christmas_toy_workshop", {-43.f, 2.2f, 48.f},
+             {7.5f, 2.2f, 5.7f}, {0.75f, 0.28f, 0.18f}, false,
+             PrimitiveShape::Box, WorldMaterial::Wood);
+    addBlock(world, "christmas_toy_workshop_roof", {-43.f, 4.85f, 48.f},
+             {8.4f, 2.0f, 6.5f}, {0.10f, 0.38f, 0.29f}, false,
+             PrimitiveShape::Cone);
+    addBlock(world, "christmas_toy_workshop_roof_snow", {-43.f, 5.82f, 48.f},
+             {2.05f, 0.16f, 1.72f}, {0.98f, 0.99f, 1.f}, false);
+    addBlock(world, "christmas_toy_workshop_door", {-43.f, 1.1f, 53.74f},
+             {1.05f, 1.1f, 0.10f}, {0.10f, 0.20f, 0.37f}, false);
+    addBlock(world, "christmas_toy_workshop_window_left", {-47.5f, 2.65f, 53.76f},
+             {1.5f, 0.85f, 0.08f}, {1.f, 0.67f, 0.29f}, false);
+    addBlock(world, "christmas_toy_workshop_window_right", {-38.5f, 2.65f, 53.76f},
+             {1.5f, 0.85f, 0.08f}, {0.35f, 0.78f, 1.f}, false);
+    addBlock(world, "christmas_toy_workshop_chimney", {-48.2f, 6.35f, 46.f},
+             {0.65f, 1.4f, 0.65f}, {0.41f, 0.46f, 0.56f}, false,
+             PrimitiveShape::Box, WorldMaterial::Stone);
+    addBlock(world, "christmas_toy_workshop_sign", {-43.f, 4.0f, 54.0f},
+             {3.0f, 0.35f, 0.12f}, {1.f, 0.77f, 0.22f}, false,
+             PrimitiveShape::Box, WorldMaterial::Candy);
+    addBlock(world, "christmas_workshop_path", {-25.f, 0.045f, 43.f},
+             {16.f, 0.025f, 3.7f}, {0.74f, 0.90f, 1.f}, false,
+             PrimitiveShape::Box, WorldMaterial::Ice);
+
+    // WEST DISTRICT: a crystal quarry with three differently sized ice formations.
+    addBlock(world, "christmas_crystal_quarry_floor", {-61.f, 0.16f, -7.f},
+             {12.f, 0.16f, 13.f}, {0.38f, 0.54f, 0.67f}, true,
+             PrimitiveShape::Box, WorldMaterial::Stone);
+    addBlock(world, "christmas_crystal_blue", {-64.f, 3.2f, -8.f},
+             {1.9f, 3.0f, 1.9f}, {0.15f, 0.72f, 1.f}, false,
+             PrimitiveShape::Cone);
+    addBlock(world, "christmas_crystal_violet", {-58.f, 2.4f, -12.f},
+             {1.35f, 2.2f, 1.35f}, {0.56f, 0.37f, 1.f}, false,
+             PrimitiveShape::Cone);
+    addBlock(world, "christmas_crystal_mint", {-57.f, 1.75f, -3.f},
+             {1.05f, 1.55f, 1.05f}, {0.18f, 0.94f, 0.82f}, false,
+             PrimitiveShape::Cone);
+    addBlock(world, "christmas_crystal_bridge", {-42.f, 0.24f, -7.f},
+             {8.5f, 0.18f, 2.2f}, {0.62f, 0.42f, 0.25f}, true,
+             PrimitiveShape::Box, WorldMaterial::Wood);
+    addBlock(world, "christmas_crystal_quarry_sign", {-61.f, 2.1f, 7.f},
+             {4.0f, 0.7f, 0.15f}, {0.12f, 0.38f, 0.63f}, false,
+             PrimitiveShape::Box, WorldMaterial::Stone);
+
+    // FAR SOUTH: a handmade sleigh display and a long snow runway.
+    addBlock(world, "christmas_sleigh_runway", {10.f, 0.04f, 62.f},
+             {5.2f, 0.02f, 22.f}, {0.78f, 0.91f, 1.f}, false,
+             PrimitiveShape::Box, WorldMaterial::Ice);
+    addBlock(world, "christmas_sleigh_seat", {10.f, 1.05f, 65.f},
+             {2.6f, 0.38f, 1.5f}, {0.74f, 0.10f, 0.16f}, false,
+             PrimitiveShape::Box, WorldMaterial::Wood);
+    addBlock(world, "christmas_sleigh_back", {10.f, 2.0f, 66.1f},
+             {2.5f, 1.0f, 0.22f}, {0.82f, 0.12f, 0.17f}, false,
+             PrimitiveShape::Box, WorldMaterial::Candy);
+    addBlock(world, "christmas_sleigh_runner_left", {7.9f, 0.35f, 65.f},
+             {0.13f, 0.25f, 2.7f}, {0.82f, 0.87f, 0.93f}, false,
+             PrimitiveShape::Box, WorldMaterial::Stone);
+    addBlock(world, "christmas_sleigh_runner_right", {12.1f, 0.35f, 65.f},
+             {0.13f, 0.25f, 2.7f}, {0.82f, 0.87f, 0.93f}, false,
+             PrimitiveShape::Box, WorldMaterial::Stone);
+    addBlock(world, "christmas_sleigh_gift", {10.f, 2.35f, 64.7f},
+             {0.78f, 0.62f, 0.78f}, {0.96f, 0.72f, 0.18f}, false,
+             PrimitiveShape::Box, WorldMaterial::Candy);
+    addBlock(world, "christmas_sleigh_path", {5.f, 0.045f, 43.f},
+             {3.7f, 0.025f, 16.f}, {0.75f, 0.91f, 1.f}, false,
+             PrimitiveShape::Box, WorldMaterial::Ice);
+
+    // Snow dunes and low ridges define the new outer horizon without cloning trees.
+    addBlock(world, "christmas_outer_snow_ridge_north", {0.f, 1.3f, -86.f},
+             {52.f, 1.3f, 3.2f}, {0.91f, 0.97f, 1.f}, false,
+             PrimitiveShape::Sphere);
+    addBlock(world, "christmas_outer_snow_ridge_east", {86.f, 1.0f, 6.f},
+             {3.0f, 1.0f, 48.f}, {0.87f, 0.94f, 1.f}, false,
+             PrimitiveShape::Sphere);
+    addBlock(world, "christmas_outer_snow_ridge_south", {-2.f, 1.15f, 86.f},
+             {48.f, 1.15f, 3.0f}, {0.90f, 0.97f, 1.f}, false,
+             PrimitiveShape::Sphere);
+
+    // Ten collectible presents are spread across the different districts.
     const Vec3 giftPositions[10] = {
         {-15.f, 0.48f, -14.f}, {-8.f, 0.48f, -19.f}, {8.f, 0.48f, -18.f},
-        {15.f, 0.48f, -5.f}, {23.f, 0.48f, 2.f}, {-23.f, 0.48f, 2.f},
-        {-15.f, 0.48f, 17.f}, {0.f, 0.48f, 27.f}, {14.f, 0.48f, 20.f},
-        {-7.f, 0.48f, 8.f}
+        {15.f, 0.48f, -5.f}, {-29.f, 0.48f, -50.f}, {22.f, 0.48f, -64.f},
+        {49.f, 0.48f, -34.f}, {-43.f, 0.48f, 59.f}, {-59.f, 0.48f, -7.f},
+        {16.f, 0.48f, 69.f}
     };
     for (int i = 0; i < 10; ++i) addChristmasPresent(world, i, giftPositions[i]);
 
@@ -1161,9 +1293,9 @@ void updateChristmasEvent(GameState& gs, android_app* app, float dt) {
     gs.christmasEventElapsed += std::max(0.f, dt);
     static const Vec3 giftPositions[10] = {
         {-15.f, 0.48f, -14.f}, {-8.f, 0.48f, -19.f}, {8.f, 0.48f, -18.f},
-        {15.f, 0.48f, -5.f}, {23.f, 0.48f, 2.f}, {-23.f, 0.48f, 2.f},
-        {-15.f, 0.48f, 17.f}, {0.f, 0.48f, 27.f}, {14.f, 0.48f, 20.f},
-        {-7.f, 0.48f, 8.f}
+        {15.f, 0.48f, -5.f}, {-29.f, 0.48f, -50.f}, {22.f, 0.48f, -64.f},
+        {49.f, 0.48f, -34.f}, {-43.f, 0.48f, 59.f}, {-59.f, 0.48f, -7.f},
+        {16.f, 0.48f, 69.f}
     };
     for (int i = 0; i < 10; ++i) {
         if (gs.christmasGiftFound[static_cast<size_t>(i)]) continue;

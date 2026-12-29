@@ -143,6 +143,89 @@ void CylinderMesh::destroy() {
     indexCount_ = 0;
 }
 
+void ConeMesh::create() {
+    constexpr int slices = 12;
+    constexpr float pi = 3.14159265358979323846f;
+    std::vector<float> vertices;
+    std::vector<unsigned short> indices;
+    vertices.reserve(static_cast<size_t>(slices) * 3u * 6u +
+                     static_cast<size_t>(slices + 1) * 6u);
+    indices.reserve(static_cast<size_t>(slices) * 6u);
+
+    // Each side is one flat-shaded triangular face, producing a clean low-poly silhouette.
+    for (int i = 0; i < slices; ++i) {
+        const float a0 = 2.f * pi * static_cast<float>(i) / static_cast<float>(slices);
+        const float a1 = 2.f * pi * static_cast<float>(i + 1) / static_cast<float>(slices);
+        const float x0 = 0.5f * std::cos(a0);
+        const float z0 = 0.5f * std::sin(a0);
+        const float x1 = 0.5f * std::cos(a1);
+        const float z1 = 0.5f * std::sin(a1);
+
+        const float ax = -x0, ay = 1.f, az = -z0;
+        const float bx = x1 - x0, by = 0.f, bz = z1 - z0;
+        float nx = ay * bz - az * by;
+        float ny = az * bx - ax * bz;
+        float nz = ax * by - ay * bx;
+        const float normalLength = std::sqrt(nx * nx + ny * ny + nz * nz);
+        if (normalLength > 0.0001f) {
+            nx /= normalLength; ny /= normalLength; nz /= normalLength;
+        }
+        const unsigned short base = static_cast<unsigned short>(vertices.size() / 6u);
+        vertices.insert(vertices.end(), {
+            x0, -0.5f, z0, nx, ny, nz,
+            0.f, 0.5f, 0.f, nx, ny, nz,
+            x1, -0.5f, z1, nx, ny, nz
+        });
+        indices.insert(indices.end(), {base, static_cast<unsigned short>(base + 1),
+                                        static_cast<unsigned short>(base + 2)});
+    }
+
+    // Separate downward-facing base triangles close the cone.
+    const unsigned short baseCenter = static_cast<unsigned short>(vertices.size() / 6u);
+    vertices.insert(vertices.end(), {0.f, -0.5f, 0.f, 0.f, -1.f, 0.f});
+    const unsigned short ringStart = static_cast<unsigned short>(vertices.size() / 6u);
+    for (int i = 0; i <= slices; ++i) {
+        const float angle = 2.f * pi * static_cast<float>(i) / static_cast<float>(slices);
+        vertices.insert(vertices.end(), {0.5f * std::cos(angle), -0.5f,
+                                          0.5f * std::sin(angle), 0.f, -1.f, 0.f});
+    }
+    for (int i = 0; i < slices; ++i) {
+        indices.insert(indices.end(), {baseCenter,
+                static_cast<unsigned short>(ringStart + i),
+                static_cast<unsigned short>(ringStart + i + 1)});
+    }
+
+    indexCount_ = static_cast<GLsizei>(indices.size());
+    glGenVertexArrays(1, &vao_);
+    glGenBuffers(1, &vbo_);
+    glGenBuffers(1, &ebo_);
+    glBindVertexArray(vao_);
+    glBindBuffer(GL_ARRAY_BUFFER, vbo_);
+    glBufferData(GL_ARRAY_BUFFER, vertices.size() * sizeof(float), vertices.data(), GL_STATIC_DRAW);
+    glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, ebo_);
+    glBufferData(GL_ELEMENT_ARRAY_BUFFER, indices.size() * sizeof(unsigned short), indices.data(), GL_STATIC_DRAW);
+    glEnableVertexAttribArray(0);
+    glVertexAttribPointer(0, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float), nullptr);
+    glEnableVertexAttribArray(1);
+    glVertexAttribPointer(1, 3, GL_FLOAT, GL_FALSE, 6 * sizeof(float),
+                          reinterpret_cast<void*>(3 * sizeof(float)));
+    glBindVertexArray(0);
+}
+
+void ConeMesh::draw() const {
+    glBindVertexArray(vao_);
+    glDrawElements(GL_TRIANGLES, indexCount_, GL_UNSIGNED_SHORT, nullptr);
+    glBindVertexArray(0);
+}
+
+void ConeMesh::destroy() {
+    if (ebo_) glDeleteBuffers(1, &ebo_);
+    if (vbo_) glDeleteBuffers(1, &vbo_);
+    if (vao_) glDeleteVertexArrays(1, &vao_);
+    vao_ = vbo_ = ebo_ = 0;
+    indexCount_ = 0;
+}
+
 void SphereMesh::create() {
     constexpr int rings = 16;
     constexpr int slices = 24;

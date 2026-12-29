@@ -51,6 +51,8 @@ uniform vec3 uColor;
 uniform sampler2D uMaterialTexture;
 uniform int uMaterialStyle;
 uniform float uTextureRepeat;
+uniform int uCartoonStyle;
+uniform float uCartoonTime;
 uniform float uUseVertexColor;
 uniform vec3 uCameraPos;
 out vec4 fragColor;
@@ -85,7 +87,8 @@ void main() {
     float roughness = uMaterialStyle == 1 ? 0.88 :
                       (uMaterialStyle == 2 ? 0.16 :
                       (uMaterialStyle == 3 ? 0.66 :
-                      (uMaterialStyle == 4 ? 0.27 : 0.34)));
+                      (uMaterialStyle == 4 ? 0.27 :
+                      (uMaterialStyle == 5 ? 0.82 : 0.34))));
     vec3 albedo = pow(clamp(sourceColor, 0.0, 1.0), vec3(2.2));
     vec3 f0 = vec3(0.045);
     vec3 fresnel = fresnelSchlick(hDotV, f0);
@@ -106,14 +109,29 @@ void main() {
     vec3 sunRadiance = vec3(3.4, 3.15, 2.78);
     vec3 directLight = (diffuse + specular) * sunRadiance * nDotL;
     vec3 linearColor = (ambientDiffuse + ambientSpecular) * softContact + directLight;
+    if (uCartoonStyle == 1) {
+        float toonBand = nDotL > 0.72 ? 1.0 : (nDotL > 0.28 ? 0.78 : 0.58);
+        float rim = pow(1.0 - nDotV, 2.6);
+        vec3 toonBase = albedo * (0.58 + toonBand * 0.62);
+        vec3 coolRim = vec3(0.12, 0.28, 0.38) * rim * 0.22;
+        float brightest = max(sourceColor.r, max(sourceColor.g, sourceColor.b));
+        float darkest = min(sourceColor.r, min(sourceColor.g, sourceColor.b));
+        float ornamentMask = smoothstep(0.12, 0.42, brightest - darkest) *
+                             smoothstep(0.45, 0.88, brightest);
+        float twinkle = 0.90 + 0.10 * sin(uCartoonTime * 4.4 +
+                            vWorldPos.x * 1.3 + vWorldPos.y * 2.1 + vWorldPos.z);
+        linearColor = (toonBase + coolRim) * (1.0 + ornamentMask * (twinkle - 0.90));
+    }
 
     // ACES-like filmic mapping preserves detail in bright yellow/blue avatar parts.
     vec3 mapped = (linearColor * (2.51 * linearColor + 0.03)) /
                   (linearColor * (2.43 * linearColor + 0.59) + 0.14);
     mapped = pow(clamp(mapped, 0.0, 1.0), vec3(1.0 / 2.2));
     float cameraDistance = distance(uCameraPos, vWorldPos);
-    float fog = 1.0 - exp(-pow(cameraDistance * 0.012, 2.0));
-    vec3 sky = vec3(0.48, 0.70, 0.91);
+    float fog = uCartoonStyle == 1
+            ? 1.0 - exp(-pow(cameraDistance * 0.0055, 2.0))
+            : 1.0 - exp(-pow(cameraDistance * 0.012, 2.0));
+    vec3 sky = uCartoonStyle == 1 ? vec3(0.63, 0.84, 1.0) : vec3(0.48, 0.70, 0.91);
     fragColor = vec4(mix(mapped, sky, clamp(fog, 0.0, 0.88)), 1.0);
 }
 )";
@@ -128,6 +146,8 @@ uniform vec3 uColor;
 uniform sampler2D uMaterialTexture;
 uniform int uMaterialStyle;
 uniform float uTextureRepeat;
+uniform int uCartoonStyle;
+uniform float uCartoonTime;
 uniform float uUseVertexColor;
 uniform vec3 uCameraPos;
 out vec4 fragColor;
@@ -137,10 +157,24 @@ void main() {
     vec3 normal = normalize(vNormal);
     vec3 sun = normalize(vec3(-0.42, 0.88, 0.28));
     float diffuse = max(dot(normal, sun), 0.0);
-    vec3 color = sourceColor * (0.48 + diffuse * 0.72);
+    float toonBand = diffuse > 0.70 ? 1.0 : (diffuse > 0.25 ? 0.78 : 0.58);
+    vec3 viewDirection = normalize(uCameraPos - vWorldPos);
+    float rim = pow(1.0 - max(dot(normal, viewDirection), 0.0), 2.4);
+    float brightest = max(sourceColor.r, max(sourceColor.g, sourceColor.b));
+    float darkest = min(sourceColor.r, min(sourceColor.g, sourceColor.b));
+    float ornamentMask = smoothstep(0.12, 0.42, brightest - darkest) *
+                         smoothstep(0.45, 0.88, brightest);
+    float twinkle = 0.90 + 0.10 * sin(uCartoonTime * 4.4 +
+                        vWorldPos.x * 1.3 + vWorldPos.y * 2.1 + vWorldPos.z);
+    vec3 cartoonColor = (sourceColor * (0.58 + toonBand * 0.62)
+                      + vec3(0.12, 0.28, 0.38) * rim * 0.14)
+                      * (1.0 + ornamentMask * (twinkle - 0.90));
+    vec3 color = uCartoonStyle == 1 ? cartoonColor : sourceColor * (0.48 + diffuse * 0.72);
     float distanceToCamera = distance(uCameraPos, vWorldPos);
-    float fog = smoothstep(24.0, 72.0, distanceToCamera) * 0.28;
-    vec3 sky = vec3(0.48, 0.70, 0.91);
+    float fog = uCartoonStyle == 1
+            ? smoothstep(90.0, 165.0, distanceToCamera) * 0.34
+            : smoothstep(24.0, 72.0, distanceToCamera) * 0.28;
+    vec3 sky = uCartoonStyle == 1 ? vec3(0.63, 0.84, 1.0) : vec3(0.48, 0.70, 0.91);
     fragColor = vec4(mix(color, sky, fog), 1.0);
 }
 )";
@@ -271,7 +305,7 @@ static GLuint compileFaceProgram() {
 void Renderer::createChristmasMaterialTextures() {
     constexpr int textureSize = 128;
     constexpr size_t pixelCount = static_cast<size_t>(textureSize) * textureSize * 3u;
-    std::array<std::vector<uint8_t>, 4> materials;
+    std::array<std::vector<uint8_t>, 5> materials;
     for (auto& pixels : materials) pixels.resize(pixelCount);
 
     auto noise = [](int x, int y) {
@@ -337,6 +371,16 @@ void Renderer::createChristmasMaterialTextures() {
                        redStripe ? 222.f + shine + candyNoise : 248.f + shine + candyNoise,
                        redStripe ? 19.f + candyNoise : 246.f + candyNoise,
                        redStripe ? 32.f + candyNoise : 255.f);
+
+            // 4: cool blue-grey stone with broad marbling and tiny flecks.
+            const float stoneMarble = std::sin(u * 21.f + std::sin(v * 13.f) * 2.0f) * 10.f;
+            const float stoneVein = std::max(0.f, 1.f - std::fabs(
+                    std::sin(u * 18.f + std::sin(v * 24.f) * 0.8f)) * 18.f);
+            const float stoneGrain = (n - 0.5f) * 22.f + (n2 - 0.5f) * 12.f;
+            writePixel(materials[4], x, y,
+                       103.f + stoneMarble + stoneVein * 16.f + stoneGrain,
+                       137.f + stoneMarble + stoneVein * 21.f + stoneGrain,
+                       159.f + stoneMarble + stoneVein * 27.f + stoneGrain);
         }
     }
 
@@ -355,7 +399,7 @@ void Renderer::createChristmasMaterialTextures() {
         glGenerateMipmap(GL_TEXTURE_2D);
     }
     glBindTexture(GL_TEXTURE_2D, 0);
-    LOGI("Christmas material textures ready: snow, ice, wood and peppermint.");
+    LOGI("Christmas material textures ready: snow, ice, wood, peppermint and stone.");
 }
 
 bool Renderer::init(ANativeWindow* window, int graphicsQuality) {
@@ -463,10 +507,13 @@ bool Renderer::init(ANativeWindow* window, int graphicsQuality) {
     materialStyleLoc_ = shader_.uniformLocation("uMaterialStyle");
     materialTextureLoc_ = shader_.uniformLocation("uMaterialTexture");
     textureRepeatLoc_ = shader_.uniformLocation("uTextureRepeat");
+    cartoonStyleLoc_ = shader_.uniformLocation("uCartoonStyle");
+    cartoonTimeLoc_ = shader_.uniformLocation("uCartoonTime");
     createChristmasMaterialTextures();
     boxMesh_.create();
     sphereMesh_.create();
     cylinderMesh_.create();
+    coneMesh_.create();
     uiProgram_ = compileUiProgram();
     if (uiProgram_ != 0) {
         uiColorLoc_ = glGetUniformLocation(uiProgram_, "uColor");
@@ -1046,6 +1093,8 @@ bool Renderer::renderAvatarThumbnail(const Character& avatar, const Vec3& shirtC
 
     shader_.use();
     glUniform1i(materialStyleLoc_, 0);
+    glUniform1i(cartoonStyleLoc_, 0);
+    glUniform1f(cartoonTimeLoc_, 0.f);
     shader_.setMat4("uView", currentView_.m);
     shader_.setMat4("uProj", currentProjection_.m);
     shader_.setVec3("uCameraPos", cameraPosition.x, cameraPosition.y, cameraPosition.z);
@@ -1081,11 +1130,15 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
                            float christmasEventElapsed) {
     if (display_ == EGL_NO_DISPLAY || surface_ == EGL_NO_SURFACE) return;
     glViewport(0, 0, width_, height_);
-    glClearColor(0.48f, 0.72f, 0.94f, 1.0f);
+    glClearColor(christmasEvent ? 0.58f : 0.48f,
+                 christmasEvent ? 0.82f : 0.72f,
+                 christmasEvent ? 0.99f : 0.94f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
     shader_.use();
     glUniform1f(shader_.uniformLocation("uUseVertexColor"), 0.f);
+    glUniform1i(cartoonStyleLoc_, christmasEvent ? 1 : 0);
+    glUniform1f(cartoonTimeLoc_, christmasEvent ? christmasEventElapsed : 0.f);
     glUniform1i(materialTextureLoc_, 0);
     Camera cam = camera;
     cam.aspect = height_ > 0 ? static_cast<float>(width_) / static_cast<float>(height_) : 1.f;
@@ -1133,6 +1186,9 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
             case PrimitiveShape::Cylinder:
                 cylinderMesh_.draw();
                 break;
+            case PrimitiveShape::Cone:
+                coneMesh_.draw();
+                break;
             case PrimitiveShape::Box:
             default:
                 boxMesh_.draw();
@@ -1149,6 +1205,7 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
                         std::min(1.f, sheriffShotTimer / 0.18f));
     }
 
+    christmasEventStyle_ = christmasEvent;
     drawTouchControls(stickX, stickZ, shiftLockEnabled);
     drawChatBubbles(character, remotePlayers);
     if (christmasEvent) drawChristmasEventHud(christmasGiftsCollected, christmasEventElapsed);
@@ -1347,13 +1404,15 @@ void Renderer::drawChatBubbles(const Character& character,
 void Renderer::drawChristmasEventHud(int giftsCollected, float elapsedSeconds) {
     if (uiProgram_ == 0 || uiVbo_ == 0 || width_ <= 0 || height_ <= 0) return;
     const float aspect = static_cast<float>(width_) / static_cast<float>(height_);
-    const float darkPanel[4] = {0.025f, 0.075f, 0.15f, 0.91f};
-    const float redHeader[4] = {0.66f, 0.075f, 0.12f, 0.96f};
-    const float gold[4] = {1.f, 0.73f, 0.16f, 1.f};
-    const float white[4] = {0.96f, 0.99f, 1.f, 1.f};
-    const float track[4] = {0.18f, 0.29f, 0.43f, 1.f};
-    const float progress[4] = {0.17f, 0.78f, 0.94f, 1.f};
-    const float snow[4] = {0.90f, 0.97f, 1.f, 0.54f};
+    const float deepBlue[4] = {0.025f, 0.095f, 0.20f, 0.94f};
+    const float blueEdge[4] = {0.18f, 0.67f, 0.90f, 0.98f};
+    const float coral[4] = {0.91f, 0.16f, 0.22f, 1.f};
+    const float gold[4] = {1.f, 0.75f, 0.20f, 1.f};
+    const float snowWhite[4] = {0.97f, 0.99f, 1.f, 1.f};
+    const float aqua[4] = {0.24f, 0.82f, 1.f, 1.f};
+    const float muted[4] = {0.32f, 0.48f, 0.63f, 1.f};
+    const float progressTrack[4] = {0.11f, 0.23f, 0.38f, 1.f};
+    const float progressFill[4] = {0.16f, 0.77f, 0.95f, 1.f};
 
     glDisable(GL_DEPTH_TEST);
     glEnable(GL_BLEND);
@@ -1363,32 +1422,41 @@ void Renderer::drawChristmasEventHud(int giftsCollected, float elapsedSeconds) {
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), nullptr);
 
-    // Event banner, modeled after the Robad home-screen holiday header.
-    drawRect(-0.64f, 0.84f, 0.31f, 0.085f, darkPanel);
-    drawRect(-0.64f, 0.905f, 0.31f, 0.02f, redHeader);
-    drawCircle(-0.87f, 0.84f, 0.035f, 0.035f * aspect, gold);
-    drawRect(-0.87f, 0.84f, 0.013f, 0.027f * aspect, white);
+    auto roundedPanel = [&](float cx, float cy, float halfW, float halfH,
+                            float radius, const float color[4]) {
+        drawRect(cx, cy, halfW - radius, halfH, color);
+        drawRect(cx, cy, halfW, halfH - radius, color);
+        drawCircle(cx - halfW + radius, cy - halfH + radius, radius, radius * aspect, color);
+        drawCircle(cx + halfW - radius, cy - halfH + radius, radius, radius * aspect, color);
+        drawCircle(cx - halfW + radius, cy + halfH - radius, radius, radius * aspect, color);
+        drawCircle(cx + halfW - radius, cy + halfH - radius, radius, radius * aspect, color);
+    };
 
-    // Mission panel and live gift progress.
-    drawRect(0.52f, 0.58f, 0.43f, 0.13f, darkPanel);
-    drawRect(0.52f, 0.68f, 0.43f, 0.03f, redHeader);
-    drawRect(0.52f, 0.475f, 0.34f, 0.010f * aspect, track);
-    const float ratio = std::clamp(static_cast<float>(giftsCollected) / 10.f, 0.f, 1.f);
-    const float progressWidth = 0.34f * ratio;
-    if (progressWidth > 0.001f) {
-        drawRect(0.18f + progressWidth, 0.475f, progressWidth, 0.010f * aspect, progress);
-    }
-    for (int i = 0; i < 10; ++i) {
-        const float x = 0.20f + static_cast<float>(i) * 0.071f;
-        const float y = 0.455f;
-        const float* color = i < giftsCollected ? gold : track;
-        drawRect(x, y, 0.014f, 0.012f * aspect, color);
-        drawRect(x, y + 0.020f * aspect, 0.004f, 0.018f * aspect, white);
-    }
+    // Compact floating event badge.
+    roundedPanel(-0.62f, 0.84f, 0.32f, 0.085f, 0.055f, blueEdge);
+    roundedPanel(-0.62f, 0.84f, 0.307f, 0.073f, 0.048f, deepBlue);
+    roundedPanel(-0.62f, 0.902f, 0.305f, 0.018f, 0.014f, coral);
+    drawCircle(-0.855f, 0.83f, 0.034f, 0.034f * aspect, gold);
+    drawCircle(-0.855f, 0.83f, 0.015f, 0.015f * aspect, snowWhite);
+    drawRect(-0.855f, 0.83f, 0.005f, 0.035f * aspect, coral);
+    drawRect(-0.855f, 0.83f, 0.035f, 0.005f * aspect, coral);
 
-    // Tiny 3x5 pixel font keeps the overlay native, legible and asset-free.
+    // Larger mission card, with a bright outline and rounded candy-red title strip.
+    roundedPanel(0.56f, 0.71f, 0.405f, 0.25f, 0.052f, blueEdge);
+    roundedPanel(0.56f, 0.71f, 0.392f, 0.238f, 0.046f, deepBlue);
+    roundedPanel(0.56f, 0.905f, 0.382f, 0.047f, 0.034f, coral);
+    drawRect(0.56f, 0.842f, 0.37f, 0.004f, aqua);
+
+    // Small gift emblem on the header.
+    roundedPanel(0.855f, 0.905f, 0.031f, 0.028f, 0.010f, gold);
+    drawRect(0.855f, 0.905f, 0.006f, 0.028f, snowWhite);
+    drawRect(0.855f, 0.905f, 0.031f, 0.005f, snowWhite);
+    drawCircle(0.843f, 0.936f, 0.012f, 0.010f * aspect, gold);
+    drawCircle(0.867f, 0.936f, 0.012f, 0.010f * aspect, gold);
+
+    // Native pixel lettering, scaled up to remain clear on a phone display.
     std::vector<float> glyphVertices;
-    glyphVertices.reserve(6000);
+    glyphVertices.reserve(7000);
     const float pixelX = 2.f / static_cast<float>(width_);
     const float pixelY = 2.f / static_cast<float>(height_);
     auto addQuad = [&glyphVertices](float cx, float cy, float halfW, float halfH) {
@@ -1413,26 +1481,52 @@ void Renderer::drawChristmasEventHud(int giftsCollected, float elapsedSeconds) {
             }
         }
     };
-    addText("EVENTO NAVIDAD", 48.f, height_ * 0.115f, 2.f);
-    addText("MISIONES", width_ * 0.56f, height_ * 0.165f, 1.2f);
-    addText("RECOGE REGALOS", width_ * 0.56f, height_ * 0.205f, 1.0f);
+    addText("INVIERNO 2026", width_ * 0.105f, height_ * 0.112f, 1.30f);
+    addText("MISIONES", width_ * 0.60f, height_ * 0.105f, 1.75f);
+    addText("BUSCA 10 REGALOS", width_ * 0.60f, height_ * 0.175f, 1.0f);
     addText("REGALOS " + std::to_string(giftsCollected) + "/10",
-            width_ * 0.56f, height_ * 0.245f, 1.0f);
-    addText(giftsCollected >= 10 ? "COMPLETADO" : "EXPLORA LA PLAZA",
-            width_ * 0.56f, height_ * 0.280f, 0.9f);
+            width_ * 0.60f, height_ * 0.235f, 1.20f);
+    addText(giftsCollected >= 10 ? "COMPLETADO" : "EXPLORA EL MAPA",
+            width_ * 0.60f, height_ * 0.295f, 0.95f);
+
     if (!glyphVertices.empty()) {
-        glUniform4fv(uiColorLoc_, 1, white);
+        glUniform4fv(uiColorLoc_, 1, snowWhite);
         glBufferData(GL_ARRAY_BUFFER, glyphVertices.size() * sizeof(float),
                      glyphVertices.data(), GL_STREAM_DRAW);
         glDrawArrays(GL_TRIANGLES, 0, static_cast<GLsizei>(glyphVertices.size() / 2u));
     }
 
-    // Light snowfall is animated from elapsed game time, without spawning CPU objects.
-    for (int i = 0; i < 22; ++i) {
+    // A thick glossy meter and ten gift-shaped milestones.
+    drawRect(0.56f, 0.535f, 0.315f, 0.013f * aspect, progressTrack);
+    const float ratio = std::clamp(static_cast<float>(giftsCollected) / 10.f, 0.f, 1.f);
+    const float filled = 0.315f * ratio;
+    if (filled > 0.001f) {
+        drawRect(0.245f + filled, 0.535f, filled, 0.009f * aspect, progressFill);
+    }
+    for (int i = 0; i < 10; ++i) {
+        const float x = 0.265f + static_cast<float>(i) * 0.065f;
+        const float* presentColor = i < giftsCollected ? gold : muted;
+        roundedPanel(x, 0.477f, 0.018f, 0.020f * aspect, 0.009f, presentColor);
+        drawRect(x, 0.477f, 0.0035f, 0.020f * aspect, snowWhite);
+        drawRect(x, 0.477f, 0.018f, 0.0035f * aspect, snowWhite);
+        const float twinkle = 0.5f + 0.5f * std::sin(elapsedSeconds * 3.2f + static_cast<float>(i) * 0.83f);
+        const float sparkle[4] = {1.f, 0.88f, 0.52f, 0.20f + 0.62f * twinkle};
+        drawCircle(x, 0.512f, 0.0045f, 0.0045f * aspect, sparkle);
+    }
+
+    // Animated snowflakes; the larger ones drift at a slower rate for depth.
+    const float snow[4] = {0.92f, 0.98f, 1.f, 0.66f};
+    for (int i = 0; i < 28; ++i) {
         const float seed = static_cast<float>(i);
+        const float speed = i % 4 == 0 ? 0.035f : 0.075f;
         const float x = std::fmod(seed * 0.317f + elapsedSeconds * (0.012f + seed * 0.00015f), 1.95f) - 0.975f;
-        const float y = 0.98f - std::fmod(seed * 0.173f + elapsedSeconds * 0.075f, 1.92f);
-        drawCircle(x, y, 0.0026f, 0.0026f * aspect, snow);
+        const float y = 0.98f - std::fmod(seed * 0.173f + elapsedSeconds * speed, 1.92f);
+        const float radius = i % 5 == 0 ? 0.0043f : 0.0025f;
+        drawCircle(x, y, radius, radius * aspect, snow);
+        if (i % 5 == 0) {
+            drawRect(x, y, radius * 0.20f, radius * 1.8f * aspect, snow);
+            drawRect(x, y, radius * 1.8f, radius * 0.20f * aspect, snow);
+        }
     }
 
     glDisableVertexAttribArray(0);
@@ -1485,6 +1579,16 @@ void Renderer::drawTouchControls(float stickX, float stickZ, bool shiftLockEnabl
     const float jumpInner[4] = {0.22f, 0.78f, 0.36f, 0.92f};
     const float resetBase[4] = {0.82f, 0.25f, 0.12f, 0.78f};
     const float resetMark[4] = {1.f, 1.f, 1.f, 0.96f};
+    const float winterBase[4] = {0.025f, 0.13f, 0.23f, 0.70f};
+    const float winterRim[4] = {0.18f, 0.72f, 0.92f, 0.90f};
+    const float winterKnob[4] = {0.96f, 0.76f, 0.29f, 0.98f};
+    const float winterJump[4] = {0.70f, 0.12f, 0.18f, 0.82f};
+    const float winterJumpInner[4] = {1.f, 0.68f, 0.22f, 1.f};
+    const float* activeBase = christmasEventStyle_ ? winterBase : base;
+    const float* activeRim = christmasEventStyle_ ? winterRim : rim;
+    const float* activeKnob = christmasEventStyle_ ? winterKnob : knob;
+    const float* activeJump = christmasEventStyle_ ? winterJump : jumpBase;
+    const float* activeJumpInner = christmasEventStyle_ ? winterJumpInner : jumpInner;
     glDisable(GL_DEPTH_TEST);
     glEnable(GL_BLEND);
     glUseProgram(uiProgram_);
@@ -1492,13 +1596,13 @@ void Renderer::drawTouchControls(float stickX, float stickZ, bool shiftLockEnabl
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), nullptr);
 
-    drawCircle(leftX, centerY, joystickRx, joystickRy, base);
-    drawCircle(leftX, centerY, joystickRx * 0.88f, joystickRy * 0.88f, rim);
+    drawCircle(leftX, centerY, joystickRx, joystickRy, activeBase);
+    drawCircle(leftX, centerY, joystickRx * 0.88f, joystickRy * 0.88f, activeRim);
     const float knobX = leftX + std::max(-1.f, std::min(1.f, stickX)) * joystickRx * 0.52f;
     const float knobY = centerY - std::max(-1.f, std::min(1.f, stickZ)) * joystickRy * 0.52f;
-    drawCircle(knobX, knobY, joystickRx * 0.43f, joystickRy * 0.43f, knob);
-    drawCircle(0.68f, centerY, jumpRx, jumpRy, jumpBase);
-    drawCircle(0.68f, centerY, jumpRx * 0.72f, jumpRy * 0.72f, jumpInner);
+    drawCircle(knobX, knobY, joystickRx * 0.43f, joystickRy * 0.43f, activeKnob);
+    drawCircle(0.68f, centerY, jumpRx, jumpRy, activeJump);
+    drawCircle(0.68f, centerY, jumpRx * 0.72f, jumpRy * 0.72f, activeJumpInner);
 
     // Top-right reset control. Its white cross is drawn as two simple HUD bars.
     drawCircle(0.84f, 0.80f, 0.075f, 0.075f * aspect, resetBase);
@@ -1509,10 +1613,16 @@ void Renderer::drawTouchControls(float stickX, float stickZ, bool shiftLockEnabl
     const float shiftBase[4] = {0.035f, 0.075f, 0.12f, 0.82f};
     const float shiftOn[4] = {0.10f, 0.54f, 0.88f, 0.96f};
     const float shiftOff[4] = {0.72f, 0.82f, 0.90f, 0.94f};
+    const float winterShiftBase[4] = {0.02f, 0.12f, 0.22f, 0.88f};
+    const float winterShiftOn[4] = {0.12f, 0.75f, 0.96f, 1.f};
+    const float winterShiftOff[4] = {0.70f, 0.88f, 0.98f, 0.96f};
     const float shiftMark[4] = {0.96f, 0.98f, 1.f, 1.f};
     const float shiftDark[4] = {0.04f, 0.10f, 0.16f, 1.f};
-    const float* activeLockColor = shiftLockEnabled ? shiftOn : shiftOff;
-    drawCircle(0.84f, 0.36f, 0.075f, 0.075f * aspect, shiftBase);
+    const float* activeLockColor = shiftLockEnabled
+            ? (christmasEventStyle_ ? winterShiftOn : shiftOn)
+            : (christmasEventStyle_ ? winterShiftOff : shiftOff);
+    drawCircle(0.84f, 0.36f, 0.075f, 0.075f * aspect,
+               christmasEventStyle_ ? winterShiftBase : shiftBase);
     drawCircle(0.84f, 0.385f, 0.025f, 0.025f * aspect, activeLockColor);
     drawCircle(0.84f, 0.385f, 0.014f, 0.014f * aspect, shiftBase);
     drawRect(0.84f, 0.335f, 0.030f, 0.022f * aspect, shiftMark);
@@ -1538,6 +1648,7 @@ void Renderer::shutdown() {
         boxMesh_.destroy();
         sphereMesh_.destroy();
         cylinderMesh_.destroy();
+        coneMesh_.destroy();
         shader_.destroy();
         if (defaultAvatarEbo_) glDeleteBuffers(1, &defaultAvatarEbo_);
         if (defaultAvatarVbo_) glDeleteBuffers(1, &defaultAvatarVbo_);
@@ -1575,6 +1686,8 @@ void Renderer::shutdown() {
     uiProgram_ = faceProgram_ = faceTexture_ = 0;
     christmasMaterialTextures_ = {};
     materialStyleLoc_ = materialTextureLoc_ = textureRepeatLoc_ = -1;
+    cartoonStyleLoc_ = -1;
+    cartoonTimeLoc_ = -1;
     uiColorLoc_ = faceModelLoc_ = faceViewLoc_ = faceProjLoc_ = faceSamplerLoc_ = -1;
     faceTexturePixels_.clear();
     faceTextureWidth_ = faceTextureHeight_ = 0;
