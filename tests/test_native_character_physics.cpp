@@ -421,8 +421,8 @@ int main() {
     trainingWorld.addBlock(trainingSeat);
     Block trainingRotor;
     trainingRotor.id = "fling_training_rotor";
-    trainingRotor.center = {0.f, 0.80f, -3.40f};
-    trainingRotor.halfExtents = {2.75f, 0.22f, 2.75f};
+    trainingRotor.center = {0.f, 0.88f, -3.40f};
+    trainingRotor.halfExtents = {3.45f, 0.28f, 3.45f};
     trainingWorld.addBlock(trainingRotor);
     assert(trainingWorld.setBlockMotion("fling_training_rotor", {}, {0.f, 58.f, 0.f}));
     Block trainingLaunchCube;
@@ -435,6 +435,7 @@ int main() {
     trainee.resetToSpawn({1.35f, 5.50f, -3.40f});
     trainee.anim.triggerSit();
     FlingSystem traineeFling;
+    traineeFling.impactSpeedThreshold = 6.5f;
     traineeFling.maxLinearSpeed = 118.f;
     traineeFling.maxAngularSpeed = 48.f;
     traineeFling.impactImpulseScale = 1.52f;
