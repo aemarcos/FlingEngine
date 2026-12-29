@@ -1205,7 +1205,7 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
                         std::min(1.f, sheriffShotTimer / 0.18f));
     }
 
-    drawTouchControls(stickX, stickZ, shiftLockEnabled);
+    drawTouchControls(stickX, stickZ, shiftLockEnabled, christmasEvent);
     drawChatBubbles(character, remotePlayers);
     if (christmasEvent) drawChristmasEventHud(christmasGiftsCollected, christmasEventElapsed);
     if (!eglSwapBuffers(display_, surface_)) {
@@ -1562,7 +1562,7 @@ void Renderer::drawRect(float cx, float cy, float halfW, float halfH, const floa
     glDrawArrays(GL_TRIANGLES, 0, 6);
 }
 
-void Renderer::drawTouchControls(float stickX, float stickZ, bool shiftLockEnabled) {
+void Renderer::drawTouchControls(float stickX, float stickZ, bool shiftLockEnabled, bool christmasEvent) {
     if (uiProgram_ == 0 || width_ <= 0 || height_ <= 0) return;
     const float aspect = static_cast<float>(width_) / static_cast<float>(height_);
     const float joystickRx = 0.19f;
@@ -1578,6 +1578,16 @@ void Renderer::drawTouchControls(float stickX, float stickZ, bool shiftLockEnabl
     const float jumpInner[4] = {0.22f, 0.78f, 0.36f, 0.92f};
     const float resetBase[4] = {0.82f, 0.25f, 0.12f, 0.78f};
     const float resetMark[4] = {1.f, 1.f, 1.f, 0.96f};
+    const float winterBase[4] = {0.025f, 0.13f, 0.23f, 0.70f};
+    const float winterRim[4] = {0.18f, 0.72f, 0.92f, 0.90f};
+    const float winterKnob[4] = {0.96f, 0.76f, 0.29f, 0.98f};
+    const float winterJump[4] = {0.70f, 0.12f, 0.18f, 0.82f};
+    const float winterJumpInner[4] = {1.f, 0.68f, 0.22f, 1.f};
+    const float* activeBase = christmasEvent ? winterBase : base;
+    const float* activeRim = christmasEvent ? winterRim : rim;
+    const float* activeKnob = christmasEvent ? winterKnob : knob;
+    const float* activeJump = christmasEvent ? winterJump : jumpBase;
+    const float* activeJumpInner = christmasEvent ? winterJumpInner : jumpInner;
     glDisable(GL_DEPTH_TEST);
     glEnable(GL_BLEND);
     glUseProgram(uiProgram_);
@@ -1585,13 +1595,13 @@ void Renderer::drawTouchControls(float stickX, float stickZ, bool shiftLockEnabl
     glEnableVertexAttribArray(0);
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, 2 * sizeof(float), nullptr);
 
-    drawCircle(leftX, centerY, joystickRx, joystickRy, base);
-    drawCircle(leftX, centerY, joystickRx * 0.88f, joystickRy * 0.88f, rim);
+    drawCircle(leftX, centerY, joystickRx, joystickRy, activeBase);
+    drawCircle(leftX, centerY, joystickRx * 0.88f, joystickRy * 0.88f, activeRim);
     const float knobX = leftX + std::max(-1.f, std::min(1.f, stickX)) * joystickRx * 0.52f;
     const float knobY = centerY - std::max(-1.f, std::min(1.f, stickZ)) * joystickRy * 0.52f;
-    drawCircle(knobX, knobY, joystickRx * 0.43f, joystickRy * 0.43f, knob);
-    drawCircle(0.68f, centerY, jumpRx, jumpRy, jumpBase);
-    drawCircle(0.68f, centerY, jumpRx * 0.72f, jumpRy * 0.72f, jumpInner);
+    drawCircle(knobX, knobY, joystickRx * 0.43f, joystickRy * 0.43f, activeKnob);
+    drawCircle(0.68f, centerY, jumpRx, jumpRy, activeJump);
+    drawCircle(0.68f, centerY, jumpRx * 0.72f, jumpRy * 0.72f, activeJumpInner);
 
     // Top-right reset control. Its white cross is drawn as two simple HUD bars.
     drawCircle(0.84f, 0.80f, 0.075f, 0.075f * aspect, resetBase);
@@ -1602,10 +1612,16 @@ void Renderer::drawTouchControls(float stickX, float stickZ, bool shiftLockEnabl
     const float shiftBase[4] = {0.035f, 0.075f, 0.12f, 0.82f};
     const float shiftOn[4] = {0.10f, 0.54f, 0.88f, 0.96f};
     const float shiftOff[4] = {0.72f, 0.82f, 0.90f, 0.94f};
+    const float winterShiftBase[4] = {0.02f, 0.12f, 0.22f, 0.88f};
+    const float winterShiftOn[4] = {0.12f, 0.75f, 0.96f, 1.f};
+    const float winterShiftOff[4] = {0.70f, 0.88f, 0.98f, 0.96f};
     const float shiftMark[4] = {0.96f, 0.98f, 1.f, 1.f};
     const float shiftDark[4] = {0.04f, 0.10f, 0.16f, 1.f};
-    const float* activeLockColor = shiftLockEnabled ? shiftOn : shiftOff;
-    drawCircle(0.84f, 0.36f, 0.075f, 0.075f * aspect, shiftBase);
+    const float* activeLockColor = shiftLockEnabled
+            ? (christmasEvent ? winterShiftOn : shiftOn)
+            : (christmasEvent ? winterShiftOff : shiftOff);
+    drawCircle(0.84f, 0.36f, 0.075f, 0.075f * aspect,
+               christmasEvent ? winterShiftBase : shiftBase);
     drawCircle(0.84f, 0.385f, 0.025f, 0.025f * aspect, activeLockColor);
     drawCircle(0.84f, 0.385f, 0.014f, 0.014f * aspect, shiftBase);
     drawRect(0.84f, 0.335f, 0.030f, 0.022f * aspect, shiftMark);
