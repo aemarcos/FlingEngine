@@ -88,6 +88,9 @@ struct GameState {
     std::unordered_map<std::string, size_t> remoteIndices;
     std::vector<OfflineBot> offlineBots;
     OfflineMurderState offlineMurder;
+    std::array<bool, 10> christmasGiftFound{};
+    int christmasGiftsCollected = 0;
+    float christmasEventElapsed = 0.f;
 
     bool rendererReady = false;
     bool worldLoaded = false;
@@ -385,7 +388,8 @@ IntentExtras readIntentExtras(android_app* app) {
 
 void addBlock(PhysicsWorld& world, const char* id, const Vec3& center, const Vec3& half,
               const Vec3& color, bool collidable = true,
-              PrimitiveShape shape = PrimitiveShape::Box) {
+              PrimitiveShape shape = PrimitiveShape::Box,
+              WorldMaterial material = WorldMaterial::Solid) {
     Block block;
     block.id = id;
     block.center = center;
@@ -395,6 +399,7 @@ void addBlock(PhysicsWorld& world, const char* id, const Vec3& center, const Vec
     block.crazyCollision = false;
     block.flingForceMultiplier = 1.f;
     block.shape = shape;
+    block.material = material;
     world.addBlock(block);
 }
 
@@ -424,7 +429,207 @@ void setupWorld(PhysicsWorld& world) {
         addBlock(world, "tree_crown", {x, 2.05f, 6.f}, {0.90f, 0.72f, 0.90f}, {0.10f, 0.48f, 0.15f}, false);
     }
 }
- 
+
+void addChristmasPresent(PhysicsWorld& world, int index, const Vec3& center) {
+    const std::string prefix = "christmas_gift_" + std::to_string(index);
+    const Vec3 bodyColors[] = {
+        {0.82f, 0.10f, 0.13f}, {0.08f, 0.48f, 0.22f},
+        {0.95f, 0.62f, 0.10f}, {0.12f, 0.36f, 0.78f}
+    };
+    const Vec3 color = bodyColors[index % 4];
+    const std::string body = prefix + "_body";
+    const std::string ribbonV = prefix + "_ribbon_vertical";
+    const std::string ribbonH = prefix + "_ribbon_horizontal";
+    const std::string bow = prefix + "_bow";
+    addBlock(world, body.c_str(), center, {0.52f, 0.43f, 0.52f},
+             color, false);
+    addBlock(world, ribbonV.c_str(), {center.x, center.y + 0.025f, center.z},
+             {0.11f, 0.46f, 0.54f}, {1.f, 1.f, 1.f}, false,
+             PrimitiveShape::Box, WorldMaterial::Candy);
+    addBlock(world, ribbonH.c_str(), {center.x, center.y + 0.025f, center.z},
+             {0.54f, 0.46f, 0.11f}, {1.f, 1.f, 1.f}, false,
+             PrimitiveShape::Box, WorldMaterial::Candy);
+    addBlock(world, bow.c_str(), {center.x, center.y + 0.51f, center.z},
+             {0.24f, 0.15f, 0.24f}, {1.f, 0.78f, 0.18f}, false,
+             PrimitiveShape::Sphere);
+}
+
+void setupChristmasEventWorld(PhysicsWorld& world) {
+    world.clearBlocks();
+
+    // Snowfield foundation and a glossy frozen plaza with tiled inlays.
+    addBlock(world, "christmas_snow_ground", {0.f, -0.30f, 0.f},
+             {34.f, 0.30f, 34.f}, {1.f, 1.f, 1.f}, true,
+             PrimitiveShape::Box, WorldMaterial::Snow);
+    addBlock(world, "christmas_ice_plaza", {0.f, 0.025f, 0.f},
+             {20.f, 0.025f, 20.f}, {0.82f, 0.94f, 1.f}, false,
+             PrimitiveShape::Box, WorldMaterial::Ice);
+    for (int i = -5; i <= 5; ++i) {
+        const float lane = static_cast<float>(i) * 3.7f;
+        addBlock(world, "christmas_tile_line_x", {lane, 0.054f, 0.f},
+                 {0.026f, 0.006f, 19.f}, {0.68f, 0.86f, 0.98f}, false);
+        addBlock(world, "christmas_tile_line_z", {0.f, 0.055f, lane},
+                 {19.f, 0.006f, 0.026f}, {0.68f, 0.86f, 0.98f}, false);
+    }
+    addBlock(world, "christmas_welcome_pad", {0.f, 0.065f, 17.f},
+             {4.2f, 0.018f, 3.f}, {0.20f, 0.63f, 0.88f}, false,
+             PrimitiveShape::Box, WorldMaterial::Ice);
+
+    // The main Christmas tree: layered foliage, snow caps, baubles and lights.
+    addBlock(world, "christmas_tree_trunk", {0.f, 1.55f, -8.f},
+             {0.52f, 1.55f, 0.52f}, {0.36f, 0.17f, 0.075f}, false,
+             PrimitiveShape::Cylinder, WorldMaterial::Wood);
+    addBlock(world, "christmas_tree_lower", {0.f, 2.45f, -8.f},
+             {2.55f, 1.72f, 2.55f}, {0.045f, 0.35f, 0.15f}, false,
+             PrimitiveShape::Sphere);
+    addBlock(world, "christmas_tree_middle", {0.f, 3.85f, -8.f},
+             {2.02f, 1.50f, 2.02f}, {0.055f, 0.43f, 0.18f}, false,
+             PrimitiveShape::Sphere);
+    addBlock(world, "christmas_tree_upper", {0.f, 5.05f, -8.f},
+             {1.38f, 1.18f, 1.38f}, {0.07f, 0.48f, 0.20f}, false,
+             PrimitiveShape::Sphere);
+    addBlock(world, "christmas_tree_snow_lower", {0.f, 3.42f, -8.f},
+             {2.34f, 0.24f, 2.34f}, {0.91f, 0.97f, 1.f}, false,
+             PrimitiveShape::Sphere);
+    addBlock(world, "christmas_tree_snow_middle", {0.f, 4.72f, -8.f},
+             {1.83f, 0.20f, 1.83f}, {0.93f, 0.98f, 1.f}, false,
+             PrimitiveShape::Sphere);
+    addBlock(world, "christmas_tree_snow_upper", {0.f, 5.72f, -8.f},
+             {1.18f, 0.17f, 1.18f}, {0.96f, 0.99f, 1.f}, false,
+             PrimitiveShape::Sphere);
+    addBlock(world, "christmas_tree_star_core", {0.f, 6.58f, -8.f},
+             {0.34f, 0.34f, 0.34f}, {1.f, 0.78f, 0.15f}, false,
+             PrimitiveShape::Sphere);
+    addBlock(world, "christmas_tree_star_vertical", {0.f, 6.58f, -8.f},
+             {0.16f, 0.62f, 0.14f}, {1.f, 0.82f, 0.20f}, false);
+    addBlock(world, "christmas_tree_star_horizontal", {0.f, 6.58f, -8.f},
+             {0.62f, 0.16f, 0.14f}, {1.f, 0.82f, 0.20f}, false);
+    for (int i = 0; i < 28; ++i) {
+        const float t = static_cast<float>(i) / 27.f;
+        const float angle = t * 18.8495559f;
+        const float y = 1.65f + t * 4.25f;
+        const float radius = 2.25f - t * 1.35f;
+        const float x = std::cos(angle) * radius;
+        const float z = -8.f + std::sin(angle) * radius;
+        const Vec3 lightColor = i % 4 == 0 ? Vec3{1.f, 0.20f, 0.16f}
+                              : i % 4 == 1 ? Vec3{1.f, 0.76f, 0.18f}
+                              : i % 4 == 2 ? Vec3{0.18f, 0.73f, 1.f}
+                                           : Vec3{0.96f, 0.98f, 1.f};
+        const std::string id = "christmas_tree_light_" + std::to_string(i);
+        addBlock(world, id.c_str(), {x, y, z}, {0.13f, 0.13f, 0.13f},
+                 lightColor, false, PrimitiveShape::Sphere);
+    }
+
+    // Gift portal with striped candy-cane pillars and a frozen blue doorway.
+    addBlock(world, "christmas_portal_left", {13.f, 3.15f, -12.f},
+             {0.48f, 3.15f, 0.48f}, {1.f, 1.f, 1.f}, false,
+             PrimitiveShape::Box, WorldMaterial::Candy);
+    addBlock(world, "christmas_portal_right", {21.f, 3.15f, -12.f},
+             {0.48f, 3.15f, 0.48f}, {1.f, 1.f, 1.f}, false,
+             PrimitiveShape::Box, WorldMaterial::Candy);
+    addBlock(world, "christmas_portal_top", {17.f, 6.28f, -12.f},
+             {4.48f, 0.48f, 0.48f}, {1.f, 1.f, 1.f}, false,
+             PrimitiveShape::Box, WorldMaterial::Candy);
+    addBlock(world, "christmas_portal_glow", {17.f, 3.12f, -12.42f},
+             {3.05f, 2.66f, 0.07f}, {0.43f, 0.83f, 1.f}, false,
+             PrimitiveShape::Box, WorldMaterial::Ice);
+    addBlock(world, "christmas_portal_inner_left", {13.9f, 3.1f, -12.54f},
+             {0.10f, 2.75f, 0.08f}, {0.94f, 0.98f, 1.f}, false);
+    addBlock(world, "christmas_portal_inner_right", {20.1f, 3.1f, -12.54f},
+             {0.10f, 2.75f, 0.08f}, {0.94f, 0.98f, 1.f}, false);
+    addBlock(world, "christmas_portal_bow", {17.f, 6.95f, -12.f},
+             {0.75f, 0.33f, 0.25f}, {0.88f, 0.08f, 0.14f}, false,
+             PrimitiveShape::Sphere);
+    addBlock(world, "christmas_portal_bow_left", {16.35f, 6.92f, -12.f},
+             {0.52f, 0.20f, 0.18f}, {0.94f, 0.12f, 0.18f}, false,
+             PrimitiveShape::Sphere);
+    addBlock(world, "christmas_portal_bow_right", {17.65f, 6.92f, -12.f},
+             {0.52f, 0.20f, 0.18f}, {0.94f, 0.12f, 0.18f}, false,
+             PrimitiveShape::Sphere);
+
+    // Snow-covered city facades, warm windows, benches and lanterns.
+    for (int side : {-1, 1}) {
+        const float x = static_cast<float>(side) * 26.f;
+        const std::string building = side < 0 ? "christmas_building_left" : "christmas_building_right";
+        const std::string roof = building + "_roof";
+        addBlock(world, building.c_str(), {x, 3.5f, -9.f},
+                 {4.2f, 3.5f, 5.2f}, {0.82f, 0.87f, 0.94f}, false,
+                 PrimitiveShape::Box, WorldMaterial::Wood);
+        addBlock(world, roof.c_str(), {x, 7.12f, -9.f},
+                 {4.65f, 0.28f, 5.65f}, {1.f, 1.f, 1.f}, false,
+                 PrimitiveShape::Box, WorldMaterial::Snow);
+        for (int row = 0; row < 2; ++row) {
+            for (int col = 0; col < 2; ++col) {
+                const std::string window = building + "_window_" +
+                        std::to_string(row) + "_" + std::to_string(col);
+                addBlock(world, window.c_str(),
+                         {x + (col == 0 ? -1.65f : 1.65f), 2.15f + row * 2.25f, -3.74f},
+                         {0.82f, 0.62f, 0.08f},
+                         row == 0 ? Vec3{1.f, 0.74f, 0.34f} : Vec3{0.35f, 0.78f, 1.f}, false);
+            }
+        }
+    }
+    addBlock(world, "christmas_market_stall", {-18.f, 1.25f, -12.f},
+             {3.2f, 1.25f, 1.5f}, {0.79f, 0.26f, 0.17f}, false,
+             PrimitiveShape::Box, WorldMaterial::Wood);
+    addBlock(world, "christmas_market_snow_roof", {-18.f, 2.70f, -12.f},
+             {3.55f, 0.28f, 1.82f}, {1.f, 1.f, 1.f}, false,
+             PrimitiveShape::Box, WorldMaterial::Snow);
+    addBlock(world, "christmas_market_trim", {-18.f, 1.95f, -10.44f},
+             {3.22f, 0.12f, 0.10f}, {1.f, 1.f, 1.f}, false,
+             PrimitiveShape::Box, WorldMaterial::Candy);
+
+    for (int side : {-1, 1}) {
+        for (int i = 0; i < 3; ++i) {
+            const float x = static_cast<float>(side) * (19.f + i * 3.3f);
+            const float z = 5.f + static_cast<float>(i) * 8.f;
+            const std::string trunk = "christmas_fir_trunk_" + std::to_string(side) + "_" + std::to_string(i);
+            const std::string crown = "christmas_fir_crown_" + std::to_string(side) + "_" + std::to_string(i);
+            const std::string snowCap = "christmas_fir_snow_" + std::to_string(side) + "_" + std::to_string(i);
+            addBlock(world, trunk.c_str(), {x, 1.15f, z}, {0.25f, 1.15f, 0.25f},
+                     {0.34f, 0.16f, 0.07f}, false, PrimitiveShape::Cylinder);
+            addBlock(world, crown.c_str(), {x, 2.45f, z}, {1.15f, 1.45f, 1.15f},
+                     {0.045f, 0.34f, 0.15f}, false, PrimitiveShape::Sphere);
+            addBlock(world, snowCap.c_str(), {x, 3.35f, z}, {0.91f, 0.20f, 0.91f},
+                     {0.91f, 0.97f, 1.f}, false, PrimitiveShape::Sphere);
+        }
+    }
+
+    // Decorated candy-cane markers frame the frozen walkway.
+    for (int side : {-1, 1}) {
+        for (int i = 0; i < 4; ++i) {
+            const float x = static_cast<float>(side) * 8.8f;
+            const float z = 12.f - static_cast<float>(i) * 7.f;
+            const std::string cane = "christmas_candy_cane_" + std::to_string(side) + "_" + std::to_string(i);
+            addBlock(world, cane.c_str(), {x, 1.25f, z}, {0.22f, 1.25f, 0.22f},
+                     {1.f, 1.f, 1.f}, false, PrimitiveShape::Box, WorldMaterial::Candy);
+            const std::string caneTop = cane + "_top";
+            addBlock(world, caneTop.c_str(), {x + static_cast<float>(side) * 0.28f, 2.45f, z},
+                     {0.38f, 0.18f, 0.18f}, {1.f, 1.f, 1.f}, false,
+                     PrimitiveShape::Box, WorldMaterial::Candy);
+        }
+    }
+
+    // Ten collectible presents are spread from the main tree to the outer plaza.
+    const Vec3 giftPositions[10] = {
+        {-15.f, 0.48f, -14.f}, {-8.f, 0.48f, -19.f}, {8.f, 0.48f, -18.f},
+        {15.f, 0.48f, -5.f}, {23.f, 0.48f, 2.f}, {-23.f, 0.48f, 2.f},
+        {-15.f, 0.48f, 17.f}, {0.f, 0.48f, 27.f}, {14.f, 0.48f, 20.f},
+        {-7.f, 0.48f, 8.f}
+    };
+    for (int i = 0; i < 10; ++i) addChristmasPresent(world, i, giftPositions[i]);
+
+    // Small snow mounds and ice ornaments finish the ground-level scenery.
+    for (int i = 0; i < 12; ++i) {
+        const float angle = static_cast<float>(i) * 0.5235988f;
+        const float x = std::cos(angle) * 29.f;
+        const float z = std::sin(angle) * 29.f;
+        const std::string id = "christmas_snow_mound_" + std::to_string(i);
+        addBlock(world, id.c_str(), {x, 0.36f, z}, {1.5f, 0.38f, 1.5f},
+                 {0.91f, 0.97f, 1.f}, false, PrimitiveShape::Sphere);
+    }
+}
+
 Vec3 offlineMurderLobbySpawn() {
     return {-48.f, 0.90f, -9.f};
 }
@@ -541,8 +746,13 @@ void setupOfflineWorld(GameState& gs) {
     gs.offlineMurder = OfflineMurderState{};
     gs.flingSystem.reset();
     gs.flingTutorialStep = -1;
+    gs.christmasGiftFound.fill(false);
+    gs.christmasGiftsCollected = 0;
+    gs.christmasEventElapsed = 0.f;
 
-    if (gs.gameId == "murder-mystery") {
+    if (gs.gameId == "christmas-event-2026") {
+        setupChristmasEventWorld(gs.world);
+    } else if (gs.gameId == "murder-mystery") {
         setupOfflineMurderLobbyWorld(gs.world);
     } else if (gs.gameId == "classic-obby") {
         setupWorld(gs.world);
@@ -658,9 +868,11 @@ void setupOfflineWorld(GameState& gs) {
 
     gs.spawnPosition = gs.gameId == "murder-mystery"
             ? offlineMurderLobbySpawn()
-            : (gs.gameId == "fling-control-training"
+            : (gs.gameId == "christmas-event-2026"
+                    ? Vec3{0.f, 0.90f, 20.f}
+                    : (gs.gameId == "fling-control-training"
                     ? Vec3{0.f, 0.90f, 0.f}
-                    : Vec3{0.f, 0.90f, gs.gameId == "classic-stairs" ? -4.f : -5.f});
+                    : Vec3{0.f, 0.90f, gs.gameId == "classic-stairs" ? -4.f : -5.f}));
     gs.player.resetToSpawn(gs.spawnPosition);
     gs.worldLoaded = true;
     gs.worldLoadFailed = false;
@@ -913,6 +1125,35 @@ void createOfflineBots(GameState& gs) {
     }
 
     LOGI("offline companion AI ready: %d bots", BOT_COUNT);
+}
+
+void updateChristmasEvent(GameState& gs, android_app* app, float dt) {
+    if (!gs.offlineMode || gs.gameId != "christmas-event-2026") return;
+    gs.christmasEventElapsed += std::max(0.f, dt);
+    static const Vec3 giftPositions[10] = {
+        {-15.f, 0.48f, -14.f}, {-8.f, 0.48f, -19.f}, {8.f, 0.48f, -18.f},
+        {15.f, 0.48f, -5.f}, {23.f, 0.48f, 2.f}, {-23.f, 0.48f, 2.f},
+        {-15.f, 0.48f, 17.f}, {0.f, 0.48f, 27.f}, {14.f, 0.48f, 20.f},
+        {-7.f, 0.48f, 8.f}
+    };
+    for (int i = 0; i < 10; ++i) {
+        if (gs.christmasGiftFound[static_cast<size_t>(i)]) continue;
+        const Vec3 delta = giftPositions[i] - gs.player.body.position;
+        if (delta.x * delta.x + delta.z * delta.z > 2.25f || std::fabs(delta.y) > 2.0f) continue;
+        gs.christmasGiftFound[static_cast<size_t>(i)] = true;
+        ++gs.christmasGiftsCollected;
+        const std::string prefix = "christmas_gift_" + std::to_string(i);
+        gs.world.setBlockVisible(prefix + "_body", false);
+        gs.world.setBlockVisible(prefix + "_ribbon_vertical", false);
+        gs.world.setBlockVisible(prefix + "_ribbon_horizontal", false);
+        gs.world.setBlockVisible(prefix + "_bow", false);
+        if (gs.christmasGiftsCollected >= 10) {
+            showJavaChatMessage(app, "Evento completado! Encontraste los 10 regalos.");
+        } else {
+            showJavaChatMessage(app, "Regalo recogido! " +
+                    std::to_string(gs.christmasGiftsCollected) + "/10");
+        }
+    }
 }
 
 void updateOfflineBots(GameState& gs, float dt, android_app* app) {
@@ -2247,7 +2488,11 @@ void android_main(struct android_app* app) {
         if (gs.gameId == "fling-control-training") {
             publishFlingControlTutorialStep(gs, app, 0);
         }
-        showJavaChatMessage(app, "Robad: 10 bots se unieron a tu partida offline.");
+        if (gs.gameId == "christmas-event-2026") {
+            showJavaChatMessage(app, "Bienvenido al Evento de Navidad! Recoge los 10 regalos de la plaza.");
+        } else if (gs.gameId == "murder-mystery") {
+            showJavaChatMessage(app, "Robad: 10 bots se unieron a tu partida offline.");
+        }
         initializeOfflineMurder(gs, app);
         callActivityString(app, "onGameLoadingStatus", "Preparando el mundo sin conexión...");
     } else {
@@ -2490,6 +2735,7 @@ void android_main(struct android_app* app) {
             for (Character& remote : gs.remotePlayers) remote.updateRemoteVisual(dt, gs.world);
         }
         resolveCharacterContacts(gs, dt);
+        updateChristmasEvent(gs, app, dt);
 
         if (gs.player.anim.state() == AnimState::Flinging &&
                 gs.previousAnimState != AnimState::Flinging) {
@@ -2516,7 +2762,10 @@ void android_main(struct android_app* app) {
                                 gs.sheriffShotTimer > 0.f ? &gs.sheriffShotFrom : nullptr,
                                 gs.sheriffShotTimer > 0.f ? &gs.sheriffShotTo : nullptr,
                                 gs.sheriffShotTimer,
-                                gs.camera.shiftLockEnabled());
+                                gs.camera.shiftLockEnabled(),
+                                gs.gameId == "christmas-event-2026",
+                                gs.christmasGiftsCollected,
+                                gs.christmasEventElapsed);
 
         // Avatar thumbnails are rendered on this same thread so the EGL context
         // remains current. Each player's own device uploads its authentic 3D pose.
