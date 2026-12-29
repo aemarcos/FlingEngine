@@ -11,8 +11,8 @@ namespace fling {
 constexpr float kMovingBlockSweepTimePrecisionSeconds = 0.0008f;
 constexpr int kMaximumMovingBlockSweepSamples = 4096;
 
-enum class PrimitiveShape { Box, Sphere, Cylinder };
-enum class WorldMaterial : int { Solid = 0, Snow = 1, Ice = 2, Wood = 3, Candy = 4 };
+enum class PrimitiveShape { Box, Sphere, Cylinder, Cone };
+enum class WorldMaterial : int { Solid = 0, Snow = 1, Ice = 2, Wood = 3, Candy = 4, Stone = 5 };
 
 struct Block {
     Vec3 center{0.f, 0.f, 0.f};
