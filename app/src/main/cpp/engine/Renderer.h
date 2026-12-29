@@ -29,7 +29,8 @@ public:
                      bool shiftLockEnabled = false,
                      bool christmasEvent = false,
                      int christmasGiftsCollected = 0,
-                     float christmasEventElapsed = 0.f);
+                     float christmasEventElapsed = 0.f,
+                     const Vec3* cameraFocusOverride = nullptr);
     bool renderAvatarThumbnail(const Character& avatar, const Vec3& shirtColor,
                                int width, int height, std::vector<uint8_t>& rgba);
 
