@@ -15,6 +15,7 @@ const { updateOrbitPushState } = require('./scripts/orbit-push');
 const nativePhysics = require('./native-physics/bridge');
 const { rollSpeedChance, randomPercentRoll } = require('./scripts/probabilistic-fling');
 const { MIN_FALL_FLING_DISTANCE, classifySpeedLanding, buildSpeedLandingImpulse } = require('./scripts/speed-triggered-fling');
+const { makeFlingControlWorld, buildFlingControlLauncherImpulse } = require('./scripts/fling-control-world');
 const { stepBoat, waterOverlapForBoat, applyBoatCollision, waterDamagesPlayer } = require('./scripts/boat-physics');
 const { stepCar, sampleCarGround, applyCarCollisions, carSeatWorldPosition } = require('./scripts/car-physics');
 const { detonateBomb } = require('./scripts/bomb-physics');
@@ -223,6 +224,7 @@ const httpsRequestWindows = new Map();
 const openAiRequestTimestamps = [];
 
 function makeWorld(kind = 'baseplate') {
+  if (kind === 'fling-control') return makeFlingControlWorld();
   const base = {
     id: 'baseplate', x: 0, y: -0.5, z: 0,
     w: 80, h: 1, d: 80, color: '#4b9652', type: 'base'
@@ -272,6 +274,11 @@ const BUILTIN_GAMES = [
   {
     id: 'classic-stairs', title: 'Escaleras 2008', description: 'Una escalera de bloques con movimiento clásico.',
     owner: 'AEmarcos', builtin: true, world: makeWorld('stairs'), script: CLASSIC_SCRIPT
+  },
+  {
+    id: 'fling-control', title: 'Fling Control',
+    description: 'Sube a la torre, siéntate y cae sobre el cubo XL para salir disparado a gran velocidad.',
+    owner: 'AEmarcos', builtin: true, world: makeWorld('fling-control'), script: CLASSIC_SCRIPT
   }
 ];
 
@@ -6364,7 +6371,7 @@ io.on('connection', (socket) => {
     const now = Date.now();
     if (now - current.lastBounceAt < 900) return;
     const activeWorld = getWorld(game);
-    const pads = (activeWorld.blocks || []).filter((block) => block.type === 'bounce');
+    const pads = (activeWorld.blocks || []).filter((block) => block.type === 'bounce' || block.type === 'fling');
     const touched = pads.find((pad) => {
       const top = pad.y + pad.h / 2;
       return Math.abs(current.x - pad.x) <= pad.w / 2 + 0.7 &&
@@ -6372,6 +6379,18 @@ io.on('connection', (socket) => {
         current.y >= top - 0.4 && current.y <= top + 1.1;
     });
     if (!touched) return;
+    if (touched.type === 'fling') {
+      if (current.dead || current.sitting || current.activeFlingUntil > now) return;
+      current.lastBounceAt = now;
+      current.lastPlayerFlingAt = now;
+      const impulse = buildFlingControlLauncherImpulse(touched, current.id);
+      current.activeFlingUntil = now + impulse.durationMs + 650;
+      current.sitting = false;
+      current.seatId = null;
+      io.to(roomId).emit('physics:fling', impulse);
+      socket.to(roomId).emit('physics:effect', { kind: 'bounce', x: touched.x, y: touched.y, z: touched.z });
+      return;
+    }
     current.lastBounceAt = now;
     socket.emit('physics:bounce', { velocity: 14.5, padId: touched.id });
     socket.to(roomId).emit('physics:effect', { kind: 'bounce', x: touched.x, y: touched.y, z: touched.z });
@@ -6396,7 +6415,7 @@ io.on('connection', (socket) => {
     const activeWorld = getWorld(game);
     const surfaces = [activeWorld.base, ...(activeWorld.blocks || [])].filter(Boolean);
     const hasSupport = surfaces.some((block) => {
-      if (block.type === 'bounce') return false;
+      if (block.type === 'bounce' || block.type === 'fling') return false;
       const top = safeNumber(block.y, -1e9, 1e9, 0) + safeNumber(block.h, 0.01, 1e9, 1) / 2;
       return Math.abs(current.y - top) <= 0.85 &&
         Math.abs(current.x - block.x) <= safeNumber(block.w, 0.01, 1e9, 2) / 2 + 0.9 &&
