@@ -67,6 +67,17 @@ public:
     }
 
     bool tryJump(const PhysicsWorld& world) {
+        if (anim.state() == AnimState::Sitting) {
+            anim.releaseSit();
+            body.orientation.angleRad = 0.f;
+            body.orientation.axis = {0.f, 1.f, 0.f};
+            body.angularVelocity = {};
+            body.velocity.x *= 0.30f;
+            body.velocity.z *= 0.30f;
+            jumpGraceTimer_ = 0.f;
+            body.velocity.y = jumpSpeed * 1.15f;
+            return true;
+        }
         if (anim.isControlLocked() || body.velocity.y > 0.1f) return false;
         float supportTop = 0.f;
         const float feetY = body.position.y - body.height * 0.5f;
@@ -84,7 +95,7 @@ public:
     // Input is buffered and converted into acceleration in update(), avoiding
     // abrupt stops and making keyboard/gamepad/touch input share one path.
     void applyMoveInput(const Vec3& inputDir, float /*dt*/) {
-        if (anim.state() == AnimState::Ragdoll) {
+        if (anim.state() == AnimState::Ragdoll || anim.state() == AnimState::Sitting) {
             moveInput_ = {};
             return;
         }
@@ -134,7 +145,10 @@ public:
             else jumpGraceTimer_ = std::max(0.f, jumpGraceTimer_ - dt);
 
             const AnimState currentState = anim.state();
-            if (currentState == AnimState::Normal || currentState == AnimState::GettingUp) {
+            if (currentState == AnimState::Sitting) {
+                body.velocity.x = approach(body.velocity.x, 0.f, 26.f * dt);
+                body.velocity.z = approach(body.velocity.z, 0.f, 26.f * dt);
+            } else if (currentState == AnimState::Normal || currentState == AnimState::GettingUp) {
                 const bool gettingUp = currentState == AnimState::GettingUp;
                 const float controlSpeed = gettingUp ? walkSpeed * 0.82f : walkSpeed;
                 const float targetX = moveInput_.x * controlSpeed + (grounded ? supportVelocity.x : 0.f);
