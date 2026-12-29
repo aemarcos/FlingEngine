@@ -424,11 +424,21 @@ int main() {
     trainingRotor.center = {0.f, 0.80f, -3.40f};
     trainingRotor.halfExtents = {2.75f, 0.22f, 2.75f};
     trainingWorld.addBlock(trainingRotor);
-    assert(trainingWorld.setBlockMotion("fling_training_rotor", {}, {0.f, 42.f, 0.f}));
+    assert(trainingWorld.setBlockMotion("fling_training_rotor", {}, {0.f, 58.f, 0.f}));
+    Block trainingLaunchCube;
+    trainingLaunchCube.id = "fling_training_launch_cube";
+    trainingLaunchCube.center = {0.f, 1.18f, -4.65f};
+    trainingLaunchCube.halfExtents = {3.40f, 0.24f, 3.50f};
+    trainingWorld.addBlock(trainingLaunchCube);
+    assert(trainingWorld.setBlockMotion("fling_training_launch_cube", {}, {0.f, 58.f, 0.f}));
     Character trainee;
     trainee.resetToSpawn({1.35f, 5.50f, -3.40f});
     trainee.anim.triggerSit();
     FlingSystem traineeFling;
+    traineeFling.maxLinearSpeed = 118.f;
+    traineeFling.maxAngularSpeed = 48.f;
+    traineeFling.impactImpulseScale = 1.52f;
+    traineeFling.minimumImpactKick = 1.2f;
     bool trainingImpactTriggered = false;
     for (int i = 0; i < 180; ++i) {
         if (i == 52) assert(trainingWorld.setBlockCollidable("fling_training_seat", false));
@@ -440,11 +450,16 @@ int main() {
         }
     }
     assert(trainingImpactTriggered);
-    assert(trainee.body.speed() > 55.f);
+    assert(trainee.body.speed() > 100.f);
     assert(trainee.body.angularVelocity.length() > 25.f);
+    assert(trainingWorld.blocks()[2].rotationAngleRad > 0.01f);
+    assert(trainingWorld.blocks()[3].rotationAngleRad > 0.01f);
     assert(trainingWorld.setBlockRotation("fling_training_rotor", {0.f, 1.f, 0.f}, 0.f));
-    assert(trainingWorld.setBlockMotion("fling_training_rotor", {}, {0.f, 42.f, 0.f}));
+    assert(trainingWorld.setBlockMotion("fling_training_rotor", {}, {0.f, 58.f, 0.f}));
+    assert(trainingWorld.setBlockRotation("fling_training_launch_cube", {0.f, 1.f, 0.f}, 0.f));
+    assert(trainingWorld.setBlockMotion("fling_training_launch_cube", {}, {0.f, 58.f, 0.f}));
     assert(std::fabs(trainingWorld.blocks()[2].rotationAngleRad) < 0.001f);
+    assert(std::fabs(trainingWorld.blocks()[3].rotationAngleRad) < 0.001f);
     assert(!trainee.tryJump(trainingWorld));
 
     // Head, torso and arm spheres have stable, distinct collider identifiers.
