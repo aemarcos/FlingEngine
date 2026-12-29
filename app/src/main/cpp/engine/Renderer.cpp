@@ -1169,6 +1169,7 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
                            bool christmasEvent, int christmasGiftsCollected,
                            float christmasEventElapsed,
                            const Vec3* cameraFocusOverride) {
+    (void)christmasGiftsCollected;
     if (display_ == EGL_NO_DISPLAY || surface_ == EGL_NO_SURFACE) return;
     glViewport(0, 0, width_, height_);
     glClearColor(christmasEvent ? 0.58f : 0.48f,
