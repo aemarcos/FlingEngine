@@ -786,8 +786,11 @@ void Renderer::drawDefaultAvatar(const Mat4& root, const Character& character,
         leftArm=-gait*0.62f+idle; rightArm=gait*0.62f-idle;
         leftLeg=gait*0.66f; rightLeg=-gait*0.66f;
         const float jumpPose=character.jumpPoseBlend();
-        leftArm-=0.88f*jumpPose; rightArm-=0.88f*jumpPose;
-        leftLeg-=0.07f*jumpPose; rightLeg-=0.07f*jumpPose;
+        const float jumpArmLift = 2.72f * jumpPose;
+        leftArm -= jumpArmLift;
+        rightArm -= jumpArmLift;
+        leftLeg -= 0.10f * jumpPose;
+        rightLeg -= 0.10f * jumpPose;
         if(state==AnimState::GettingUp){
             const float progress=std::clamp(character.anim.stateTime()/
                 std::max(0.001f,character.anim.getUpDurationSeconds()),0.f,1.f);

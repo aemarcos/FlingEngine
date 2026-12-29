@@ -1162,6 +1162,8 @@ public class MainActivity extends Activity {
                 "Islas estrechas en zigzag y obstáculos rojos.", "0"});
         games.add(new String[]{"obby-precision", "Obby de precisión",
                 "30 plataformas pequeñas con recorrido serpenteante.", "0"});
+        games.add(new String[]{"fling-fan-game", "Fling Fan Game",
+                "Torre vertical de clases arcoíris, plataformas estrechas, checkpoints y físicas Fling reales.", "0"});
         games.add(new String[]{"fling-control-training", "Academia Fling Control",
                 "Entrenamiento offline guiado: aprende a dirigir el avatar durante un Fling y aterriza en la zona verde.", "0"});
         games.add(new String[]{"murder-mystery", "Murder Mystery",

@@ -111,7 +111,7 @@ assert.match(nativeMain, /horizontalWalkSpeed > 0\.25f/);
 assert.match(nativeMain, /callActivityVoid\(app, shouldPlayWalkingSound \? "startWalkingSound" : "stopWalkingSound"\)/);
 assert.match(nativeMain, /frameIntervalMs = gs\.graphicsQuality == 0 \? 33 : \(gs\.graphicsQuality == 1 \? 25 : 16\)/);
 assert.match(nativeMain, /APP_CMD_GAINED_FOCUS/);
-for (const gameId of ['obby-tower', 'obby-lava', 'obby-precision', 'avatar-house']) {
+for (const gameId of ['obby-tower', 'obby-lava', 'obby-precision', 'avatar-house', 'fling-fan-game']) {
   assert.ok(nativeMain.includes('"'+gameId+'"'), 'native offline world missing: '+gameId);
 }
 
@@ -157,6 +157,10 @@ assert.match(character, /remoteFlingSystem_\.update\(body, anim, world, dt, prev
 assert.match(character, /if \(!anim\.isPhysicsDriven\(\)\) body\.velocity = \{\}/);
 assert.match(character, /applyUprightStabilizer\(dt, offlineMode, world\)/);
 assert.match(character, /setCameraFacing/);
+assert.match(character, /groundedForPose/);
+assert.match(character, /gaitBlend_ = approach\(gaitBlend_, gaitTarget,[\\s\\S]*?28\.f \* dt\)/);
+assert.match(character, /updateJumpPoseBlend\(dt, !groundedForPose && !snappedToSupport\)/);
+assert.match(renderer, /jumpArmLift = 2\.72f \* jumpPose/);
 assert.match(character, /flingControlEnabled_/);
 assert.match(character, /AnimState::GettingUp/);
 assert.match(character, /state == AnimState::Flinging/);
@@ -207,6 +211,13 @@ assert.match(camera, /characterFacingYawRadians/);
 
 const home = read('app/src/main/java/com/flingengine/game/MainActivity.java');
 assert.match(home, /"fling-control-training",\s*"Academia Fling Control"/);
+assert.match(home, /"fling-fan-game",\s*"Fling Fan Game"/);
+assert.match(nativeMain, /setupFlingFanGameWorld\(gs\.world\)/);
+assert.match(nativeMain, /fling_fan_class_platform_/);
+assert.match(nativeMain, /fling_fan_moving_fling_bar_/);
+assert.match(nativeMain, /updateFlingFanGame\(gs, app\)/);
+assert.match(nativeMain, /onFlingFanClassUpdate/);
+assert.match(home, /Torre vertical de clases arcoíris/);
 assert.match(home, /new RobadAvatar3DPreviewView\(this\)/);
 assert.doesNotMatch(home, /new RobadAvatarPreviewView\(this\)/);
 const preview3d = read('app/src/main/java/com/flingengine/game/RobadAvatar3DPreviewView.java');

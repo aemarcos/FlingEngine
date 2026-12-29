@@ -48,6 +48,11 @@ assert.doesNotMatch(rendererHeader, /drawChristmasEventHud/,
 assert.match(camera, /void setCinematicPose\(/);
 
 assert.match(java, /buildChristmasEventOverlay\(\)/);
+assert.match(java, /overlayDialog\.setContentView\(overlayRoot\)/);
+assert.match(java, /FLAG_NOT_TOUCHABLE/);
+assert.match(java, /onChristmasGiftHudProgress\("0"\)/);
+assert.match(java, /onFlingFanClassUpdate\(String encodedProgress\)/);
+assert.match(java, /buildFlingFanGameOverlay\(\)/);
 assert.match(java, /onChristmasGiftHudProgress\(String encodedCount\)/);
 assert.match(java, /onChristmasCutsceneMessage\(String message\)/);
 assert.match(java, /CHRISTMAS_GIFT_HUD_IMAGE_WEBP/);
@@ -55,4 +60,4 @@ assert.match(java, /BitmapFactory\.decodeByteArray/);
 assert.match(java, /setContentDescription/);
 assert.match(java, /recogido/);
 
-console.log('Robad Christmas story cutscenes, camera restoration, moving gifts, Santa sleigh, player house and Android gift HUD checks passed.');
+console.log('Robad Christmas story, visible Android overlay, Fling Fan HUD, tower classes, jump pose and player house checks passed.');

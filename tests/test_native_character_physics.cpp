@@ -32,6 +32,30 @@ int main() {
     assert(jumpAnimation.jumpPoseBlend() > firstJumpBlend);
     assert(jumpAnimation.jumpPoseBlend() <= 1.f);
 
+    // Jump suspends the walk cycle, raises both arms, and restores gait after landing.
+    PhysicsWorld jumpMovementWorld;
+    Block jumpMovementFloor;
+    jumpMovementFloor.center = {0.f, -0.25f, 0.f};
+    jumpMovementFloor.halfExtents = {20.f, 0.25f, 20.f};
+    jumpMovementWorld.addBlock(jumpMovementFloor);
+    Character jumpMovement;
+    jumpMovement.resetToSpawn({0.f, 0.90f, 0.f});
+    FlingSystem jumpMovementFling;
+    jumpMovement.applyMoveInput({0.f, 0.f, 1.f}, 1.f / 60.f);
+    for (int frame = 0; frame < 36; ++frame)
+        jumpMovement.update(jumpMovementFling, jumpMovementWorld, 1.f / 60.f, true);
+    const float walkBlendBeforeJump = jumpMovement.moveBlend();
+    assert(walkBlendBeforeJump > 0.45f);
+    assert(jumpMovement.tryJump(jumpMovementWorld));
+    for (int frame = 0; frame < 12; ++frame)
+        jumpMovement.update(jumpMovementFling, jumpMovementWorld, 1.f / 60.f, true);
+    assert(jumpMovement.jumpPoseBlend() > 0.45f);
+    assert(jumpMovement.moveBlend() < walkBlendBeforeJump * 0.30f);
+    for (int frame = 0; frame < 100; ++frame)
+        jumpMovement.update(jumpMovementFling, jumpMovementWorld, 1.f / 60.f, true);
+    assert(jumpMovement.jumpPoseBlend() < 0.12f);
+    assert(jumpMovement.moveBlend() > 0.35f);
+
     Character chatBubble;
     chatBubble.resetToSpawn({0.f, 0.90f, 0.f});
     chatBubble.setChatBubble("Hola, jugador!");
