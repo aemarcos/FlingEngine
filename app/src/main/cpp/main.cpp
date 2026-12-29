@@ -1142,6 +1142,13 @@ void setupOfflineMurderMap(PhysicsWorld& world, int mapIndex) {
 }
 
 
+void configureFlingControlTrainingPhysics(FlingSystem& fling) {
+    fling.maxLinearSpeed = 118.f;
+    fling.maxAngularSpeed = 48.f;
+    fling.impactImpulseScale = 1.52f;
+    fling.minimumImpactKick = 1.2f;
+}
+
 void setupFlingControlTrainingWorld(PhysicsWorld& world) {
     const Vec3 wall{0.12f, 0.19f, 0.29f};
     addBlock(world, "fling_training_floor", {0.f, -0.45f, 0.f},
@@ -1166,18 +1173,23 @@ void setupFlingControlTrainingWorld(PhysicsWorld& world) {
     addBlock(world, "fling_training_seat_arm_right", {2.30f, 4.85f, -3.40f},
              {0.14f, 0.42f, 0.78f}, {0.12f, 0.42f, 0.82f}, false);
 
-    addBlock(world, "fling_training_rotor", {0.f, 0.80f, -3.40f},
-             {2.75f, 0.22f, 2.75f}, {0.13f, 0.19f, 0.27f},
+    addBlock(world, "fling_training_rotor", {0.f, 0.88f, -3.40f},
+             {3.45f, 0.28f, 3.45f}, {0.13f, 0.19f, 0.27f},
              true, PrimitiveShape::Cylinder);
-    world.setBlockMotion("fling_training_rotor", {}, {0.f, 42.f, 0.f});
-    addBlock(world, "fling_training_rotor_blade_x", {0.f, 1.06f, -3.40f},
-             {2.75f, 0.08f, 0.20f}, {1.00f, 0.25f, 0.075f}, false);
-    addBlock(world, "fling_training_rotor_blade_z", {0.f, 1.06f, -3.40f},
-             {0.20f, 0.08f, 2.75f}, {1.00f, 0.57f, 0.12f}, false);
-    world.setBlockMotion("fling_training_rotor_blade_x", {}, {0.f, 42.f, 0.f});
-    world.setBlockMotion("fling_training_rotor_blade_z", {}, {0.f, 42.f, 0.f});
-    addBlock(world, "fling_training_rotor_hub", {0.f, 1.06f, -3.40f},
-             {0.52f, 0.18f, 0.52f}, {0.95f, 0.78f, 0.16f}, false,
+    world.setBlockMotion("fling_training_rotor", {}, {0.f, 58.f, 0.f});
+    // A much larger collidable launch cube extends farther forward (-Z).
+    // Its angular surface speed is transferred into the Bacon avatar on impact.
+    addBlock(world, "fling_training_launch_cube", {0.f, 1.18f, -4.65f},
+             {3.40f, 0.24f, 3.50f}, {1.00f, 0.22f, 0.055f}, true);
+    world.setBlockMotion("fling_training_launch_cube", {}, {0.f, 58.f, 0.f});
+    addBlock(world, "fling_training_rotor_blade_x", {0.f, 1.48f, -4.65f},
+             {3.40f, 0.12f, 0.26f}, {1.00f, 0.25f, 0.075f}, false);
+    addBlock(world, "fling_training_rotor_blade_z", {0.f, 1.48f, -5.10f},
+             {0.26f, 0.12f, 4.00f}, {1.00f, 0.57f, 0.12f}, false);
+    world.setBlockMotion("fling_training_rotor_blade_x", {}, {0.f, 58.f, 0.f});
+    world.setBlockMotion("fling_training_rotor_blade_z", {}, {0.f, 58.f, 0.f});
+    addBlock(world, "fling_training_rotor_hub", {0.f, 1.48f, -4.65f},
+             {0.62f, 0.20f, 0.62f}, {0.95f, 0.78f, 0.16f}, false,
              PrimitiveShape::Cylinder);
     addBlock(world, "fling_training_rotor_pedestal", {0.f, 0.20f, -3.40f},
              {0.58f, 0.38f, 0.58f}, {0.12f, 0.35f, 0.55f}, false);
@@ -1202,6 +1214,7 @@ void setupOfflineWorld(GameState& gs) {
     gs.christmasCameraFocus = {};
     gs.christmasHudLastPublished = -1;
     if (gs.gameId == "fling-control-training") {
+        configureFlingControlTrainingPhysics(gs.flingSystem);
         setupFlingControlTrainingWorld(gs.world);
     } else if (gs.gameId == "christmas-event-2026") {
         setupChristmasEventWorld(gs.world);
@@ -1349,7 +1362,7 @@ void publishFlingControlTutorialStep(GameState& gs, android_app* app, int step) 
     };
     static const char* instructions[] = {
         "Empiezas sentado en el bloque azul dentro de la arena cerrada. El asiento se retira y caerás hacia el rotor naranja.",
-        "El rotor gira a 42 rad/s, más rápido que el giro normal de Fling. Su velocidad de contacto se transfiere al avatar mediante la física real.",
+        "El rotor grande gira a 58 rad/s. El cubo naranja es más ancho y largo hacia delante; su velocidad de contacto te lanza a gran velocidad.",
         "El impacto te lanza. Las paredes y el techo mantienen el Fling dentro de la arena; usa el joystick para dirigir el cuerpo.",
         "Cuando termine el Fling quedarás sentado. Pulsa SALTAR para levantarte y recuperar el control.",
         "Ya te levantaste. Pulsa RESET para repetir el ciclo de asiento, caída, giro y lanzamiento."
@@ -1363,16 +1376,19 @@ void resetFlingControlTraining(GameState& gs, android_app* app) {
     gs.player.resetToSpawn(gs.spawnPosition);
     gs.player.anim.triggerSit();
     gs.flingSystem.reset();
+    configureFlingControlTrainingPhysics(gs.flingSystem);
     gs.world.setBlockPosition("fling_training_seat", {1.35f, 4.40f, -3.40f});
     gs.world.setBlockVisible("fling_training_seat", true);
     gs.world.setBlockCollidable("fling_training_seat", true);
     gs.world.setBlockMotion("fling_training_seat", {});
     gs.world.setBlockRotation("fling_training_rotor", {0.f, 1.f, 0.f}, 0.f);
-    gs.world.setBlockMotion("fling_training_rotor", {}, {0.f, 42.f, 0.f});
+    gs.world.setBlockMotion("fling_training_rotor", {}, {0.f, 58.f, 0.f});
+    gs.world.setBlockRotation("fling_training_launch_cube", {0.f, 1.f, 0.f}, 0.f);
+    gs.world.setBlockMotion("fling_training_launch_cube", {}, {0.f, 58.f, 0.f});
     gs.world.setBlockRotation("fling_training_rotor_blade_x", {0.f, 1.f, 0.f}, 0.f);
     gs.world.setBlockRotation("fling_training_rotor_blade_z", {0.f, 1.f, 0.f}, 0.f);
-    gs.world.setBlockMotion("fling_training_rotor_blade_x", {}, {0.f, 42.f, 0.f});
-    gs.world.setBlockMotion("fling_training_rotor_blade_z", {}, {0.f, 42.f, 0.f});
+    gs.world.setBlockMotion("fling_training_rotor_blade_x", {}, {0.f, 58.f, 0.f});
+    gs.world.setBlockMotion("fling_training_rotor_blade_z", {}, {0.f, 58.f, 0.f});
     gs.flingTrainingSeatTimer = 0.f;
     gs.flingTrainingSeatDropped = false;
     gs.flingTrainingSawFling = false;
