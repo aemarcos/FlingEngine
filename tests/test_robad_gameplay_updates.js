@@ -183,6 +183,7 @@ assert.match(nativeMain, /isJumpTap/);
 assert.match(character, /findSupportHeightBelow/);
 
 
+const home = read('app/src/main/java/com/flingengine/game/MainActivity.java');
 const flingControl = read('app/src/main/cpp/main.cpp');
 assert.match(flingControl, /setupFlingControlTrainingWorld\(gs\.world\)/);
 assert.match(flingControl, /fling_training_seat/);
