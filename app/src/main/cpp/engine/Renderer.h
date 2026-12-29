@@ -43,7 +43,7 @@ private:
     std::string lastError_;
 
     Shader shader_;
-    std::array<GLuint, 5> christmasMaterialTextures_{};
+    std::array<GLuint, 8> christmasMaterialTextures_{};
     GLint materialStyleLoc_ = -1;
     GLint materialTextureLoc_ = -1;
     GLint textureRepeatLoc_ = -1;
