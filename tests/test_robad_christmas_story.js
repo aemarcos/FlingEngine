@@ -50,6 +50,7 @@ assert.match(java, /buildChristmasEventOverlay\(\)/);
 assert.match(java, /onChristmasGiftHudProgress\(String encodedCount\)/);
 assert.match(java, /onChristmasCutsceneMessage\(String message\)/);
 assert.match(java, /RECUPERA LOS REGALOS/);
-assert.match(java, /Regalo .*recogido/);
+assert.match(java, /setContentDescription/);
+assert.match(java, /recogido/);
 
 console.log('Robad Christmas story cutscenes, camera restoration, moving gifts, Santa sleigh, player house and Android gift HUD checks passed.');
