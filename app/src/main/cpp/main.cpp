@@ -1584,7 +1584,7 @@ void updateChristmasEvent(GameState& gs, android_app* app, float dt) {
             if (gs.christmasStoryStageTimer >= 4.25f) {
                 gs.christmasStoryStage = ChristmasStoryStage::GiftsFalling;
                 gs.christmasStoryStageTimer = 0.f;
-                notifyMessage("¡Ay, no! ¡Los regalos se cayeron del trineo! Tenemos que conseguirlos.");
+                notifyMessage("¡Oh, no! ¡Se me cayeron los regalos!",);
                 moveSantaSleigh(gs.world, santaCruise);
             }
             break;
@@ -1619,7 +1619,7 @@ void updateChristmasEvent(GameState& gs, android_app* app, float dt) {
                 gs.christmasCameraFocus = gs.player.body.position;
                 gs.camera.setCinematicPose(-0.68f, 0.30f, 8.8f);
                 setHud(0);
-                notifyMessage("¡Ay, no! ¡Tenemos que recoger los regalos para Santa!");
+                notifyMessage("¡Ay, no! ¡Tenemos que conseguir los regalos para Santa!");
             }
             break;
         }
@@ -1674,12 +1674,23 @@ void updateChristmasEvent(GameState& gs, android_app* app, float dt) {
             constexpr float walkDuration = 6.2f;
             const float t = smooth(gs.christmasStoryStageTimer / walkDuration);
             const Vec3 meetingPoint{0.f, 0.90f, -1.8f};
-            gs.player.body.position = {
+            const Vec3 desiredPosition{
                 lerp(gs.christmasDeliveryStart.x, meetingPoint.x, t),
                 0.90f,
                 lerp(gs.christmasDeliveryStart.z, meetingPoint.z, t)
             };
+            Vec3 walkDirection = desiredPosition - gs.player.body.position;
+            walkDirection.y = 0.f;
+            if (walkDirection.length() > 0.01f) {
+                walkDirection = walkDirection.normalized();
+                gs.player.applyMoveInput(walkDirection, safeDt);
+                // Advance the normal gait animation, then pin the body to the
+                // cinematic path so the walk cannot collide or drift.
+                gs.player.update(gs.flingSystem, gs.world, safeDt, true);
+            }
+            gs.player.body.position = desiredPosition;
             gs.player.body.velocity = {};
+            gs.player.applyMoveInput({}, safeDt);
             gs.player.facingYaw = std::atan2(0.f - gs.player.body.position.x,
                                              -8.f - gs.player.body.position.z);
             const float descent = smooth(gs.christmasStoryStageTimer / 4.0f);
