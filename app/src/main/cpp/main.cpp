@@ -1569,6 +1569,14 @@ void updateChristmasEvent(GameState& gs, android_app* app, float dt) {
         gs.christmasHudLastPublished = count;
         callActivityString(app, "onChristmasGiftHudProgress", std::to_string(count));
     };
+    auto keepPlayerStill = [&]() {
+        const Vec3 heldPosition = gs.player.body.position;
+        gs.player.applyMoveInput({}, safeDt);
+        gs.player.update(gs.flingSystem, gs.world, safeDt, true);
+        gs.player.body.position = heldPosition;
+        gs.player.body.velocity = {};
+        gs.player.applyMoveInput({}, safeDt);
+    };
 
     switch (gs.christmasStoryStage) {
         case ChristmasStoryStage::SantaArrival: {
@@ -1624,6 +1632,7 @@ void updateChristmasEvent(GameState& gs, android_app* app, float dt) {
             break;
         }
         case ChristmasStoryStage::PlayerReaction:
+            keepPlayerStill();
             gs.christmasCameraFocus = gs.player.body.position;
             if (gs.christmasStoryStageTimer >= 2.8f) {
                 gs.christmasStoryStage = ChristmasStoryStage::Collecting;
@@ -1717,6 +1726,7 @@ void updateChristmasEvent(GameState& gs, android_app* app, float dt) {
         }
 
         case ChristmasStoryStage::GiftReturn: {
+            keepPlayerStill();
             constexpr float returnDuration = 2.85f;
             const float t = smooth(gs.christmasStoryStageTimer / returnDuration);
             Vec3 groupCenter{};
@@ -1751,6 +1761,7 @@ void updateChristmasEvent(GameState& gs, android_app* app, float dt) {
         }
 
         case ChristmasStoryStage::SantaThanks:
+            keepPlayerStill();
             gs.christmasCameraFocus = {0.f, 10.8f, -8.f};
             if (gs.christmasStoryStageTimer >= 3.2f) {
                 gs.christmasStoryStage = ChristmasStoryStage::Complete;
