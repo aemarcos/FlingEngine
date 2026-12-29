@@ -12,7 +12,7 @@ constexpr float kMovingBlockSweepTimePrecisionSeconds = 0.0008f;
 constexpr int kMaximumMovingBlockSweepSamples = 4096;
 
 enum class PrimitiveShape { Box, Sphere, Cylinder, Cone };
-enum class WorldMaterial : int { Solid = 0, Snow = 1, Ice = 2, Wood = 3, Candy = 4, Stone = 5 };
+enum class WorldMaterial : int { Solid = 0, Snow = 1, Ice = 2, Wood = 3, Candy = 4, Stone = 5, WoodPlanks = 6, RoofShingle = 7, Brick = 8 };
 
 struct Block {
     Vec3 center{0.f, 0.f, 0.f};
