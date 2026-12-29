@@ -822,6 +822,9 @@ public class GameNativeActivity extends NativeActivity {
     }
 
     /** Android overlay artwork replaces the former gift HUD drawn by OpenGL. */
+    private static final String CHRISTMAS_GIFT_HUD_IMAGE_WEBP =
+            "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";
+
     private void buildChristmasEventOverlay() {
         christmasHudRoot = new FrameLayout(this);
         christmasHudRoot.setClipChildren(false);
@@ -830,56 +833,46 @@ public class GameNativeActivity extends NativeActivity {
         christmasHudRoot.setFocusable(false);
         christmasHudRoot.setVisibility(View.GONE);
 
-        LinearLayout banner = new LinearLayout(this);
-        banner.setOrientation(LinearLayout.VERTICAL);
-        banner.setGravity(Gravity.CENTER);
-        banner.setPadding(dp(9), dp(7), dp(9), dp(7));
-        banner.setBackground(festivePanel(0xF42CBAF4, 0xF20C4D9F, 0xFFB8F2FF));
-        banner.setElevation(dp(8));
-
-        TextView title = new TextView(this);
-        title.setText("🎁  RECUPERA LOS REGALOS  🎁");
-        title.setTextColor(Color.WHITE);
-        title.setTextSize(15);
-        title.setGravity(Gravity.CENTER);
-        title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        title.setShadowLayer(dp(3), 0f, dp(2), 0xCC04335F);
-        banner.addView(title, new LinearLayout.LayoutParams(-1, -2));
-
-        TextView subtitle = new TextView(this);
-        subtitle.setText("AYUDA A SANTA");
-        subtitle.setTextColor(0xFFFFE8A5);
-        subtitle.setTextSize(9);
-        subtitle.setGravity(Gravity.CENTER);
-        subtitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        subtitle.setPadding(0, dp(1), 0, dp(5));
-        banner.addView(subtitle, new LinearLayout.LayoutParams(-1, -2));
+        byte[] artBytes = Base64.decode(CHRISTMAS_GIFT_HUD_IMAGE_WEBP, Base64.DEFAULT);
+        Bitmap artBitmap = BitmapFactory.decodeByteArray(artBytes, 0, artBytes.length);
+        FrameLayout banner = new FrameLayout(this);
+        ImageView bannerArtwork = new ImageView(this);
+        bannerArtwork.setImageBitmap(artBitmap);
+        bannerArtwork.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        banner.addView(bannerArtwork, new FrameLayout.LayoutParams(-1, -1));
 
         christmasGiftSlots = new LinearLayout(this);
         christmasGiftSlots.setOrientation(LinearLayout.HORIZONTAL);
         christmasGiftSlots.setGravity(Gravity.CENTER);
         for (int i = 0; i < 10; i++) {
             TextView slot = new TextView(this);
-            slot.setText("🎁");
-            slot.setTextSize(13);
+            slot.setText("");
+            slot.setTextSize(14);
             slot.setGravity(Gravity.CENTER);
-            slot.setTextColor(Color.WHITE);
-            slot.setBackground(festivePanel(0xFF1762A7, 0xFF07386F, 0xFF77DDFB));
+            slot.setTextColor(0xFFFFE88C);
+            slot.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+            slot.setBackgroundColor(Color.TRANSPARENT);
+            slot.setShadowLayer(dp(2), 0f, dp(1), 0xCC72420C);
             slot.setContentDescription("Regalo " + (i + 1) + " pendiente");
-            LinearLayout.LayoutParams slotParams = new LinearLayout.LayoutParams(0, dp(34), 1f);
+            LinearLayout.LayoutParams slotParams = new LinearLayout.LayoutParams(0, dp(23), 1f);
             slotParams.leftMargin = dp(1);
             slotParams.rightMargin = dp(1);
             christmasGiftSlots.addView(slot, slotParams);
             christmasSlotViews.add(slot);
         }
-        banner.addView(christmasGiftSlots, new LinearLayout.LayoutParams(-1, dp(35)));
+        FrameLayout.LayoutParams slotsParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(23), Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        slotsParams.leftMargin = dp(45);
+        slotsParams.rightMargin = dp(45);
+        slotsParams.bottomMargin = dp(5);
+        banner.addView(christmasGiftSlots, slotsParams);
+        banner.setElevation(dp(8));
 
         FrameLayout.LayoutParams bannerParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
-                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        bannerParams.leftMargin = dp(7);
-        bannerParams.rightMargin = dp(7);
-        bannerParams.topMargin = dp(7);
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(112), Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        bannerParams.leftMargin = dp(5);
+        bannerParams.rightMargin = dp(5);
+        bannerParams.topMargin = dp(4);
         christmasHudRoot.addView(banner, bannerParams);
 
         FrameLayout counter = new FrameLayout(this);
@@ -977,11 +970,8 @@ public class GameNativeActivity extends NativeActivity {
             for (int i = 0; i < christmasSlotViews.size(); i++) {
                 TextView slot = christmasSlotViews.get(i);
                 boolean collected = i < progress;
-                slot.setText(collected ? "✨" : "🎁");
-                slot.setBackground(festivePanel(
-                        collected ? 0xFFFFCF54 : 0xFF1762A7,
-                        collected ? 0xFFD57A12 : 0xFF07386F,
-                        collected ? 0xFFFFF1B4 : 0xFF77DDFB));
+                slot.setText(collected ? "✓" : "");
+                slot.setTextColor(0xFFFFE88C);
                 slot.setContentDescription("Regalo " + (i + 1) +
                         (collected ? " recogido" : " pendiente"));
             }
