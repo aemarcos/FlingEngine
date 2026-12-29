@@ -52,6 +52,7 @@ uniform sampler2D uMaterialTexture;
 uniform int uMaterialStyle;
 uniform float uTextureRepeat;
 uniform int uCartoonStyle;
+uniform float uCartoonTime;
 uniform float uUseVertexColor;
 uniform vec3 uCameraPos;
 out vec4 fragColor;
@@ -113,7 +114,13 @@ void main() {
         float rim = pow(1.0 - nDotV, 2.6);
         vec3 toonBase = albedo * (0.58 + toonBand * 0.62);
         vec3 coolRim = vec3(0.12, 0.28, 0.38) * rim * 0.22;
-        linearColor = toonBase + coolRim;
+        float brightest = max(sourceColor.r, max(sourceColor.g, sourceColor.b));
+        float darkest = min(sourceColor.r, min(sourceColor.g, sourceColor.b));
+        float ornamentMask = smoothstep(0.12, 0.42, brightest - darkest) *
+                             smoothstep(0.45, 0.88, brightest);
+        float twinkle = 0.90 + 0.10 * sin(uCartoonTime * 4.4 +
+                            vWorldPos.x * 1.3 + vWorldPos.y * 2.1 + vWorldPos.z);
+        linearColor = (toonBase + coolRim) * (1.0 + ornamentMask * (twinkle - 0.90));
     }
 
     // ACES-like filmic mapping preserves detail in bright yellow/blue avatar parts.
@@ -140,6 +147,7 @@ uniform sampler2D uMaterialTexture;
 uniform int uMaterialStyle;
 uniform float uTextureRepeat;
 uniform int uCartoonStyle;
+uniform float uCartoonTime;
 uniform float uUseVertexColor;
 uniform vec3 uCameraPos;
 out vec4 fragColor;
@@ -152,8 +160,15 @@ void main() {
     float toonBand = diffuse > 0.70 ? 1.0 : (diffuse > 0.25 ? 0.78 : 0.58);
     vec3 viewDirection = normalize(uCameraPos - vWorldPos);
     float rim = pow(1.0 - max(dot(normal, viewDirection), 0.0), 2.4);
-    vec3 cartoonColor = sourceColor * (0.58 + toonBand * 0.62)
-                      + vec3(0.12, 0.28, 0.38) * rim * 0.14;
+    float brightest = max(sourceColor.r, max(sourceColor.g, sourceColor.b));
+    float darkest = min(sourceColor.r, min(sourceColor.g, sourceColor.b));
+    float ornamentMask = smoothstep(0.12, 0.42, brightest - darkest) *
+                         smoothstep(0.45, 0.88, brightest);
+    float twinkle = 0.90 + 0.10 * sin(uCartoonTime * 4.4 +
+                        vWorldPos.x * 1.3 + vWorldPos.y * 2.1 + vWorldPos.z);
+    vec3 cartoonColor = (sourceColor * (0.58 + toonBand * 0.62)
+                      + vec3(0.12, 0.28, 0.38) * rim * 0.14)
+                      * (1.0 + ornamentMask * (twinkle - 0.90));
     vec3 color = uCartoonStyle == 1 ? cartoonColor : sourceColor * (0.48 + diffuse * 0.72);
     float distanceToCamera = distance(uCameraPos, vWorldPos);
     float fog = uCartoonStyle == 1
@@ -493,6 +508,7 @@ bool Renderer::init(ANativeWindow* window, int graphicsQuality) {
     materialTextureLoc_ = shader_.uniformLocation("uMaterialTexture");
     textureRepeatLoc_ = shader_.uniformLocation("uTextureRepeat");
     cartoonStyleLoc_ = shader_.uniformLocation("uCartoonStyle");
+    cartoonTimeLoc_ = shader_.uniformLocation("uCartoonTime");
     createChristmasMaterialTextures();
     boxMesh_.create();
     sphereMesh_.create();
@@ -1078,6 +1094,7 @@ bool Renderer::renderAvatarThumbnail(const Character& avatar, const Vec3& shirtC
     shader_.use();
     glUniform1i(materialStyleLoc_, 0);
     glUniform1i(cartoonStyleLoc_, 0);
+    glUniform1f(cartoonTimeLoc_, 0.f);
     shader_.setMat4("uView", currentView_.m);
     shader_.setMat4("uProj", currentProjection_.m);
     shader_.setVec3("uCameraPos", cameraPosition.x, cameraPosition.y, cameraPosition.z);
@@ -1121,6 +1138,7 @@ void Renderer::renderFrame(const PhysicsWorld& world, const Character& character
     shader_.use();
     glUniform1f(shader_.uniformLocation("uUseVertexColor"), 0.f);
     glUniform1i(cartoonStyleLoc_, christmasEvent ? 1 : 0);
+    glUniform1f(cartoonTimeLoc_, christmasEvent ? christmasEventElapsed : 0.f);
     glUniform1i(materialTextureLoc_, 0);
     Camera cam = camera;
     cam.aspect = height_ > 0 ? static_cast<float>(width_) / static_cast<float>(height_) : 1.f;
@@ -1652,6 +1670,7 @@ void Renderer::shutdown() {
     christmasMaterialTextures_ = {};
     materialStyleLoc_ = materialTextureLoc_ = textureRepeatLoc_ = -1;
     cartoonStyleLoc_ = -1;
+    cartoonTimeLoc_ = -1;
     uiColorLoc_ = faceModelLoc_ = faceViewLoc_ = faceProjLoc_ = faceSamplerLoc_ = -1;
     faceTexturePixels_.clear();
     faceTextureWidth_ = faceTextureHeight_ = 0;
