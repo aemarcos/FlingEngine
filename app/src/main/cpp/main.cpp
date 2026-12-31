@@ -2197,7 +2197,7 @@ void applyNativeGameWorld(GameState& gs, const std::string& payload, android_app
             }
             continue;
         }
-        if (fields.size() != 11) continue;
+        if (fields.size() != 11 && fields.size() != 12) continue;
         PrimitiveShape shape = PrimitiveShape::Box;
         if (fields[0] == "SPHERE") shape = PrimitiveShape::Sphere;
         else if (fields[0] == "CYLINDER") shape = PrimitiveShape::Cylinder;
@@ -2217,6 +2217,11 @@ void applyNativeGameWorld(GameState& gs, const std::string& payload, android_app
                        std::max(0.f, std::min(1.f, values[7])),
                        std::max(0.f, std::min(1.f, values[8]))};
         block.collidable = values[9] >= 0.5f;
+        if (fields.size() == 12) {
+            float climbable = 0.f;
+            if (!parseNativeFloat(fields[11], climbable)) continue;
+            block.climbable = climbable >= 0.5f;
+        }
         block.shape = shape;
         block.crazyCollision = false;
         block.flingForceMultiplier = 1.f;
