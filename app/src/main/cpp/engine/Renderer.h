@@ -71,7 +71,7 @@ private:
     GLuint defaultAvatarVbo_ = 0;
     GLuint defaultAvatarEbo_ = 0;
     GLsizei defaultAvatarIndexCount_ = 0;
-    struct AvatarPartRange { GLsizei firstIndex = 0; GLsizei indexCount = 0; Vec3 pivot{}; };
+    struct AvatarPartRange { GLsizei firstIndex = 0; GLsizei indexCount = 0; Vec3 pivot{}; std::array<float, 4> pivotQuaternion{0.f, 0.f, 0.f, 1.f}; };
     std::array<AvatarPartRange, 7> defaultAvatarPartRanges_{};
     float defaultAvatarAnimationScale_ = 0.35f;
     bool defaultAvatarUploadAttempted_ = false;
