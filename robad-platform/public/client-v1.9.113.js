@@ -4693,6 +4693,8 @@ function updateOldSpringRigPhysics(avatar, dt) {
   updateAvatarBalance(avatar, dt);
   const rig = avatar?.physicsRig;
   if (!rig || avatar.activeFling || avatar.knockedDown || avatar.animation === 'custom') return;
+  if (avatar.animation === 'walk' || avatar.animation === 'run' ||
+      (avatar.animation === 'climb' && avatar.climbStyle !== 'step')) return;
   const now = performance.now();
   const joints = new Map(rig.joints.map((joint) => [joint.name, joint]));
   const localVelocity = avatar.velocity.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), -(avatar.root.rotation.y || 0));
@@ -5857,6 +5859,29 @@ function resetCustomPose(avatar) {
   avatar.torso.rotation.set(0, 0, 0); avatar.headPivot.rotation.set(0, 0, 0);
 }
 
+function applyRoblox2014PoseToAvatar(avatar, clipName, elapsedSeconds) {
+  const bones = sampleRoblox2014R6Pose(clipName, elapsedSeconds);
+  if (!Array.isArray(bones) || bones.length !== 6) return false;
+  const scale = 0.35;
+  const applyJoint = (object, base, pose) => {
+    if (!object || !Array.isArray(pose) || pose.length < 7) return;
+    object.position.set(
+      base[0] + pose[0] * scale,
+      base[1] + pose[1] * scale,
+      base[2] + pose[2] * scale
+    );
+    object.quaternion.set(pose[3], pose[4], pose[5], pose[6]).normalize();
+  };
+  // KeyframeSequence order: torso, head, right arm, left arm, left leg, right leg.
+  applyJoint(avatar.torso, [0, 2.35, 0], bones[0]);
+  applyJoint(avatar.headPivot, [0, 3.64, 0], bones[1]);
+  applyJoint(avatar.armPivots?.[1], [1.18, 2.94, 0], bones[2]);
+  applyJoint(avatar.armPivots?.[0], [-1.18, 2.94, 0], bones[3]);
+  applyJoint(avatar.legPivots?.[0], [-0.43, 1.48, 0], bones[4]);
+  applyJoint(avatar.legPivots?.[1], [0.43, 1.48, 0], bones[5]);
+  return true;
+}
+
 function updateAvatarAnimation(avatar, dt, time) {
   if (!avatar) return;
   if (avatar.customCharacterObject) {
@@ -5878,7 +5903,7 @@ function updateAvatarAnimation(avatar, dt, time) {
       }
       mixer.update(Math.max(0, Math.min(0.1, Number(dt) || 0)));
     }
-    if (next) {
+    if (next && !['walk', 'run', 'climb'].includes(state)) {
       avatar.root.scale.y = avatar.scale;
       return;
     }
@@ -5901,6 +5926,25 @@ function updateAvatarAnimation(avatar, dt, time) {
   avatar.legPivots[1].rotation.set(0, 0, 0);
   avatar.headPivot.rotation.set(0, 0, 0);
   avatar.headPivot.position.set(0, 3.64, 0);
+
+  // Use the supplied original May 2014 R6 sequence for locomotion and ladder
+  // attachment. Jump/fall remain Robad-owned poses and are not replaced.
+  const sourceClip = a === 'climb' && avatar.climbStyle !== 'step'
+    ? 'climb'
+    : (a === 'walk' || a === 'run' ? 'walk' : '');
+  if (sourceClip && applyRoblox2014PoseToAvatar(avatar, sourceClip,
+      time * (a === 'run' ? 1.24 : 1))) {
+    avatar.root.scale.y = avatar.scale;
+    const gripOffset = sourceClip === 'climb' ? Math.sin(time * 2 * Math.PI / 0.625) * 0.18 : 0;
+    if (avatar.handGripSide === 'right') {
+      avatar.armPivots[1].rotation.x += -1.12 + gripOffset;
+      avatar.armPivots[1].rotation.z += 0.035;
+    } else if (avatar.handGripSide === 'left') {
+      avatar.armPivots[0].rotation.x += -1.12 + gripOffset;
+      avatar.armPivots[0].rotation.z -= 0.035;
+    }
+    return;
+  }
 
   if (a === 'custom' && avatar.customEmoteData) {
     const elapsed = Math.max(0, (performance.now() - (avatar.customEmoteStartedAt || performance.now())) / 1000);
