@@ -140,7 +140,7 @@ public final class RobadKeyboardService extends InputMethodService {
             return;
         }
         int inputClass = info == null ? InputType.TYPE_CLASS_TEXT : (info.inputType & InputType.TYPE_MASK_CLASS);
-        if (inputClass == InputType.TYPE_CLASS_TEXT &&
+        if (info != null && inputClass == InputType.TYPE_CLASS_TEXT &&
                 (info.inputType & InputType.TYPE_TEXT_FLAG_MULTI_LINE) != 0) {
             connection.commitText("\n", 1);
         } else {
