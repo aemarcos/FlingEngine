@@ -129,7 +129,13 @@ const nativeRenderer = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cp
     assert.ok(nativeRenderer.includes('defaultAvatarAnimationScale_'));
     assert.ok(nativeLoader.includes('new float[50]'));
     assert.ok(nativeLoader.includes('writeRotationQuaternion(jointWorld'));
-    assert.ok(nativeLoader.includes('pivots[49] = scale;'));
+    assert.ok(nativeLoader.includes('uniformWorldScale(nodeWorld[skeletonRoot])'));
+    assert.ok(nativeLoader.includes('float sourceCFrameScale = scale * rigImportScale;'));
+    assert.ok(nativeLoader.includes('pivots[49] = sourceCFrameScale;'));
+    assert.ok(!nativeLoader.includes('pivots[49] = scale;'),
+      'Motor6D source-unit scale must not reuse the full GLB mesh-normalization factor');
+    assert.ok(nativeJni.includes('Publicación Bacon R6 rechazada: '));
+    assert.ok(nativeActivity.includes('String nativeReason = nativeGetDefaultAvatarError();'));
     assert.ok(nativeBridge.includes('std::array<float, 50>'));
     assert.ok(nativeJni.includes('GetArrayLength(jPivots) != 50'));
     assert.ok(nativeJni.includes('pivots[49]'));
