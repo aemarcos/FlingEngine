@@ -5608,6 +5608,7 @@ function updateLocalPhysics(dt) {
     (now - (avatar.lastGroundedAt || 0) <= 145 && avatar.velocity.y <= 0.75);
   if (!jumpedFromWall && jumpRequested && coyoteGrounded) {
     avatar.velocity.y = 10.2;
+    avatar.physicsClimbing = false;
     avatar.grounded = false;
     avatar.lastGroundedAt = 0;
     avatar.airPeakY = pos.y;
@@ -5685,7 +5686,8 @@ function updateLocalPhysics(dt) {
   if (contactVelocity.lengthSq() < 0.0025) contactVelocity.set(0, 0, 0);
   const climbSurface = !sitting ? findNearbyClimbableSurface(avatar) : null;
   const pushingIntoLadder = Boolean(climbSurface && moving &&
-    direction.dot(climbSurface.normal) < -0.18 && avatar.velocity.y <= 0.4);
+    direction.dot(climbSurface.normal) < -0.18 &&
+    (avatar.velocity.y <= 0.4 || avatar.physicsClimbing === true));
   const climbing = pushingIntoLadder;
   avatar.physicsClimbing = climbing;
   if (climbing) avatar.climbStyle = 'ladder';
