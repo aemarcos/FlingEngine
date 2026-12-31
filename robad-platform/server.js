@@ -2420,7 +2420,7 @@ function findServerClimbableSurface(game, world, player) {
   let bestDistanceSq = Infinity;
   for (const block of candidates) {
     const type = String(block.type || '').toLowerCase();
-    if (!(block.climbable === true || type === 'ladder' || type === 'truss' || /\\b(ladder|truss)\\b/i.test(String(block.name || '')))) continue;
+    if (!(block.climbable === true || type === 'ladder' || type === 'truss' || String(block.name || '').toLowerCase().includes('ladder') || String(block.name || '').toLowerCase().includes('truss'))) continue;
     const bottom = Number(block.y) - Number(block.h || 1) * 0.5;
     const top = Number(block.y) + Number(block.h || 1) * 0.5;
     if (bodyTop <= bottom + 0.08 || feetY >= top - 0.08) continue;
@@ -7073,7 +7073,7 @@ io.on('connection', (socket) => {
     const intentZ = Number(current.moveIntentVZ) || 0;
     const pushingIntoLadder = Boolean(ladderSurface && Math.hypot(intentX, intentZ) > 0.25 &&
       intentX * ladderSurface.normal.x + intentZ * ladderSurface.normal.z < -0.18 &&
-      current.moveVY <= 1.5 && !current.sitting);
+      current.moveVY <= 7.2 && !current.sitting);
     current.climbing = pushingIntoLadder;
     const reportedAnimation = ['idle', 'walk', 'run', 'jump', 'fall', 'land', 'climb', 'sit', 'wave', 'dance', 'cheer', 'custom'].includes(data.animation)
       ? data.animation : 'idle';
