@@ -55,6 +55,10 @@ jobs:
           test -f rodrigo/app-src/settings.gradle.kts
           test -f rodrigo/app-src/app/src/main/java/net/rodrigo/app/MainActivity.kt
           test -f rodrigo/app-src/server/server.js
+          DEBUG_MANIFEST="rodrigo/app-src/app/src/debug/AndroidManifest.xml"
+          sed -i 's#xmlns:android="http://schemas.android.com/apk/res/android"#xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools"#' "$DEBUG_MANIFEST"
+          sed -i 's#<application android:usesCleartextTraffic="true" />#<application android:usesCleartextTraffic="true" tools:replace="android:usesCleartextTraffic" />#' "$DEBUG_MANIFEST"
+          grep -q 'tools:replace="android:usesCleartextTraffic"' "$DEBUG_MANIFEST"
           node --check rodrigo/app-src/server/server.js
 
       - name: Compilar APK debug de Rodrigo
