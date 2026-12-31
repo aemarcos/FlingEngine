@@ -39,6 +39,14 @@ public:
     }
 
     float jumpPoseBlend() const { return jumpPoseBlend_; }
+    bool isEmoteActive() const { return emoteId_ >= 1 && emoteId_ <= 5; }
+    int activeEmoteId() const { return isEmoteActive() ? emoteId_ : 0; }
+    float emoteTime() const { return emoteTime_; }
+    void playEmote(int emoteId) {
+        if (emoteId < 1 || emoteId > 5 || anim.state() != AnimState::Normal) return;
+        emoteId_ = emoteId;
+        emoteTime_ = 0.f;
+    }
     bool isClimbing() const { return climbing_; }
     float animationTime() const { return animationTime_; }
 
@@ -111,6 +119,17 @@ public:
     void update(FlingSystem& flingSystem, const PhysicsWorld& world, float dt, bool offlineMode = false) {
         dt = std::max(0.f, std::min(dt, 0.05f));
         updateChatBubble(dt);
+        if (anim.state() != AnimState::Normal) {
+            emoteId_ = 0;
+            emoteTime_ = 0.f;
+        } else if (isEmoteActive()) {
+            emoteTime_ += dt;
+            static constexpr float EMOTE_DURATIONS[6] = {0.f, 3.1f, 3.2f, 4.0f, 2.8f, 2.8f};
+            if (emoteTime_ >= EMOTE_DURATIONS[emoteId_]) {
+                emoteId_ = 0;
+                emoteTime_ = 0.f;
+            }
+        }
         toolAttackTimer_ = std::max(0.f, toolAttackTimer_ - dt);
         const bool flingingAtStart = anim.isPhysicsDriven();
         const Vec3 previousPosition = body.position;
@@ -343,6 +362,8 @@ public:
         jumpGraceTimer_ = 0.f;
         climbing_ = false;
         animationTime_ = 0.f;
+        emoteId_ = 0;
+        emoteTime_ = 0.f;
         facingYaw = 0.f;
         moveInput_ = {};
         gaitPhase_ = gaitBlend_ = runBlend_ = idleTime_ = 0.f;
@@ -532,6 +553,8 @@ private:
     float idleTime_ = 0.f;
     float jumpPoseBlend_ = 0.f;
     float animationTime_ = 0.f;
+    int emoteId_ = 0;
+    float emoteTime_ = 0.f;
     bool climbing_ = false;
     bool shiftLockEnabled_ = false;
     float cameraFacingYaw_ = 0.f;
