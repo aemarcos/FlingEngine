@@ -4,7 +4,10 @@ Standalone Android keyboard application built with the Android SDK and Java. The
 
 ## Features
 
-- Original Robad dark/navy and cyan interface drawn with a custom Canvas view.
+- Clear pale-blue Robad design with large rounded keys, strong text contrast, and labels such as “Idioma”, “Espacio” and “Traducir”.
+- Text drawn with Android's scaled font size so system text-size preferences are respected.
+- Gentle key-tap haptic feedback when the device supports it.
+- Original interface drawn with a custom Canvas view; no third-party keyboard engine or SDK.
 - Native Android `InputMethodService`; key layout, touch handling, shift, delete, symbols, space and editor actions are implemented in this module.
 - Spanish and English keyboard layouts; translation targets English, Spanish, Portuguese, French, German, Italian and Japanese.
 - No third-party keyboard engine, keyboard SDK, suggestion service, telemetry or key-history database.
