@@ -3231,6 +3231,11 @@ function startRigidFling(avatar, impulse = {}) {
   // throughout the rigid-body tumble instead of lifting into a cheer/fall pose.
   avatar.headPivot.position.set(0, 3.64, 0);
   avatar.headPivot.rotation.set(0, 0, 0);
+  avatar.torso.position.set(0, 2.35, 0);
+  avatar.armPivots[0].position.set(-1.18, 2.94, 0);
+  avatar.armPivots[1].position.set(1.18, 2.94, 0);
+  avatar.legPivots[0].position.set(-0.43, 1.48, 0);
+  avatar.legPivots[1].position.set(0.43, 1.48, 0);
   avatar.torso.rotation.set(0, 0, 0);
   avatar.armPivots[0].rotation.set(0, 0, 0);
   avatar.armPivots[1].rotation.set(0, 0, 0);
