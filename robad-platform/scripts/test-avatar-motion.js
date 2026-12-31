@@ -71,7 +71,7 @@ const nativeRenderer = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cp
   });
   check('original May 2014 R6 walk/climb clips are wired without replacing Robad jump', () => {
     const clips = fs.readFileSync(path.join(root, 'public/roblox-2014-r6-animations.mjs'), 'utf8');
-    assert.ok(clips.includes('FRAME_COUNT=19'));
+    assert.ok(clips.includes('FRAME_COUNT = 19'));
     assert.ok(clips.includes("['walk','climb']"));
     assert.ok(client.includes('sampleRoblox2014R6Pose'));
     assert.ok(client.includes('applyRoblox2014PoseToAvatar'));
