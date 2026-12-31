@@ -8,7 +8,7 @@ const path = require('node:path');
 async function main() {
   const root = path.resolve(__dirname, '..');
   const { classifyRobadHumanoidBoneName, selectRobadHumanoidBones } = await import(pathToFileURL(path.join(root, 'public/avatar-motion.mjs')));
-  const { ROBLOX_2014_R6_CLIPS, sampleRoblox2014R6Pose } = await import(pathToFileURL(path.join(root, 'public/roblox-2014-r6-animations.mjs')));
+  const { ROBLOX_2014_R6_CLIPS, ROBLOX_2014_R6_HIERARCHY, sampleRoblox2014R6Pose } = await import(pathToFileURL(path.join(root, 'public/roblox-2014-r6-animations.mjs')));
   const client = fs.readFileSync(path.join(root, 'public/client-v1.9.113.js'), 'utf8');
   const cachedClient = fs.readFileSync(path.join(root, 'public/client.js'), 'utf8');
   const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
@@ -74,32 +74,59 @@ const nativeRenderer = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cp
     assert.ok(animationCode.includes('No uploaded clip for this state? Continue through the normal R6 pose'));
     assert.ok(!animationCode.includes("avatar.customCharacterActions.get('idle')"));
   });
-  check('original May 2014 R6 walk/climb clips are wired without replacing Robad jump', () => {
+  check('original 2014 R6 clips retain their named Motor6D hierarchy and local CFrames', () => {
     const clips = fs.readFileSync(path.join(root, 'public/roblox-2014-r6-animations.mjs'), 'utf8');
-    assert.equal(ROBLOX_2014_R6_CLIPS.walk.frames.length, 19);
-    assert.equal(ROBLOX_2014_R6_CLIPS.climb.frames.length, 19);
+    assert.equal(ROBLOX_2014_R6_CLIPS.walk.keyframes.length, 19);
+    assert.equal(ROBLOX_2014_R6_CLIPS.climb.keyframes.length, 19);
+    assert.deepEqual(ROBLOX_2014_R6_HIERARCHY.map(({ part, parent }) => [part, parent]), [
+      ['HumanoidRootPart', null],
+      ['Torso', 'HumanoidRootPart'],
+      ['Right Arm', 'Torso'],
+      ['Head', 'Torso'],
+      ['Left Arm', 'Torso'],
+      ['Left Leg', 'Torso'],
+      ['Right Leg', 'Torso']
+    ]);
     const sampledWalk = sampleRoblox2014R6Pose('walk', 0.17);
     const sampledClimb = sampleRoblox2014R6Pose('climb', 0.17);
-    assert.equal(sampledWalk.length, 6);
-    assert.equal(sampledClimb.length, 6);
-    for (const bone of [...sampledWalk, ...sampledClimb]) {
-      assert.equal(bone.length, 7);
-      assert.ok(bone.every(Number.isFinite));
+    const expectedParts = ['HumanoidRootPart', 'Torso', 'Head', 'Right Arm', 'Left Arm', 'Right Leg', 'Left Leg'];
+    assert.deepEqual(Object.keys(sampledWalk).sort(), expectedParts.slice().sort());
+    assert.deepEqual(Object.keys(sampledClimb).sort(), expectedParts.slice().sort());
+    assert.deepEqual(sampledWalk.HumanoidRootPart, [0, 0, 0, 0, 0, 0, 1]);
+    for (const pose of [sampledWalk, sampledClimb]) {
+      for (const [part, cframe] of Object.entries(pose)) {
+        assert.equal(cframe.length, 7, part + ' must be position plus quaternion');
+        assert.ok(cframe.every(Number.isFinite), part + ' must contain finite local CFrame values');
+      }
     }
     assert.notDeepEqual(sampledWalk, sampledClimb);
-    assert.ok(clips.includes('FRAME_COUNT = 19'));
-    assert.ok(clips.includes("['walk','climb']"));
+    assert.ok(clips.includes('Pose.CFrame'));
+    assert.ok(clips.includes('Motor6D'));
     assert.ok(client.includes('sampleRoblox2014R6Pose'));
-    assert.ok(client.includes('applyRoblox2014PoseToAvatar'));
+    assert.ok(client.includes('applyRoblox2014Motor6DPose'));
+    assert.ok(!client.includes('applyRoblox2014PoseToAvatar'));
+    assert.ok(client.includes('avatar.r6RootJointPivot'));
+    assert.ok(client.includes('avatar.headJointPivot'));
+    assert.ok(client.includes('pose["Right Arm"]'));
+    assert.ok(client.includes('pose["Left Leg"]'));
+    assert.ok(client.includes('selectedItem?.isRobadDefault === true'));
     assert.ok(client.includes("sourceClip = a === 'climb'"));
     assert.ok(client.includes("else if (a === 'jump')"));
     assert.ok(client.includes('findNearbyClimbableSurface'));
-    assert.ok(client.includes('direction.dot(climbSurface.normal)'));
     assert.ok(client.includes('(avatar.velocity.y <= 0.4 || avatar.physicsClimbing === true)'));
     assert.ok(client.includes('avatar.physicsClimbing = false;'));
     assert.ok(server.includes('function findServerClimbableSurface'));
     assert.ok(server.includes('current.climbing = pushingIntoLadder'));
     assert.ok(server.includes("if (animation === 'climb' && !current.climbing) return"));
+    assert.ok(nativeHeader.includes('struct R6Motor6DPose'));
+    assert.ok(nativeRenderer.includes('sourcePose.torso'));
+    assert.ok(nativeRenderer.includes('sourcePose.rightArm'));
+    assert.ok(nativeRenderer.includes('sourcePose.leftLeg'));
+    assert.ok(nativeRenderer.includes('defaultAvatarAnimationScale_'));
+    assert.ok(nativeLoader.includes('pivots[21] = scale;'));
+    assert.ok(nativeBridge.includes('std::array<float, 22>'));
+    assert.ok(nativeJni.includes('PART_COUNT * 3 + 1'));
+    assert.ok(nativeActivity.includes('mesh.pivots.length != 22'));
     assert.ok(sw.includes('/roblox-2014-r6-animations.mjs'));
   });
 
