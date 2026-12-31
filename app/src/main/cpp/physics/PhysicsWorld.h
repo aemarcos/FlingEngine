@@ -292,7 +292,7 @@ public:
         const float stepLength = std::max(0.025f, std::max(0.02f, radius * 0.35f));
         const float safeFrameDt = std::max(0.f, frameDt);
         for (const auto& block : blocks_) {
-            if (!block.collidable || (ignoreClimbable && block.climbable)) continue;
+            if (!block.collidable) continue;
             const Vec3 relativeStart = start - block.previousCenter;
             const Vec3 relativeEnd = end - block.center;
             const Vec3 relativeTravel = relativeEnd - relativeStart;
