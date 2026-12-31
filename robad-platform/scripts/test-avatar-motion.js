@@ -8,6 +8,7 @@ const path = require('node:path');
 async function main() {
   const root = path.resolve(__dirname, '..');
   const { classifyRobadHumanoidBoneName, selectRobadHumanoidBones } = await import(pathToFileURL(path.join(root, 'public/avatar-motion.mjs')));
+  const { ROBLOX_2014_R6_CLIPS, sampleRoblox2014R6Pose } = await import(pathToFileURL(path.join(root, 'public/roblox-2014-r6-animations.mjs')));
   const client = fs.readFileSync(path.join(root, 'public/client-v1.9.113.js'), 'utf8');
   const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
   const sw = fs.readFileSync(path.join(root, 'public/sw.js'), 'utf8');
@@ -71,6 +72,17 @@ const nativeRenderer = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cp
   });
   check('original May 2014 R6 walk/climb clips are wired without replacing Robad jump', () => {
     const clips = fs.readFileSync(path.join(root, 'public/roblox-2014-r6-animations.mjs'), 'utf8');
+    assert.equal(ROBLOX_2014_R6_CLIPS.walk.frames.length, 19);
+    assert.equal(ROBLOX_2014_R6_CLIPS.climb.frames.length, 19);
+    const sampledWalk = sampleRoblox2014R6Pose('walk', 0.17);
+    const sampledClimb = sampleRoblox2014R6Pose('climb', 0.17);
+    assert.equal(sampledWalk.length, 6);
+    assert.equal(sampledClimb.length, 6);
+    for (const bone of [...sampledWalk, ...sampledClimb]) {
+      assert.equal(bone.length, 7);
+      assert.ok(bone.every(Number.isFinite));
+    }
+    assert.notDeepEqual(sampledWalk, sampledClimb);
     assert.ok(clips.includes('FRAME_COUNT = 19'));
     assert.ok(clips.includes("['walk','climb']"));
     assert.ok(client.includes('sampleRoblox2014R6Pose'));
