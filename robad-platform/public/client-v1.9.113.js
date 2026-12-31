@@ -5111,7 +5111,7 @@ function findNearbyClimbableSurface(avatar) {
   let bestDistanceSq = Infinity;
   for (const block of colliders) {
     const type = String(block.type || '').toLowerCase();
-    if (!(block.climbable === true || type === 'ladder' || type === 'truss' || /\\b(ladder|truss)\\b/i.test(String(block.name || '')))) continue;
+    if (!(block.climbable === true || type === 'ladder' || type === 'truss' || /\b(ladder|truss)\b/i.test(String(block.name || '')))) continue;
     const vertical = p.y < block.top + 0.1 && p.y + height > block.bottom + 0.08;
     if (!vertical) continue;
     const gapX = Math.abs(p.x - block.x) - block.w / 2;
