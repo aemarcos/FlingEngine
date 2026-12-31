@@ -10,6 +10,7 @@ async function main() {
   const { classifyRobadHumanoidBoneName, selectRobadHumanoidBones } = await import(pathToFileURL(path.join(root, 'public/avatar-motion.mjs')));
   const { ROBLOX_2014_R6_CLIPS, sampleRoblox2014R6Pose } = await import(pathToFileURL(path.join(root, 'public/roblox-2014-r6-animations.mjs')));
   const client = fs.readFileSync(path.join(root, 'public/client-v1.9.113.js'), 'utf8');
+  const cachedClient = fs.readFileSync(path.join(root, 'public/client.js'), 'utf8');
   const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
   const sw = fs.readFileSync(path.join(root, 'public/sw.js'), 'utf8');
   const server = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
@@ -22,6 +23,9 @@ const nativeRenderer = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cp
     console.log(`✓ ${name}`);
   };
 
+  check('cached and versioned client bundles are byte-identical', () => {
+    assert.equal(cachedClient, client, 'The cached and versioned Robad web client bundles must be byte-identical');
+  });
   check('recognizes Mixamo arm and leg bones', () => {
     assert.deepEqual(classifyRobadHumanoidBoneName('mixamorig:LeftArm'), { role: 'upperArm', side: 'left' });
     assert.deepEqual(classifyRobadHumanoidBoneName('mixamorigRightUpLeg'), { role: 'upperLeg', side: 'right' });
