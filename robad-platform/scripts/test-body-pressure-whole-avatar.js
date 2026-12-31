@@ -16,11 +16,11 @@ const createAvatar = client.slice(createStart, createEnd);
 assert.match(createAvatar, /root\.add\(bodyPivot\)/);
 assert.match(createAvatar, /bodyPivot\.add\(balancePivot\)/);
 assert.match(createAvatar, /balancePivot\.add\(bodyAssembly\)/);
-assert.match(createAvatar, /bodyAssembly\.add\(headPivot\)/);
-assert.match(createAvatar, /bodyAssembly\.add\(torso\)/);
-assert.match(createAvatar, /bodyAssembly\.add\(pivot\)/);
+assert.match(createAvatar, /headJointPivot\.add\(headPivot\)/);
+assert.match(createAvatar, /r6RootJointPivot\.add\(torso\)/);
+assert.match(createAvatar, /r6RootJointPivot\.add\(pivot\)/);
 assert.match(createAvatar, /baseCollisionMeshes = \[head, torso, \.\.\.armMeshes, \.\.\.legMeshes\]/);
-assert.match(createAvatar, /bodyPivot, balancePivot, headPivot, head, headHitbox, feetHitbox, torso/);
+assert.match(createAvatar, /bodyPivot, balancePivot, r6RootJointPivot, headJointPivot, headPivot, head, headHitbox, feetHitbox, torso/);
 
 const collisionStart = client.indexOf('function applyOldSpringCollisionImpulse(');
 const collisionEnd = client.indexOf('function resolveBlockVelocityImpact(', collisionStart);

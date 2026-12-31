@@ -205,6 +205,7 @@ public class GameNativeActivity extends NativeActivity {
     static { System.loadLibrary("flingengine"); }
 
     private static native void nativeSendChat(String message);
+    private static native void nativePlayEmote(int emoteId);
     private static native void nativeSetFaceBitmap(Bitmap bitmap);
     private static native void nativeSetAvatarAccessory(float[] vertices, int[] indices, float[] placement);
     private static native void nativeClearAvatarAccessory();
@@ -596,7 +597,7 @@ public class GameNativeActivity extends NativeActivity {
         try {
             RobadBaconAvatarLoader.MeshData mesh = RobadBaconAvatarLoader.load(this);
             if (mesh.partVertices == null || mesh.partIndices == null || mesh.partVertices.length != 7
-                    || mesh.partIndices.length != 7 || mesh.pivots == null || mesh.pivots.length != 21
+                    || mesh.partIndices.length != 7 || mesh.pivots == null || mesh.pivots.length != 50
                     || !nativeSetDefaultAvatarParts(mesh.partVertices, mesh.partIndices, mesh.pivots)) {
                 throw new IllegalStateException(
                         "El motor nativo rechazó las siete piezas articuladas del Bacon R6.");
@@ -766,6 +767,19 @@ public class GameNativeActivity extends NativeActivity {
         audioParams.topMargin = dp(4);
         controls.addView(remoteAudioToggleButton, audioParams);
 
+        TextView emoteButton = new TextView(this);
+        emoteButton.setText("EMOTES  ☺");
+        emoteButton.setTextSize(10);
+        emoteButton.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        emoteButton.setGravity(Gravity.CENTER);
+        emoteButton.setTextColor(Color.WHITE);
+        emoteButton.setContentDescription("Abrir selector de emotes del avatar");
+        emoteButton.setBackground(rounded(0xE51A2535, 0xFF54C9CB));
+        emoteButton.setOnClickListener(v -> showEmotePicker());
+        LinearLayout.LayoutParams emoteParams = new LinearLayout.LayoutParams(dp(76), dp(34));
+        emoteParams.topMargin = dp(5);
+        controls.addView(emoteButton, emoteParams);
+
         voiceStatusText = new TextView(this);
         voiceStatusText.setText("Micrófono apagado");
         voiceStatusText.setTextSize(9);
@@ -789,7 +803,7 @@ public class GameNativeActivity extends NativeActivity {
             window.addFlags(WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
                     | WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
                     | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN);
-            window.setLayout(dp(112), dp(190));
+            window.setLayout(dp(112), dp(236));
             WindowManager.LayoutParams attributes = window.getAttributes();
             attributes.gravity = Gravity.TOP | Gravity.RIGHT;
             attributes.x = dp(8);
@@ -804,6 +818,27 @@ public class GameNativeActivity extends NativeActivity {
         if (offlineMode && "fling-control-training".equals(presenceGameId)) {
             buildFlingControlTutorialHud();
         }
+    }
+
+    private void showEmotePicker() {
+        final String[] emotes = {
+                "👋  Saludar",
+                "🎉  Celebrar",
+                "🕺  Bailar",
+                "😂  Reír",
+                "👉  Señalar"
+        };
+        new AlertDialog.Builder(this)
+                .setTitle("Emotes de Robad")
+                .setItems(emotes, (dialog, which) -> {
+                    try {
+                        nativePlayEmote(which + 1);
+                    } catch (UnsatisfiedLinkError | RuntimeException error) {
+                        Log.e("RobadEmotes", "No se pudo reproducir el emote " + (which + 1), error);
+                    }
+                })
+                .setNegativeButton("Cerrar", null)
+                .show();
     }
 
     private void buildFlingControlTutorialHud() {

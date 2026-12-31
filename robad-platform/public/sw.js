@@ -1,4 +1,4 @@
-const CACHE_NAME = 'robad-shell-v126-1-9-117-child-safety-guest-restrictions';
+const CACHE_NAME = 'robad-shell-v128-1-9-117-roblox-2014-r6-motordata';
 const APP_SHELL = [
   '/',
   '/index.html',
@@ -16,6 +16,7 @@ const APP_SHELL = [
   '/client-v1.9.100.js',
   '/client-v1.9.99.js',
   '/avatar-motion.mjs',
+  '/roblox-2014-r6-animations.mjs',
   '/high-speed-slide.mjs',
   '/client-v1.9.98.js',
   '/avatar-fit.mjs',

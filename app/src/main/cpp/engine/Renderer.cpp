@@ -1,6 +1,7 @@
 #include "Renderer.h"
 #include "FaceTextureBridge.h"
 #include "AvatarAccessoryBridge.h"
+#include "../character/Roblox2014Animations.h"
 #include <android/log.h>
 #include <cmath>
 #include <algorithm>
@@ -644,8 +645,23 @@ void Renderer::uploadDefaultAvatarMesh() {
     if (defaultAvatarVao_ || defaultAvatarUploadAttempted_) return;
     std::array<std::vector<float>, 7> partVertices;
     std::array<std::vector<uint32_t>, 7> partIndices;
-    std::array<float, 21> pivots{};
+    std::array<float, 50> pivots{};
     if (!copyDefaultAvatarParts(partVertices, partIndices, pivots)) return;
+    bool validPivotData = true;
+    for (size_t i = 0; i < 21; ++i) validPivotData = validPivotData && std::isfinite(pivots[i]);
+    for (size_t i = 21; i < 49; i += 4) {
+        const float x=pivots[i], y=pivots[i+1], z=pivots[i+2], w=pivots[i+3];
+        const float norm=std::sqrt(x*x+y*y+z*z+w*w);
+        validPivotData = validPivotData && std::isfinite(norm) && std::fabs(norm-1.f)<0.02f;
+    }
+    validPivotData = validPivotData && std::isfinite(pivots[49]) &&
+        pivots[49] > 0.0001f && pivots[49] < 2.f;
+    if (!validPivotData) {
+        setDefaultAvatarGpuStatus(false, "Los pivotes, marcos locales o la escala Motor6D del Bacon R6 no son válidos.");
+        defaultAvatarUploadAttempted_ = false;
+        return;
+    }
+    defaultAvatarAnimationScale_ = pivots[49];
     defaultAvatarUploadAttempted_ = true;
     constexpr size_t STRIDE = 10;
     std::vector<float> vertices;
@@ -676,6 +692,8 @@ void Renderer::uploadDefaultAvatarMesh() {
         defaultAvatarPartRanges_[part].firstIndex = static_cast<GLsizei>(indices.size());
         defaultAvatarPartRanges_[part].indexCount = static_cast<GLsizei>(pi.size());
         defaultAvatarPartRanges_[part].pivot = {pivots[part*3], pivots[part*3+1], pivots[part*3+2]};
+        const size_t frameOffset = 21 + part * 4;
+        defaultAvatarPartRanges_[part].pivotQuaternion = {pivots[frameOffset], pivots[frameOffset+1], pivots[frameOffset+2], pivots[frameOffset+3]};
         for (uint32_t index : pi) indices.push_back(static_cast<uint32_t>(totalVertices) + index);
         vertices.insert(vertices.end(), pv.begin(), pv.end());
         totalVertices += count; totalIndices += pi.size();
@@ -756,7 +774,79 @@ void Renderer::drawDefaultAvatar(const Mat4& root, const Character& character,
             leftLeg*=0.45f; rightLeg*=0.45f;
         }
     }
-    const float angles[7]={0.f,0.f,rightLeg,rightArm,leftLeg,leftArm,0.f};
+    const float angles[7] = {0.f, 0.f, rightLeg, rightArm, leftLeg, leftArm, 0.f};
+    float zAngles[7] = {};
+    if (character.isEmoteActive() && state == AnimState::Normal) {
+        const float t = character.emoteTime();
+        const float wave = std::sin(t * 8.5f);
+        switch (character.activeEmoteId()) {
+            case 1: // Saludar: right arm raised, small repeated wave.
+                zAngles[3] = 1.32f + wave * 0.20f;
+                break;
+            case 2: // Celebrar: both arms raised.
+                zAngles[3] = 1.58f + std::sin(t * 6.5f) * 0.12f;
+                zAngles[5] = -1.58f - std::sin(t * 6.5f + 0.35f) * 0.12f;
+                break;
+            case 3: // Bailar: alternating shoulder rhythm.
+                zAngles[3] = 0.92f + std::sin(t * 7.0f) * 0.45f;
+                zAngles[5] = -0.92f + std::sin(t * 7.0f + 3.14159265f) * 0.45f;
+                break;
+            case 4: // Reír: arms slightly lifted with a quick shoulder bounce.
+                zAngles[3] = 0.42f + std::fabs(wave) * 0.18f;
+                zAngles[5] = -0.42f - std::fabs(wave) * 0.18f;
+                break;
+            case 5: // Señalar: extend the right arm sideways.
+                zAngles[3] = 1.50f + std::sin(t * 3.0f) * 0.035f;
+                break;
+            default:
+                break;
+        }
+    }
+    const bool sourceClimb = state == AnimState::Normal && !character.isEmoteActive() && character.isClimbing();
+    const bool sourceWalk = state == AnimState::Normal && !character.isEmoteActive() && !sourceClimb &&
+        character.jumpPoseBlend() < 0.08f && character.moveBlend() > 0.08f;
+    const bool useRoblox2014Clip = sourceClimb || sourceWalk;
+    const auto sourcePose = sourceClimb
+        ? roblox2014::sampleClimb(character.animationTime())
+        : roblox2014::sampleWalk(character.animationTime());
+    // Roblox stores these as local Pose.CFrame values on Motor6D joints.
+    // Apply the Torso RootJoint first; every child Motor6D then remains in Torso space.
+    auto quaternionRotationMatrix = [](float x, float y, float z, float w) {
+        Mat4 matrix;
+        matrix.m[0]=1.f-2.f*(y*y+z*z);
+        matrix.m[1]=2.f*(x*y+z*w);
+        matrix.m[2]=2.f*(x*z-y*w);
+        matrix.m[4]=2.f*(x*y-z*w);
+        matrix.m[5]=1.f-2.f*(x*x+z*z);
+        matrix.m[6]=2.f*(y*z+x*w);
+        matrix.m[8]=2.f*(x*z+y*w);
+        matrix.m[9]=2.f*(y*z-x*w);
+        matrix.m[10]=1.f-2.f*(x*x+y*y);
+        return matrix;
+    };
+    auto motorCFrameMatrix = [&](const roblox2014::MotorCFrame& pose) {
+        Mat4 matrix=quaternionRotationMatrix(pose.qx,pose.qy,pose.qz,pose.qw);
+        matrix.m[12]=pose.x*defaultAvatarAnimationScale_;
+        matrix.m[13]=pose.y*defaultAvatarAnimationScale_;
+        matrix.m[14]=pose.z*defaultAvatarAnimationScale_;
+        return matrix;
+    };
+    auto applyMotor6D = [&](const Mat4& parent, const AvatarPartRange& range,
+                            const roblox2014::MotorCFrame& transform) {
+        // Convert source Motor6D-local CFrame through the target GLB joint's rest frame.
+        const auto& q=range.pivotQuaternion;
+        const Mat4 jointBasis=Mat4::multiply(
+            Mat4::translation(range.pivot),quaternionRotationMatrix(q[0],q[1],q[2],q[3]));
+        const Mat4 inverseJointBasis=Mat4::multiply(
+            quaternionRotationMatrix(-q[0],-q[1],-q[2],q[3]),
+            Mat4::translation(-range.pivot));
+        const Mat4 local=Mat4::multiply(
+            Mat4::multiply(jointBasis,motorCFrameMatrix(transform)),inverseJointBasis);
+        return Mat4::multiply(parent,local);
+    };
+    const Mat4 torsoRoot = useRoblox2014Clip
+        ? applyMotor6D(root,defaultAvatarPartRanges_[1],sourcePose.torso)
+        : root;
     for(size_t part=0;part<7;++part){
         const AvatarPartRange& range=defaultAvatarPartRanges_[part];
         if(range.indexCount<=0)continue;
@@ -768,9 +858,22 @@ void Renderer::drawDefaultAvatar(const Mat4& root, const Character& character,
             glUniform1f(shader_.uniformLocation("uUseVertexColor"), 1.f);
             glUniform3f(shader_.uniformLocation("uColor"), 1.f, 1.f, 1.f);
         }
-        Mat4 model=root;
-        if(std::fabs(angles[part])>1e-5f){
+        Mat4 model=torsoRoot;
+        if(useRoblox2014Clip){
+            // Mesh array order: Head, Torso, RightLeg, RightArm, LeftLeg, LeftArm, Hair.
+            // Each CFrame is applied at its exact GLB Motor6D pivot, in Torso-local space.
+            switch(part){
+                case 0: model=applyMotor6D(torsoRoot,range,sourcePose.head); break;
+                case 2: model=applyMotor6D(torsoRoot,range,sourcePose.rightLeg); break;
+                case 3: model=applyMotor6D(torsoRoot,range,sourcePose.rightArm); break;
+                case 4: model=applyMotor6D(torsoRoot,range,sourcePose.leftLeg); break;
+                case 5: model=applyMotor6D(torsoRoot,range,sourcePose.leftArm); break;
+                case 6: model=applyMotor6D(torsoRoot,range,sourcePose.head); break;
+                default: break; // The Torso itself already has its RootJoint transform.
+            }
+        } else if(std::fabs(angles[part])>1e-5f || std::fabs(zAngles[part])>1e-5f){
             model=Mat4::multiply(model,Mat4::translation(range.pivot));
+            model=Mat4::multiply(model,Mat4::rotation({0.f,0.f,1.f},zAngles[part]));
             model=Mat4::multiply(model,Mat4::rotation({1.f,0.f,0.f},angles[part]));
             model=Mat4::multiply(model,Mat4::translation(-range.pivot));
         }

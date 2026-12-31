@@ -1426,7 +1426,8 @@ function sanitizeStudioBlocks(value) {
   if (!Array.isArray(value)) return [];
   const usedIds = new Set();
   return value.map((entry, index) => {
-    const type = entry?.type === 'meshpart' ? 'meshpart' : (entry?.type === 'bounce' ? 'bounce' : (entry?.type === 'rig' ? 'rig' : (entry?.type === 'seat' ? 'seat' : 'block')));
+    const requestedType = String(entry?.type || '').toLowerCase();
+    const type = ['ladder', 'truss'].includes(requestedType) ? requestedType : (requestedType === 'meshpart' ? 'meshpart' : (requestedType === 'bounce' ? 'bounce' : (requestedType === 'rig' ? 'rig' : (requestedType === 'seat' ? 'seat' : 'block'))));
     const meshAssetId = /^[a-f0-9-]{36}$/i.test(String(entry?.meshAssetId || '')) ? String(entry.meshAssetId) : '';
     const sale = normalizePaidObject(entry);
     const saleAllowed = type !== 'rig';
@@ -1445,7 +1446,7 @@ function sanitizeStudioBlocks(value) {
       color: /^#[0-9a-f]{6}$/i.test(String(entry?.color || '')) ? entry.color : (type === 'bounce' ? '#e2c34b' : (type === 'rig' ? '#416e9c' : (type === 'seat' ? '#94633f' : '#b9b9b1'))),
       type,
       ...(type === 'meshpart' && meshAssetId ? { meshAssetId, meshVersion: cleanText(entry?.meshVersion, 12) } : {}),
-      name: cleanText(entry?.name, 24) || `${type === 'meshpart' ? 'MeshPart' : 'Part'} ${index + 1}`,
+      name: cleanText(entry?.name, 24) || `${type === 'ladder' ? 'Ladder' : (type === 'truss' ? 'Truss' : (type === 'meshpart' ? 'MeshPart' : 'Part'))} ${index + 1}`,
       saleEnabled: saleAllowed && sale.saleEnabled,
       salePrice: saleAllowed ? sale.salePrice : 0,
       sales: Math.max(0, Math.floor(safeNumber(entry?.sales, 0, 1e12, 0))),
@@ -2397,6 +2398,49 @@ function readRuntimeSectorFor(game, world, x, z) {
   if (!game.world?.chunked) return world.blocks || [];
   const key = blockChunkKey({ x, z });
   return readChunk(worldChunkRoot(game.id), game.id, key);
+}
+
+function findServerClimbableSurface(game, world, player) {
+  const scale = safeNumber(player.scale, 0.7, 1.4, 1);
+  const feetY = safeNumber(player.y, -1e9, 1e9, 0);
+  const bodyTop = feetY + 3.95 * scale;
+  let candidates = [];
+  if (!game.world?.chunked) {
+    candidates = world.blocks || [];
+  } else {
+    const center = chunkCoords(player.x, player.z);
+    for (let dx = -1; dx <= 1; dx += 1) {
+      for (let dz = -1; dz <= 1; dz += 1) {
+        candidates.push(...readChunk(worldChunkRoot(game.id), game.id, chunkKey(center.cx + dx, center.cz + dz)));
+      }
+    }
+  }
+  const radius = 0.94 * scale;
+  let best = null;
+  let bestDistanceSq = Infinity;
+  for (const block of candidates) {
+    const type = String(block.type || '').toLowerCase();
+    if (!(block.climbable === true || type === 'ladder' || type === 'truss' || String(block.name || '').toLowerCase().includes('ladder') || String(block.name || '').toLowerCase().includes('truss'))) continue;
+    const bottom = Number(block.y) - Number(block.h || 1) * 0.5;
+    const top = Number(block.y) + Number(block.h || 1) * 0.5;
+    if (bodyTop <= bottom + 0.08 || feetY >= top - 0.08) continue;
+    const dx = Number(player.x) - Number(block.x);
+    const dz = Number(player.z) - Number(block.z);
+    const gapX = Math.abs(dx) - Number(block.w || 1) * 0.5;
+    const gapZ = Math.abs(dz) - Number(block.d || 1) * 0.5;
+    const outsideX = Math.max(0, gapX);
+    const outsideZ = Math.max(0, gapZ);
+    const distanceSq = outsideX * outsideX + outsideZ * outsideZ;
+    if (distanceSq > radius * radius || distanceSq >= bestDistanceSq) continue;
+    let normal;
+    if (outsideX > outsideZ) normal = { x: dx < 0 ? -1 : 1, z: 0 };
+    else if (outsideZ > outsideX) normal = { x: 0, z: dz < 0 ? -1 : 1 };
+    else if (Number(block.w || 1) <= Number(block.d || 1)) normal = { x: dx < 0 ? -1 : 1, z: 0 };
+    else normal = { x: 0, z: dz < 0 ? -1 : 1 };
+    best = { block, normal };
+    bestDistanceSq = distanceSq;
+  }
+  return best;
 }
 
 function createWaterForRoom(roomId, game, action) {
@@ -6096,6 +6140,7 @@ function publicPlayer(player) {
     z: player.z,
     yaw: player.yaw,
     animation: player.animation,
+    climbing: Boolean(player.climbing),
     sitting: Boolean(player.sitting),
     seatId: player.seatId || null,
     tool: player.tool,
@@ -7023,6 +7068,18 @@ io.on('connection', (socket) => {
     await resolvePlayerContact(roomId, room, current, now);
     current.yaw = safeNumber(data.yaw, -Math.PI * 4, Math.PI * 4, current.yaw);
     current.scale = safeNumber(data.scale, 0.7, 1.4, 1);
+    const ladderSurface = findServerClimbableSurface(game, world, current);
+    const intentX = Number(current.moveIntentVX) || 0;
+    const intentZ = Number(current.moveIntentVZ) || 0;
+    const pushingIntoLadder = Boolean(ladderSurface && Math.hypot(intentX, intentZ) > 0.25 &&
+      intentX * ladderSurface.normal.x + intentZ * ladderSurface.normal.z < -0.18 &&
+      current.moveVY <= 7.2 && !current.sitting);
+    current.climbing = pushingIntoLadder;
+    const reportedAnimation = ['idle', 'walk', 'run', 'jump', 'fall', 'land', 'climb', 'sit', 'wave', 'dance', 'cheer', 'custom'].includes(data.animation)
+      ? data.animation : 'idle';
+    current.animation = current.climbing ? 'climb' : (reportedAnimation === 'climb'
+      ? (Math.hypot(intentX, intentZ) > 0.25 ? 'walk' : (current.grounded ? 'idle' : 'fall'))
+      : reportedAnimation);
     if (['#416e9c', '#47784d', '#a34835', '#ded3b1'].includes(data.color)) current.color = data.color;
     const inventoryIds = new Set((world.inventory || []).map((item) => item.id));
     const ownerRecord = current.accountName ? accounts[current.accountName.toLowerCase()] : null;
@@ -7058,6 +7115,7 @@ io.on('connection', (socket) => {
       return;
     }
     current.sitting = true;
+    current.climbing = false;
     current.seatId = seat?.id || null;
     current.animation = 'sit';
     io.to(roomId).emit('player:animation', { id: current.id, animation: 'sit', durationSeconds: 120 });
@@ -7073,6 +7131,8 @@ io.on('connection', (socket) => {
     const animation = ['idle', 'walk', 'run', 'jump', 'fall', 'land', 'climb', 'sit', 'wave', 'dance', 'cheer', 'custom'].includes(data.animation)
       ? data.animation : 'idle';
     const now = Date.now();
+    if (animation === 'climb' && !current.climbing) return;
+    if (animation !== 'climb') current.climbing = false;
     if (animation === current.animation || now - current.lastStateAt < 180) return;
     current.lastStateAt = now;
     current.animation = animation;

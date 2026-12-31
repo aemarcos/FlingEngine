@@ -8,12 +8,20 @@ const path = require('node:path');
 async function main() {
   const root = path.resolve(__dirname, '..');
   const { classifyRobadHumanoidBoneName, selectRobadHumanoidBones } = await import(pathToFileURL(path.join(root, 'public/avatar-motion.mjs')));
+  const { ROBLOX_2014_R6_CLIPS, ROBLOX_2014_R6_HIERARCHY, sampleRoblox2014R6Pose } = await import(pathToFileURL(path.join(root, 'public/roblox-2014-r6-animations.mjs')));
   const client = fs.readFileSync(path.join(root, 'public/client-v1.9.113.js'), 'utf8');
+  const cachedClient = fs.readFileSync(path.join(root, 'public/client.js'), 'utf8');
   const html = fs.readFileSync(path.join(root, 'public/index.html'), 'utf8');
   const sw = fs.readFileSync(path.join(root, 'public/sw.js'), 'utf8');
   const server = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
 const nativeLoader = fs.readFileSync(path.resolve(root, '..', 'app/src/main/java/com/flingengine/game/RobadBaconAvatarLoader.java'), 'utf8');
 const nativeRenderer = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cpp/engine/Renderer.cpp'), 'utf8');
+  const nativeHeader = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cpp/character/Roblox2014Animations.h'), 'utf8');
+  const nativeBridge = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cpp/engine/AvatarAccessoryBridge.h'), 'utf8');
+  const nativeJni = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cpp/network/JNIBridge.cpp'), 'utf8');
+  const nativeActivity = fs.readFileSync(path.resolve(root, '..', 'app/src/main/java/com/flingengine/game/GameNativeActivity.java'), 'utf8');
+  const nativePreview = fs.readFileSync(path.resolve(root, '..', 'app/src/main/java/com/flingengine/game/RobadAvatar3DPreviewView.java'), 'utf8');
+  const nativeCharacter = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cpp/character/Character.h'), 'utf8');
   let passed = 0;
   const check = (name, fn) => {
     fn();
@@ -21,6 +29,9 @@ const nativeRenderer = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cp
     console.log(`✓ ${name}`);
   };
 
+  check('cached and versioned client bundles are byte-identical', () => {
+    assert.equal(cachedClient, client, 'The cached and versioned Robad web client bundles must be byte-identical');
+  });
   check('recognizes Mixamo arm and leg bones', () => {
     assert.deepEqual(classifyRobadHumanoidBoneName('mixamorig:LeftArm'), { role: 'upperArm', side: 'left' });
     assert.deepEqual(classifyRobadHumanoidBoneName('mixamorigRightUpLeg'), { role: 'upperLeg', side: 'right' });
@@ -69,10 +80,74 @@ const nativeRenderer = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cp
     assert.ok(animationCode.includes('No uploaded clip for this state? Continue through the normal R6 pose'));
     assert.ok(!animationCode.includes("avatar.customCharacterActions.get('idle')"));
   });
+  check('original 2014 R6 clips retain their named Motor6D hierarchy and local CFrames', () => {
+    const clips = fs.readFileSync(path.join(root, 'public/roblox-2014-r6-animations.mjs'), 'utf8');
+    assert.equal(ROBLOX_2014_R6_CLIPS.walk.keyframes.length, 19);
+    assert.equal(ROBLOX_2014_R6_CLIPS.climb.keyframes.length, 19);
+    assert.deepEqual(ROBLOX_2014_R6_HIERARCHY.map(({ part, parent }) => [part, parent]), [
+      ['HumanoidRootPart', null],
+      ['Torso', 'HumanoidRootPart'],
+      ['Right Arm', 'Torso'],
+      ['Head', 'Torso'],
+      ['Left Arm', 'Torso'],
+      ['Left Leg', 'Torso'],
+      ['Right Leg', 'Torso']
+    ]);
+    const sampledWalk = sampleRoblox2014R6Pose('walk', 0.17);
+    const sampledClimb = sampleRoblox2014R6Pose('climb', 0.17);
+    const expectedParts = ['HumanoidRootPart', 'Torso', 'Head', 'Right Arm', 'Left Arm', 'Right Leg', 'Left Leg'];
+    assert.deepEqual(Object.keys(sampledWalk).sort(), expectedParts.slice().sort());
+    assert.deepEqual(Object.keys(sampledClimb).sort(), expectedParts.slice().sort());
+    assert.deepEqual(sampledWalk.HumanoidRootPart, [0, 0, 0, 0, 0, 0, 1]);
+    for (const pose of [sampledWalk, sampledClimb]) {
+      for (const [part, cframe] of Object.entries(pose)) {
+        assert.equal(cframe.length, 7, part + ' must be position plus quaternion');
+        assert.ok(cframe.every(Number.isFinite), part + ' must contain finite local CFrame values');
+      }
+    }
+    assert.notDeepEqual(sampledWalk, sampledClimb);
+    assert.ok(clips.includes('Pose.CFrame'));
+    assert.ok(clips.includes('Motor6D'));
+    assert.ok(client.includes('sampleRoblox2014R6Pose'));
+    assert.ok(client.includes('applyRoblox2014Motor6DPose'));
+    assert.ok(!client.includes('applyRoblox2014PoseToAvatar'));
+    assert.ok(client.includes('avatar.r6RootJointPivot'));
+    assert.ok(client.includes('avatar.headJointPivot'));
+    assert.ok(client.includes('pose["Right Arm"]'));
+    assert.ok(client.includes('pose["Left Leg"]'));
+    assert.ok(client.includes('selectedItem?.isRobadDefault === true'));
+    assert.ok(client.includes("sourceClip = a === 'climb'"));
+    assert.ok(client.includes("else if (a === 'jump')"));
+    assert.ok(client.includes('findNearbyClimbableSurface'));
+    assert.ok(client.includes('(avatar.velocity.y <= 0.4 || avatar.physicsClimbing === true)'));
+    assert.ok(client.includes('avatar.physicsClimbing = false;'));
+    assert.ok(server.includes('function findServerClimbableSurface'));
+    assert.ok(server.includes('current.climbing = pushingIntoLadder'));
+    assert.ok(server.includes("if (animation === 'climb' && !current.climbing) return"));
+    assert.ok(nativeHeader.includes('struct R6Motor6DPose'));
+    assert.ok(nativeRenderer.includes('sourcePose.torso'));
+    assert.ok(nativeRenderer.includes('sourcePose.rightArm'));
+    assert.ok(nativeRenderer.includes('sourcePose.leftLeg'));
+    assert.ok(nativeRenderer.includes('defaultAvatarAnimationScale_'));
+    assert.ok(nativeLoader.includes('new float[50]'));
+    assert.ok(nativeLoader.includes('writeRotationQuaternion(jointWorld'));
+    assert.ok(nativeLoader.includes('ROBLOX_R6_REFERENCE_HEIGHT_STUDS = 5.0f'));
+    assert.ok(nativeLoader.includes('pivots[49] = 1.85f / ROBLOX_R6_REFERENCE_HEIGHT_STUDS;'));
+    assert.ok(!nativeLoader.includes('pivots[49] = scale;'),
+      'Roblox Motor6D translations must not reuse the GLB geometry normalization factor');
+    assert.ok(nativeBridge.includes('std::array<float, 50>'));
+    assert.ok(nativeJni.includes('GetArrayLength(jPivots) != 50'));
+    assert.ok(nativeJni.includes('pivots[49]'));
+    assert.ok(nativeActivity.includes('mesh.pivots.length != 50'));
+    assert.ok(nativeRenderer.includes('range.pivotQuaternion'));
+    assert.ok(nativeRenderer.includes('const Mat4 jointBasis'));
+    assert.ok(sw.includes('/roblox-2014-r6-animations.mjs'));
+  });
+
   check('custom clips remain optional and service worker loads the new motion module', () => {
     assert.ok(client.includes("avatar.customAnimationUsingClip = Boolean(next)"));
     assert.match(html, /client-v1\.9\.113\.js\?v=[^'\"]+/);
-    assert.ok(sw.includes('robad-shell-v126-1-9-117-child-safety-guest-restrictions'));
+    assert.ok(sw.includes('robad-shell-v128-1-9-117-roblox-2014-r6-motordata'));
     assert.ok(sw.includes('/icons/robad-chat-icon.svg'));
     assert.ok(!sw.includes('/icons/chat-social.png'));
     assert.ok(sw.includes('/avatar-motion.mjs'));
@@ -84,8 +159,14 @@ const nativeRenderer = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cp
 assert.ok(client.includes("function createBaconHair(headPivot)"), "Bacon hair rig must exist in the web client");
 assert.ok(client.includes("DEFAULT_CLASSIC_FACE_URL = '/assets/bacon-face.svg'"), "Bacon face must be the default face");
 assert.ok(client.includes("'/assets/bacon-hair.svg'"), "Bacon hair texture must be loaded locally");
-assert.ok(nativeLoader.includes("if (t > 0.82f)"), "Android GLB loader must color the upper Bacon hair region");
-assert.ok(nativeLoader.includes("Bacon hair"), "Android loader must identify the Bacon hair color band");
+assert.ok(nativeLoader.includes("case 6: // Bacon hair"), "Android GLB loader must color hair by its actual mesh");
+assert.ok(nativeLoader.includes("default: // Both arms and both legs"), "Android GLB loader must keep both arms and legs consistently black");
+assert.ok(nativePreview.includes("RobadBaconAvatarLoader.load(context)"), "The profile preview must use the same Bacon R6 GLB as gameplay");
+assert.ok(!nativePreview.includes("RobadStaticAvatarLoader.load(context)"), "The profile preview must not use the old procedural substitute");
+assert.ok(nativeCharacter.includes("void playEmote(int emoteId)"), "Native Character must expose validated emote playback");
+assert.ok(nativeRenderer.includes("character.activeEmoteId()"), "Native renderer must animate selected emotes");
+assert.ok(nativeRenderer.includes("zAngles[3]"), "Native renderer must articulate the right shoulder for emotes");
+assert.ok(nativeActivity.includes("nativePlayEmote(which + 1)"), "The Android emote picker must route selection to JNI");
 const avatarDrawStart = nativeRenderer.indexOf('void Renderer::drawAvatar(');
 const avatarDrawEnd = nativeRenderer.indexOf('void Renderer::renderFrame(', avatarDrawStart);
 assert.ok(avatarDrawStart >= 0 && avatarDrawEnd > avatarDrawStart, "Android Bacon draw path must exist");

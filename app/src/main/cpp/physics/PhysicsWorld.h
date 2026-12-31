@@ -19,6 +19,7 @@ struct Block {
     Vec3 halfExtents{0.5f, 0.5f, 0.5f};
     Vec3 color{0.55f, 0.58f, 0.62f};
     bool collidable = true;
+    bool climbable = false;
     bool crazyCollision = false;
     float flingForceMultiplier = 1.f;
     std::string id;
@@ -152,6 +153,43 @@ public:
         if (!std::isfinite(bestTop)) return false;
         outTopY = bestTop;
         if (outBlock) *outBlock = bestBlock;
+        return true;
+    }
+
+    // Detect a real ladder/truss volume, not an arbitrary wall. The normal
+    // points away from the thin face so movement can be checked against it.
+    bool findClimbableSurface(float x, float z, float feetY, float height,
+                              float radius, Vec3& outNormal) const {
+        const float safeRadius = std::max(0.f, radius);
+        const float bodyTop = feetY + std::max(0.f, height);
+        float bestDistanceSquared = std::numeric_limits<float>::infinity();
+        Vec3 bestNormal{};
+        for (const Block& block : blocks_) {
+            if (!block.collidable || !block.climbable) continue;
+            const float bottom = block.center.y - block.halfExtents.y;
+            const float top = block.center.y + block.halfExtents.y;
+            if (bodyTop <= bottom + 0.08f || feetY >= top - 0.08f) continue;
+            const float dxSigned = x - block.center.x;
+            const float dzSigned = z - block.center.z;
+            const float gapX = std::fabs(dxSigned) - block.halfExtents.x;
+            const float gapZ = std::fabs(dzSigned) - block.halfExtents.z;
+            const float outsideX = std::max(0.f, gapX);
+            const float outsideZ = std::max(0.f, gapZ);
+            const float distanceSquared = outsideX * outsideX + outsideZ * outsideZ;
+            if (distanceSquared > safeRadius * safeRadius || distanceSquared >= bestDistanceSquared) continue;
+            bool useX = outsideX > outsideZ;
+            if (outsideX == 0.f && outsideZ == 0.f) {
+                // When already overlapping the ladder's horizontal footprint,
+                // use its thinner dimension as the climb face.
+                useX = block.halfExtents.x < block.halfExtents.z;
+            }
+            bestNormal = useX
+                ? Vec3{dxSigned < 0.f ? -1.f : 1.f, 0.f, 0.f}
+                : Vec3{0.f, 0.f, dzSigned < 0.f ? -1.f : 1.f};
+            bestDistanceSquared = distanceSquared;
+        }
+        if (!std::isfinite(bestDistanceSquared)) return false;
+        outNormal = bestNormal;
         return true;
     }
 
@@ -325,12 +363,13 @@ public:
     // refine the first time of impact to at most 0.8 ms.
     CollisionHit testCharacterSweep(const Vec3& start, const Vec3& end,
                                     float charRadius, float charHeight = 0.f,
-                                    float frameDt = 0.f) const {
+                                    float frameDt = 0.f,
+                                    bool ignoreClimbable = false) const {
         CollisionHit best;
         const float stepLength = std::max(0.035f, charRadius * 0.40f);
         const float safeFrameDt = std::max(0.f, frameDt);
         for (const auto& block : blocks_) {
-            if (!block.collidable) continue;
+            if (!block.collidable || (ignoreClimbable && block.climbable)) continue;
             const Vec3 relativeStart = start - block.previousCenter;
             const Vec3 relativeEnd = end - block.center;
             const Vec3 relativeTravel = relativeEnd - relativeStart;
