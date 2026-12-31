@@ -1,0 +1,50 @@
+plugins {
+    id 'com.android.application'
+}
+
+def stableKeystorePath = System.getenv("FLINGENGINE_KEYSTORE_PATH")
+def stableKeystorePassword = System.getenv("FLINGENGINE_KEYSTORE_PASSWORD")
+def stableKeyAlias = System.getenv("FLINGENGINE_KEY_ALIAS")
+def stableKeyPassword = System.getenv("FLINGENGINE_KEY_PASSWORD")
+def hasStableSigning = [stableKeystorePath, stableKeystorePassword, stableKeyAlias, stableKeyPassword]
+        .every { it != null && !it.isEmpty() }
+
+android {
+    namespace 'com.robad.keyboard'
+    compileSdk 35
+
+    defaultConfig {
+        applicationId 'com.robad.keyboard'
+        minSdk 24
+        targetSdk 35
+        versionCode 1
+        versionName '1.0.0'
+    }
+
+    signingConfigs {
+        stableCi {
+            if (hasStableSigning) {
+                storeFile file(stableKeystorePath)
+                storeType 'PKCS12'
+                storePassword stableKeystorePassword
+                keyAlias stableKeyAlias
+                keyPassword stableKeyPassword
+            }
+        }
+    }
+
+    buildTypes {
+        debug {
+            if (hasStableSigning) signingConfig signingConfigs.stableCi
+        }
+        release {
+            minifyEnabled false
+            if (hasStableSigning) signingConfig signingConfigs.stableCi
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}

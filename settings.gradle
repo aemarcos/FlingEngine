@@ -1,2 +1,3 @@
 rootProject.name = "FlingEngine"
 include ':app'
+include ':robad-keyboard'
