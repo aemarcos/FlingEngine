@@ -131,7 +131,10 @@ const nativeRenderer = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cp
     assert.ok(nativeRenderer.includes('defaultAvatarAnimationScale_'));
     assert.ok(nativeLoader.includes('new float[50]'));
     assert.ok(nativeLoader.includes('writeRotationQuaternion(jointWorld'));
-    assert.ok(nativeLoader.includes('pivots[49] = scale;'));
+    assert.ok(nativeLoader.includes('ROBLOX_R6_REFERENCE_HEIGHT_STUDS = 5.0f'));
+    assert.ok(nativeLoader.includes('pivots[49] = 1.85f / ROBLOX_R6_REFERENCE_HEIGHT_STUDS;'));
+    assert.ok(!nativeLoader.includes('pivots[49] = scale;'),
+      'Roblox Motor6D translations must not reuse the GLB geometry normalization factor');
     assert.ok(nativeBridge.includes('std::array<float, 50>'));
     assert.ok(nativeJni.includes('GetArrayLength(jPivots) != 50'));
     assert.ok(nativeJni.includes('pivots[49]'));
