@@ -775,8 +775,35 @@ void Renderer::drawDefaultAvatar(const Mat4& root, const Character& character,
         }
     }
     const float angles[7] = {0.f, 0.f, rightLeg, rightArm, leftLeg, leftArm, 0.f};
-    const bool sourceClimb = state == AnimState::Normal && character.isClimbing();
-    const bool sourceWalk = state == AnimState::Normal && !sourceClimb &&
+    float zAngles[7] = {};
+    if (character.isEmoteActive() && state == AnimState::Normal) {
+        const float t = character.emoteTime();
+        const float wave = std::sin(t * 8.5f);
+        switch (character.activeEmoteId()) {
+            case 1: // Saludar: right arm raised, small repeated wave.
+                zAngles[3] = 1.32f + wave * 0.20f;
+                break;
+            case 2: // Celebrar: both arms raised.
+                zAngles[3] = 1.58f + std::sin(t * 6.5f) * 0.12f;
+                zAngles[5] = -1.58f - std::sin(t * 6.5f + 0.35f) * 0.12f;
+                break;
+            case 3: // Bailar: alternating shoulder rhythm.
+                zAngles[3] = 0.92f + std::sin(t * 7.0f) * 0.45f;
+                zAngles[5] = -0.92f + std::sin(t * 7.0f + 3.14159265f) * 0.45f;
+                break;
+            case 4: // Reír: arms slightly lifted with a quick shoulder bounce.
+                zAngles[3] = 0.42f + std::fabs(wave) * 0.18f;
+                zAngles[5] = -0.42f - std::fabs(wave) * 0.18f;
+                break;
+            case 5: // Señalar: extend the right arm sideways.
+                zAngles[3] = 1.50f + std::sin(t * 3.0f) * 0.035f;
+                break;
+            default:
+                break;
+        }
+    }
+    const bool sourceClimb = state == AnimState::Normal && !character.isEmoteActive() && character.isClimbing();
+    const bool sourceWalk = state == AnimState::Normal && !character.isEmoteActive() && !sourceClimb &&
         character.jumpPoseBlend() < 0.08f && character.moveBlend() > 0.08f;
     const bool useRoblox2014Clip = sourceClimb || sourceWalk;
     const auto sourcePose = sourceClimb
@@ -844,8 +871,9 @@ void Renderer::drawDefaultAvatar(const Mat4& root, const Character& character,
                 case 6: model=applyMotor6D(torsoRoot,range,sourcePose.head); break;
                 default: break; // The Torso itself already has its RootJoint transform.
             }
-        } else if(std::fabs(angles[part])>1e-5f){
+        } else if(std::fabs(angles[part])>1e-5f || std::fabs(zAngles[part])>1e-5f){
             model=Mat4::multiply(model,Mat4::translation(range.pivot));
+            model=Mat4::multiply(model,Mat4::rotation({0.f,0.f,1.f},zAngles[part]));
             model=Mat4::multiply(model,Mat4::rotation({1.f,0.f,0.f},angles[part]));
             model=Mat4::multiply(model,Mat4::translation(-range.pivot));
         }
