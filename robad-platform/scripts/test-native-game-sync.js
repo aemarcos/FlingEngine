@@ -24,7 +24,7 @@ const world = serializeNativeWorld({
 const rows = world.trim().split('\n');
 assert.equal(rows[0], 'SPAWN|3|0|-4');
 assert.match(rows[1], /^BLOCK\|0\|-0\.5\|0\|20\|0\.5\|20\|/);
-assert.match(rows[2], /^BLOCK\|2\|1\|3\|3\|1\|2\|1\|0\.5019607843137255\|0\|1$/);
+assert.match(rows[2], /^BLOCK\\|1\\|0$/);|2\|1\|3\|3\|1\|2\|1\|0\.5019607843137255\|0\|1$/);
 assert.match(rows[3], /\|0\|0$/); // Rig is not climbable.
 assert.match(rows[4], /\|1\|1$/); // Ladder marker survives serialization.
 console.log('Native game sync tests passed.');
