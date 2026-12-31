@@ -2774,6 +2774,8 @@ void android_main(struct android_app* app) {
             callActivityVoid(app, "onLanServerDisconnected");
         }
         if (popMurderToolAttack()) gs.player.triggerToolAttack();
+        int requestedEmote = 0;
+        if (popEmoteCommand(requestedEmote)) gs.player.playEmote(requestedEmote);
         if (gs.murderTouchActionQueued) {
             gs.murderTouchActionQueued = false;
             gs.player.triggerToolAttack();
