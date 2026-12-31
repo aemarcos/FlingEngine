@@ -137,12 +137,12 @@ public:
 
             const AnimState currentState = anim.state();
             Vec3 ladderNormal{};
-            const float inputMagnitude = std::sqrt(moveInput_.x * moveInput_.x + moveInput_.z * moveInput_.z);
+            const float climbInputMagnitude = std::sqrt(moveInput_.x * moveInput_.x + moveInput_.z * moveInput_.z);
             const bool nearLadder = currentState == AnimState::Normal &&
-                body.velocity.y <= 0.85f &&
+                (body.velocity.y <= 0.85f || climbing_) &&
                 world.findClimbableSurface(body.position.x, body.position.z, previousFeetY,
                                            body.height, body.radius + 0.22f, ladderNormal);
-            const bool pushingIntoLadder = nearLadder && inputMagnitude > 0.08f &&
+            const bool pushingIntoLadder = nearLadder && climbInputMagnitude > 0.08f &&
                 Vec3::dot(moveInput_, ladderNormal) < -0.18f;
             climbing_ = pushingIntoLadder;
             if (climbing_) {
