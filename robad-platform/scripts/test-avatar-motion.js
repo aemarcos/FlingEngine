@@ -20,6 +20,9 @@ const nativeRenderer = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cp
   const nativeBridge = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cpp/engine/AvatarAccessoryBridge.h'), 'utf8');
   const nativeJni = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cpp/network/JNIBridge.cpp'), 'utf8');
   const nativeActivity = fs.readFileSync(path.resolve(root, '..', 'app/src/main/java/com/flingengine/game/GameNativeActivity.java'), 'utf8');
+  const baconGlb = fs.readFileSync(path.resolve(root, '..', 'app/src/main/assets/robad-bacon-r6.glb'));
+  const baconJsonLength = baconGlb.readUInt32LE(12);
+  const baconDocument = JSON.parse(baconGlb.subarray(20, 20 + baconJsonLength).toString('utf8').replace(/\\0/g, '').trim());
   let passed = 0;
   const check = (name, fn) => {
     fn();
@@ -143,6 +146,19 @@ const nativeRenderer = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cp
     assert.ok(nativeRenderer.includes('range.pivotQuaternion'));
     assert.ok(nativeRenderer.includes('const Mat4 jointBasis'));
     assert.ok(sw.includes('/roblox-2014-r6-animations.mjs'));
+  });
+
+  check('Bacon R6 Motor6D scale accounts for the GLB importer scale', () => {
+    assert.equal(baconGlb.readUInt32LE(0), 0x46546c67, 'Bacon asset must be a GLB file');
+    assert.equal(baconDocument.skins.length, 1);
+    const skeletonRoot = baconDocument.skins[0].skeleton;
+    assert.equal(baconDocument.nodes[skeletonRoot].name, 'GLTF_created_0_rootJoint');
+    assert.ok(baconDocument.nodes.some((node) =>
+      Array.isArray(node.matrix) && Math.abs(Math.abs(node.matrix[0]) - 0.01) < 0.00001),
+      'The bundled Bacon GLB carries a 0.01 FBX import scale');
+    assert.ok(nativeLoader.includes('float rigImportScale = uniformWorldScale(nodeWorld[skeletonRoot]);'));
+    assert.ok(nativeLoader.includes('float sourceCFrameScale = scale * rigImportScale;'));
+    assert.ok(nativeLoader.includes('pivots[49] = sourceCFrameScale;'));
   });
 
   check('custom clips remain optional and service worker loads the new motion module', () => {
