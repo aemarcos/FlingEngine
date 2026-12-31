@@ -596,7 +596,7 @@ public class GameNativeActivity extends NativeActivity {
         try {
             RobadBaconAvatarLoader.MeshData mesh = RobadBaconAvatarLoader.load(this);
             if (mesh.partVertices == null || mesh.partIndices == null || mesh.partVertices.length != 7
-                    || mesh.partIndices.length != 7 || mesh.pivots == null || mesh.pivots.length != 22
+                    || mesh.partIndices.length != 7 || mesh.pivots == null || mesh.pivots.length != 50
                     || !nativeSetDefaultAvatarParts(mesh.partVertices, mesh.partIndices, mesh.pivots)) {
                 throw new IllegalStateException(
                         "El motor nativo rechazó las siete piezas articuladas del Bacon R6.");
