@@ -1890,6 +1890,38 @@ function applyCarRiderState(data) {
 }
 
 function createBlockMesh(block) {
+  if (block.type === 'ladder' || block.type === 'truss') {
+    const ladder = new THREE.Group();
+    const material = new THREE.MeshLambertMaterial({ color: block.color || '#8b8b8b', flatShading: true });
+    const width = Math.max(0.8, Number(block.w) || 2);
+    const height = Math.max(2, Number(block.h) || 6);
+    const depth = Math.max(0.10, Math.min(0.24, Number(block.d) || 0.16));
+    const railWidth = 0.12;
+    const addBar = (w, h, d, x, y, z) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = graphicsQuality === 'high' || graphicsQuality === 'realistic';
+      mesh.receiveShadow = graphicsQuality === 'high' || graphicsQuality === 'realistic';
+      ladder.add(mesh);
+    };
+    const railX = width * 0.5 - railWidth * 0.5;
+    addBar(railWidth, height, depth, -railX, 0, 0);
+    addBar(railWidth, height, depth, railX, 0, 0);
+    const rungCount = Math.min(24, Math.max(3, Math.floor(height / 0.55)));
+    const rungSpacing = height / (rungCount + 1);
+    for (let i = 1; i <= rungCount; i++) {
+      addBar(Math.max(0.25, width - railWidth), 0.10, depth, 0, -height / 2 + i * rungSpacing, 0);
+    }
+    ladder.position.set(block.x || 0, block.y || 0, block.z || 0);
+    ladder.rotation.set(THREE.MathUtils.degToRad(Number(block.rx) || 0),
+      THREE.MathUtils.degToRad(Number(block.ry) || 0),
+      THREE.MathUtils.degToRad(Number(block.rz) || 0));
+    ladder.userData.block = block;
+    ladder.userData.blockId = block.id;
+    worldGroup.add(ladder);
+    worldMeshes.push(ladder);
+    return ladder;
+  }
   if (block.type === 'seat') {
     const seat = createSeatVisual(block);
     worldGroup.add(seat);
