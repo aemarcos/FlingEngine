@@ -79,6 +79,8 @@ const nativeRenderer = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cp
     assert.ok(client.includes("else if (a === 'jump')"));
     assert.ok(client.includes('findNearbyClimbableSurface'));
     assert.ok(client.includes('direction.dot(climbSurface.normal)'));
+    assert.ok(client.includes('(avatar.velocity.y <= 0.4 || avatar.physicsClimbing === true)'));
+    assert.ok(client.includes('avatar.physicsClimbing = false;'));
     assert.ok(server.includes('function findServerClimbableSurface'));
     assert.ok(server.includes('current.climbing = pushingIntoLadder'));
     assert.ok(server.includes("if (animation === 'climb' && !current.climbing) return"));
