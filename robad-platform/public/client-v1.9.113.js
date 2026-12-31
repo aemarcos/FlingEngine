@@ -3247,14 +3247,22 @@ function startRigidFling(avatar, impulse = {}) {
 
   // Freeze every R6 joint in its neutral idle pose. Arms remain at the sides
   // throughout the rigid-body tumble instead of lifting into a cheer/fall pose.
-  avatar.headPivot.position.set(0, 3.64, 0);
+  avatar.r6RootJointPivot.position.set(0, 2.35, 0);
+  avatar.r6RootJointPivot.quaternion.identity();
+  avatar.headJointPivot.position.set(0, 0.825, 0);
+  avatar.headJointPivot.quaternion.identity();
+  avatar.headPivot.position.set(0, 0.465, 0);
   avatar.headPivot.rotation.set(0, 0, 0);
-  avatar.torso.position.set(0, 2.35, 0);
-  avatar.armPivots[0].position.set(-1.18, 2.94, 0);
-  avatar.armPivots[1].position.set(1.18, 2.94, 0);
-  avatar.legPivots[0].position.set(-0.43, 1.48, 0);
-  avatar.legPivots[1].position.set(0.43, 1.48, 0);
+  avatar.torso.position.set(0, 0, 0);
   avatar.torso.rotation.set(0, 0, 0);
+  avatar.armPivots[0].position.set(-1.18, 0.59, 0);
+  avatar.armPivots[1].position.set(1.18, 0.59, 0);
+  avatar.armPivots[0].quaternion.identity();
+  avatar.armPivots[1].quaternion.identity();
+  avatar.legPivots[0].position.set(-0.43, -0.87, 0);
+  avatar.legPivots[1].position.set(0.43, -0.87, 0);
+  avatar.legPivots[0].quaternion.identity();
+  avatar.legPivots[1].quaternion.identity();
   avatar.armPivots[0].rotation.set(0, 0, 0);
   avatar.armPivots[1].rotation.set(0, 0, 0);
   for (const pivot of avatar.legPivots) pivot.rotation.set(0, 0, 0);
@@ -6021,7 +6029,7 @@ function updateAvatarAnimation(avatar, dt, time) {
     avatar.armPivots[0].rotation.z = Math.sin(time * 1.25) * 0.028;
     avatar.armPivots[1].rotation.z = -Math.sin(time * 1.25) * 0.028;
     avatar.torso.rotation.x = Math.sin(time * 1.55) * 0.012;
-    avatar.headPivot.position.y = 3.64 + Math.sin(time * 1.55) * 0.012;
+    avatar.headPivot.position.y = 0.465 + Math.sin(time * 1.55) * 0.012;
   } else if (a === 'walk' || a === 'run') {
     // The classic R6 limb pose is produced by OldSpringRigSolver from movement
     // distance and contact impulses; no periodic animation curve drives the limbs.
@@ -6036,7 +6044,7 @@ function updateAvatarAnimation(avatar, dt, time) {
       avatar.legPivots[1].rotation.x = legSwing;
       avatar.legPivots[0].rotation.z = Math.max(0, opposite) * 0.045;
       avatar.legPivots[1].rotation.z = Math.max(0, gait) * -0.045;
-      avatar.headPivot.position.y = 3.64 + Math.abs(Math.sin(phase * 2)) * (a === 'run' ? 0.055 : 0.035);
+      avatar.headPivot.position.y = 0.465 + Math.abs(Math.sin(phase * 2)) * (a === 'run' ? 0.055 : 0.035);
       avatar.headPivot.rotation.y = Math.sin(phase) * 0.018;
       avatar.torso.rotation.x = a === 'run' ? -0.055 : -0.025;
       avatar.torso.rotation.z = Math.sin(phase * 2) * 0.018;
