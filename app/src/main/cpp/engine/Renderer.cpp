@@ -757,6 +757,7 @@ void Renderer::drawDefaultAvatar(const Mat4& root, const Character& character,
             leftLeg*=0.45f; rightLeg*=0.45f;
         }
     }
+    const float angles[7] = {0.f, 0.f, rightLeg, rightArm, leftLeg, leftArm, 0.f};
     const bool sourceClimb = state == AnimState::Normal && character.isClimbing();
     const bool sourceWalk = state == AnimState::Normal && !sourceClimb &&
         character.jumpPoseBlend() < 0.08f && character.moveBlend() > 0.08f;
