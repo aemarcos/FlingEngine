@@ -1213,6 +1213,12 @@ async function setAvatarCustomCharacter(avatar, item) {
   // The default GLB is assigned separately when each avatar is first created.
   const selectedItem = item && item.assetType === 'avatar3d' && item.modelUrl ? item : null;
   avatar.customCharacterItemId = selectedItem?.id || '';
+  if (selectedItem?.isRobadDefault === true) {
+    // The bundled default R6 body is animated by named Motor6D CFrames on
+    // ordinary part groups. Do not retarget its locomotion to imported bones.
+    setAvatarBodyVisible(avatar, true);
+    return;
+  }
   if (!selectedItem) {
     setAvatarBodyVisible(avatar, true);
     return;
@@ -2244,9 +2250,19 @@ function createAvatar(name, id, color = shirtColor, isLocal = false, scale = 1, 
   const shirtMat = mat(isAEmarcosClassicSkin ? '#e00606' : (color || '#416e9c'));
   const pantsMat = mat(isAEmarcosClassicSkin ? '#080808' : '#345b87');
 
+  const r6RootJointPivot = new THREE.Group();
+  r6RootJointPivot.name = `${name}-Motor6D-RootJoint`;
+  r6RootJointPivot.position.set(0, 2.35, 0);
+  bodyAssembly.add(r6RootJointPivot);
+
+  const headJointPivot = new THREE.Group();
+  headJointPivot.name = `${name}-Motor6D-Neck`;
+  headJointPivot.position.set(0, 0.825, 0);
+  r6RootJointPivot.add(headJointPivot);
+
   const headPivot = new THREE.Group();
-  headPivot.position.set(0, 3.64, 0);
-  bodyAssembly.add(headPivot);
+  headPivot.position.set(0, 0.465, 0);
+  headJointPivot.add(headPivot);
   const head = new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.56, 1.12, 16, 1, false), skinMat);
   head.name = 'body-head-collider';
   head.position.y = 0;
@@ -2296,19 +2312,20 @@ function createAvatar(name, id, color = shirtColor, isLocal = false, scale = 1, 
   // Keep the cylinder head, original face texture, account colors and accessory anchors.
   const torso = new THREE.Mesh(new THREE.BoxGeometry(1.65, 1.65, 0.82), shirtMat);
   torso.name = 'body-torso-collider';
-  torso.position.set(0, 2.35, 0);
-  bodyAssembly.add(torso);
+  torso.position.set(0, 0, 0);
+  r6RootJointPivot.add(torso);
 
   const armPivots = [];
   const armMeshes = [];
   for (const side of [-1, 1]) {
     const pivot = new THREE.Group();
-    pivot.position.set(side * 1.18, 2.94, 0);
+    pivot.name = `${name}-Motor6D-${side < 0 ? 'Left Shoulder' : 'Right Shoulder'}`;
+    pivot.position.set(side * 1.18, 0.59, 0);
     const arm = new THREE.Mesh(new THREE.BoxGeometry(0.68, 1.72, 0.72), skinMat);
     arm.name = `body-arm-${side < 0 ? 'left' : 'right'}-collider`;
     arm.position.y = -0.84;
     pivot.add(arm);
-    bodyAssembly.add(pivot);
+    r6RootJointPivot.add(pivot);
     armPivots.push(pivot);
     armMeshes.push(arm);
   }
@@ -2317,12 +2334,13 @@ function createAvatar(name, id, color = shirtColor, isLocal = false, scale = 1, 
   const legMeshes = [];
   for (const side of [-1, 1]) {
     const pivot = new THREE.Group();
-    pivot.position.set(side * 0.43, 1.48, 0);
+    pivot.name = `${name}-Motor6D-${side < 0 ? 'Left Hip' : 'Right Hip'}`;
+    pivot.position.set(side * 0.43, -0.87, 0);
     const leg = new THREE.Mesh(new THREE.BoxGeometry(0.78, 1.5, 0.78), pantsMat);
     leg.name = `body-leg-${side < 0 ? 'left' : 'right'}-collider`;
     leg.position.y = -0.75;
     pivot.add(leg);
-    bodyAssembly.add(pivot);
+    r6RootJointPivot.add(pivot);
     legPivots.push(pivot);
     legMeshes.push(leg);
   }
@@ -2334,11 +2352,11 @@ function createAvatar(name, id, color = shirtColor, isLocal = false, scale = 1, 
   const baseCollisionMeshes = [head, torso, ...armMeshes, ...legMeshes];
   const collisionMeshes = [...baseCollisionMeshes];
   const avatar = {
-    id, name, root, bodyPivot, balancePivot, headPivot, head, headHitbox, feetHitbox, torso, armPivots, armMeshes, legPivots, legMeshes, baseCollisionMeshes, collisionMeshes,
+    id, name, root, bodyPivot, balancePivot, r6RootJointPivot, headJointPivot, headPivot, head, headHitbox, feetHitbox, torso, armPivots, armMeshes, legPivots, legMeshes, baseCollisionMeshes, collisionMeshes,
     isLocal, color: isAEmarcosClassicSkin ? '#e00606' : (color || '#416e9c'),
     classicSkinId: resolvedClassicSkinId, classicCap, pantsMat, shirtMat,
     characterStyle: 'r0b70x-inspired-classic-r6',
-    scale: scale || 1, faceOverlay: null,
+    scale: scale || 1, r6AnimationScale: 0.35, faceOverlay: null,
     customCharacterObject: null, customCharacterRig: null, customCharacterMixer: null, customCharacterActions: new Map(), customCharacterItemId: '', animationPackItem: null, customAnimationUsingClip: false,
     animation: 'idle', scriptAnimation: '', scriptAnimationUntil: 0, target: new THREE.Vector3(0, 0, 0), targetYaw: 0,
     velocity: new THREE.Vector3(), grounded: true, lastGroundedAt: performance.now(),
@@ -5898,26 +5916,31 @@ function resetCustomPose(avatar) {
   avatar.torso.rotation.set(0, 0, 0); avatar.headPivot.rotation.set(0, 0, 0);
 }
 
-function applyRoblox2014PoseToAvatar(avatar, clipName, elapsedSeconds) {
-  const bones = sampleRoblox2014R6Pose(clipName, elapsedSeconds);
-  if (!Array.isArray(bones) || bones.length !== 6) return false;
-  const scale = 0.35;
-  const applyJoint = (object, base, pose) => {
-    if (!object || !Array.isArray(pose) || pose.length < 7) return;
-    object.position.set(
-      base[0] + pose[0] * scale,
-      base[1] + pose[1] * scale,
-      base[2] + pose[2] * scale
+function applyRoblox2014Motor6DPose(avatar, clipName, elapsedSeconds) {
+  const pose = sampleRoblox2014R6Pose(clipName, elapsedSeconds);
+  if (!pose || !avatar.r6RootJointPivot || !avatar.headJointPivot) return false;
+  const applyMotor = (joint, base, localCFrame) => {
+    if (!joint || !Array.isArray(localCFrame) || localCFrame.length !== 7) return;
+    // Roblox Pose.CFrame is local to the Motor6D, not a world-space bone pose.
+    joint.position.set(
+      base[0] + localCFrame[0] * avatar.r6AnimationScale,
+      base[1] + localCFrame[1] * avatar.r6AnimationScale,
+      base[2] + localCFrame[2] * avatar.r6AnimationScale
     );
-    object.quaternion.set(pose[3], pose[4], pose[5], pose[6]).normalize();
+    joint.quaternion.set(
+      localCFrame[3], localCFrame[4], localCFrame[5], localCFrame[6]
+    ).normalize();
   };
-  // KeyframeSequence order: torso, head, right arm, left arm, left leg, right leg.
-  applyJoint(avatar.torso, [0, 2.35, 0], bones[0]);
-  applyJoint(avatar.headPivot, [0, 3.64, 0], bones[1]);
-  applyJoint(avatar.armPivots?.[1], [1.18, 2.94, 0], bones[2]);
-  applyJoint(avatar.armPivots?.[0], [-1.18, 2.94, 0], bones[3]);
-  applyJoint(avatar.legPivots?.[0], [-0.43, 1.48, 0], bones[4]);
-  applyJoint(avatar.legPivots?.[1], [0.43, 1.48, 0], bones[5]);
+
+  // R6 hierarchy from the source XML:
+  // HumanoidRootPart -> Torso -> Head/Right Arm/Left Arm/Right Leg/Left Leg.
+  // The Torso RootJoint is the parent of every other Motor6D transform.
+  applyMotor(avatar.r6RootJointPivot, [0, 2.35, 0], pose.Torso);
+  applyMotor(avatar.headJointPivot, [0, 0.825, 0], pose.Head);
+  applyMotor(avatar.armPivots?.[1], [1.18, 0.59, 0], pose["Right Arm"]);
+  applyMotor(avatar.armPivots?.[0], [-1.18, 0.59, 0], pose["Left Arm"]);
+  applyMotor(avatar.legPivots?.[1], [0.43, -0.87, 0], pose["Right Leg"]);
+  applyMotor(avatar.legPivots?.[0], [-0.43, -0.87, 0], pose["Left Leg"]);
   return true;
 }
 
@@ -5958,30 +5981,31 @@ function updateAvatarAnimation(avatar, dt, time) {
   const phase = time * phaseRate;
   const swing = Math.sin(phase) * (a === 'run' ? 0.88 : 0.68);
   const idleWave = Math.sin(time * 2.15);
+  avatar.r6RootJointPivot.position.set(0, 2.35, 0);
+  avatar.r6RootJointPivot.quaternion.identity();
+  avatar.headJointPivot.position.set(0, 0.825, 0);
+  avatar.headJointPivot.quaternion.identity();
+  avatar.torso.position.set(0, 0, 0);
   avatar.torso.rotation.set(0, 0, 0);
-  avatar.armPivots[0].rotation.set(0, 0, 0);
-  avatar.armPivots[1].rotation.set(0, 0, 0);
-  avatar.legPivots[0].rotation.set(0, 0, 0);
-  avatar.legPivots[1].rotation.set(0, 0, 0);
+  avatar.armPivots[0].position.set(-1.18, 0.59, 0);
+  avatar.armPivots[1].position.set(1.18, 0.59, 0);
+  avatar.armPivots[0].quaternion.identity();
+  avatar.armPivots[1].quaternion.identity();
+  avatar.legPivots[0].position.set(-0.43, -0.87, 0);
+  avatar.legPivots[1].position.set(0.43, -0.87, 0);
+  avatar.legPivots[0].quaternion.identity();
+  avatar.legPivots[1].quaternion.identity();
+  avatar.headPivot.position.set(0, 0.465, 0);
   avatar.headPivot.rotation.set(0, 0, 0);
-  avatar.headPivot.position.set(0, 3.64, 0);
 
   // Use the supplied original May 2014 R6 sequence for locomotion and ladder
   // attachment. Jump/fall remain Robad-owned poses and are not replaced.
   const sourceClip = a === 'climb' && avatar.climbStyle !== 'step'
     ? 'climb'
     : (a === 'walk' || a === 'run' ? 'walk' : '');
-  if (sourceClip && applyRoblox2014PoseToAvatar(avatar, sourceClip,
+  if (sourceClip && applyRoblox2014Motor6DPose(avatar, sourceClip,
       time * (a === 'run' ? 1.24 : 1))) {
     avatar.root.scale.y = avatar.scale;
-    const gripOffset = sourceClip === 'climb' ? Math.sin(time * 2 * Math.PI / 0.625) * 0.18 : 0;
-    if (avatar.handGripSide === 'right') {
-      avatar.armPivots[1].rotation.x += -1.12 + gripOffset;
-      avatar.armPivots[1].rotation.z += 0.035;
-    } else if (avatar.handGripSide === 'left') {
-      avatar.armPivots[0].rotation.x += -1.12 + gripOffset;
-      avatar.armPivots[0].rotation.z -= 0.035;
-    }
     return;
   }
 
