@@ -15,7 +15,7 @@ permissions:
 jobs:
   build-rodrigo:
     name: Compilar Rodrigo APK
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - name: Descargar FlingEngine sin modificar Robad
@@ -32,15 +32,19 @@ jobs:
         with:
           gradle-version: "8.13"
 
-      - name: Preparar Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Instalar Android 36
+      - name: Instalar paquetes Android SDK
+        shell: bash
         run: |
-          yes | sdkmanager --licenses >/dev/null
-          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -maxdepth 3 -type f -name sdkmanager | sort -V | tail -n1)"
+          test -x "$SDKMANAGER"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          yes | "$SDKMANAGER" --licenses >/dev/null
+          "$SDKMANAGER" "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
-      - name: Reconstruir el proyecto Rodrigo independiente
+      - name: Reconstruir y validar el proyecto Rodrigo independiente
         shell: bash
         run: |
           set -euo pipefail
@@ -48,6 +52,7 @@ jobs:
           cat rodrigo/package-*.b64 | base64 --decode | tar -xJ -C rodrigo/app-src
           test -f rodrigo/app-src/settings.gradle.kts
           test -f rodrigo/app-src/app/src/main/java/net/rodrigo/app/MainActivity.kt
+          test -f rodrigo/app-src/server/server.js
           node --check rodrigo/app-src/server/server.js
 
       - name: Compilar APK debug de Rodrigo
