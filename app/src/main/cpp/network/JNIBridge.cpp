@@ -350,6 +350,8 @@ Java_com_flingengine_game_GameNativeActivity_nativeSetDefaultAvatarParts(
     constexpr jsize STRIDE = 10;
     constexpr jsize MAX_VERTICES = 20000, MAX_INDICES = 90000;
     auto reject = [](const char* reason) -> jboolean {
+        const std::string detail = std::string("Publicación Bacon R6 rechazada: ") + reason;
+        fling::setDefaultAvatarGpuStatus(false, detail);
         __android_log_print(ANDROID_LOG_ERROR, "RobadAvatar", "Bacon R6 articulated mesh rejected: %s", reason);
         return JNI_FALSE;
     };
