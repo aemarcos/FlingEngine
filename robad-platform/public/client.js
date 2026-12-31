@@ -5942,7 +5942,7 @@ function updateAvatarAnimation(avatar, dt, time) {
       }
       mixer.update(Math.max(0, Math.min(0.1, Number(dt) || 0)));
     }
-    if (next && !['walk', 'run', 'climb'].includes(state)) {
+    if (next) {
       avatar.root.scale.y = avatar.scale;
       return;
     }
