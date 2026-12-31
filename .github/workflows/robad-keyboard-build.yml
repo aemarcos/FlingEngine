@@ -88,9 +88,10 @@ jobs:
           "$APKSIGNER" verify --verbose "$DEBUG_APK"
           mkdir -p keyboard-artifacts
           cp "$DEBUG_APK" keyboard-artifacts/Robad-Keyboard-1.0.0.apk
-          RELEASE_APK="robad-keyboard/build/outputs/apk/release/robad-keyboard-release-unsigned.apk"
-          if [[ -s "$RELEASE_APK" ]]; then
-            cp "$RELEASE_APK" keyboard-artifacts/Robad-Keyboard-1.0.0-release-unsigned.apk
+          RELEASE_APK="$(find robad-keyboard/build/outputs/apk/release -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          if [[ -n "$RELEASE_APK" && -s "$RELEASE_APK" ]]; then
+            cp "$RELEASE_APK" keyboard-artifacts/Robad-Keyboard-1.0.0-release.apk
+            "$AAPT" dump badging "$RELEASE_APK" | grep -Fq "package: name='com.robad.keyboard' versionCode='1' versionName='1.0.0'"
           fi
           ls -lh keyboard-artifacts
           sha256sum keyboard-artifacts/*.apk
