@@ -55,6 +55,9 @@ jobs:
           test -f rodrigo/app-src/settings.gradle.kts
           test -f rodrigo/app-src/app/src/main/java/net/rodrigo/app/MainActivity.kt
           test -f rodrigo/app-src/server/server.js
+          ROOT_BUILD="rodrigo/app-src/build.gradle.kts"
+          sed -i 's/2.0.21/2.2.10/g' "$ROOT_BUILD"
+          grep -q 'version "2.2.10"' "$ROOT_BUILD"
           DEBUG_MANIFEST="rodrigo/app-src/app/src/debug/AndroidManifest.xml"
           sed -i 's#xmlns:android="http://schemas.android.com/apk/res/android"#xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools"#' "$DEBUG_MANIFEST"
           sed -i 's#<application android:usesCleartextTraffic="true" />#<application android:usesCleartextTraffic="true" tools:replace="android:usesCleartextTraffic" />#' "$DEBUG_MANIFEST"
