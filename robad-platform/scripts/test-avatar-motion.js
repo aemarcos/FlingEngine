@@ -20,6 +20,8 @@ const nativeRenderer = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cp
   const nativeBridge = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cpp/engine/AvatarAccessoryBridge.h'), 'utf8');
   const nativeJni = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cpp/network/JNIBridge.cpp'), 'utf8');
   const nativeActivity = fs.readFileSync(path.resolve(root, '..', 'app/src/main/java/com/flingengine/game/GameNativeActivity.java'), 'utf8');
+  const nativePreview = fs.readFileSync(path.resolve(root, '..', 'app/src/main/java/com/flingengine/game/RobadAvatar3DPreviewView.java'), 'utf8');
+  const nativeCharacter = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cpp/character/Character.h'), 'utf8');
   let passed = 0;
   const check = (name, fn) => {
     fn();
@@ -129,7 +131,10 @@ const nativeRenderer = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cp
     assert.ok(nativeRenderer.includes('defaultAvatarAnimationScale_'));
     assert.ok(nativeLoader.includes('new float[50]'));
     assert.ok(nativeLoader.includes('writeRotationQuaternion(jointWorld'));
-    assert.ok(nativeLoader.includes('pivots[49] = scale;'));
+    assert.ok(nativeLoader.includes('ROBLOX_R6_REFERENCE_HEIGHT_STUDS = 5.0f'));
+    assert.ok(nativeLoader.includes('pivots[49] = 1.85f / ROBLOX_R6_REFERENCE_HEIGHT_STUDS;'));
+    assert.ok(!nativeLoader.includes('pivots[49] = scale;'),
+      'Roblox Motor6D translations must not reuse the GLB geometry normalization factor');
     assert.ok(nativeBridge.includes('std::array<float, 50>'));
     assert.ok(nativeJni.includes('GetArrayLength(jPivots) != 50'));
     assert.ok(nativeJni.includes('pivots[49]'));
@@ -154,8 +159,14 @@ const nativeRenderer = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cp
 assert.ok(client.includes("function createBaconHair(headPivot)"), "Bacon hair rig must exist in the web client");
 assert.ok(client.includes("DEFAULT_CLASSIC_FACE_URL = '/assets/bacon-face.svg'"), "Bacon face must be the default face");
 assert.ok(client.includes("'/assets/bacon-hair.svg'"), "Bacon hair texture must be loaded locally");
-assert.ok(nativeLoader.includes("if (t > 0.82f)"), "Android GLB loader must color the upper Bacon hair region");
-assert.ok(nativeLoader.includes("Bacon hair"), "Android loader must identify the Bacon hair color band");
+assert.ok(nativeLoader.includes("case 6: // Bacon hair"), "Android GLB loader must color hair by its actual mesh");
+assert.ok(nativeLoader.includes("default: // Both arms and both legs"), "Android GLB loader must keep both arms and legs consistently black");
+assert.ok(nativePreview.includes("RobadBaconAvatarLoader.load(context)"), "The profile preview must use the same Bacon R6 GLB as gameplay");
+assert.ok(!nativePreview.includes("RobadStaticAvatarLoader.load(context)"), "The profile preview must not use the old procedural substitute");
+assert.ok(nativeCharacter.includes("void playEmote(int emoteId)"), "Native Character must expose validated emote playback");
+assert.ok(nativeRenderer.includes("character.activeEmoteId()"), "Native renderer must animate selected emotes");
+assert.ok(nativeRenderer.includes("zAngles[3]"), "Native renderer must articulate the right shoulder for emotes");
+assert.ok(nativeActivity.includes("nativePlayEmote(which + 1)"), "The Android emote picker must route selection to JNI");
 const avatarDrawStart = nativeRenderer.indexOf('void Renderer::drawAvatar(');
 const avatarDrawEnd = nativeRenderer.indexOf('void Renderer::renderFrame(', avatarDrawStart);
 assert.ok(avatarDrawStart >= 0 && avatarDrawEnd > avatarDrawStart, "Android Bacon draw path must exist");

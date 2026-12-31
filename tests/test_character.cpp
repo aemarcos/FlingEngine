@@ -31,6 +31,16 @@ int main() {
     player.update(fling, world, dt);
     const bool jumped = player.body.position.y > beforeJump;
 
+    Character emotePlayer;
+    emotePlayer.resetToSpawn({0.f, 0.9f, 0.f});
+    emotePlayer.playEmote(3);
+    const bool emoteStarted = emotePlayer.isEmoteActive() && emotePlayer.activeEmoteId() == 3;
+    emotePlayer.playEmote(99);
+    const bool invalidEmoteIgnored = emotePlayer.activeEmoteId() == 3;
+    emotePlayer.anim.triggerFling();
+    emotePlayer.update(fling, world, dt);
+    const bool emoteStopsForFling = !emotePlayer.isEmoteActive();
+
     Character remote;
     remote.setRemotePose({4.f, 0.9f, 0.f}, 0.f);
     remote.setRemotePose({5.f, 0.9f, 0.f}, 0.2f);
@@ -51,9 +61,13 @@ int main() {
         std::fabs(player.body.position.x - 2.f) < 0.001f &&
         std::fabs(player.body.position.z - 1.f) < 0.001f;
 
-    std::printf("movement=%s facing=%s gait=%s friction=%s jump=%s remoteInterpolation=%s capsuleCollision=%s reset=%s\n",
+    std::printf("movement=%s facing=%s gait=%s friction=%s jump=%s emote=%s invalidEmote=%s flingCancelsEmote=%s remoteInterpolation=%s capsuleCollision=%s reset=%s\n",
         moved ? "OK" : "FAIL", faced ? "OK" : "FAIL", animated ? "OK" : "FAIL",
         slowed ? "OK" : "FAIL", (jumpAccepted && jumped) ? "OK" : "FAIL",
-        interpolated ? "OK" : "FAIL", capsuleWorks ? "OK" : "FAIL", resetWorks ? "OK" : "FAIL");
-    return (moved && faced && animated && slowed && jumpAccepted && jumped && interpolated && capsuleWorks && resetWorks) ? 0 : 1;
+        emoteStarted ? "OK" : "FAIL", invalidEmoteIgnored ? "OK" : "FAIL",
+        emoteStopsForFling ? "OK" : "FAIL", interpolated ? "OK" : "FAIL",
+        capsuleWorks ? "OK" : "FAIL", resetWorks ? "OK" : "FAIL");
+    return (moved && faced && animated && slowed && jumpAccepted && jumped &&
+            emoteStarted && invalidEmoteIgnored && emoteStopsForFling &&
+            interpolated && capsuleWorks && resetWorks) ? 0 : 1;
 }

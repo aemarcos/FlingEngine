@@ -14,9 +14,8 @@ import java.nio.FloatBuffer;
 import java.nio.ShortBuffer;
 
 /**
- * Real-time OpenGL portrait of the exact static Robad avatar mesh used by the
- * native game renderer. The body stays in its neutral pose; only the preview
- * camera orbits so the profile shows a live 3D model instead of a 2D drawing.
+ * Real-time OpenGL portrait of the same Bacon R6 GLB used by the native game.
+ * The profile and gameplay now load the same seven source mesh pieces.
  */
 final class RobadAvatar3DPreviewView extends GLSurfaceView {
     private static final String TAG = "RobadAvatar3DPreview";
@@ -130,9 +129,14 @@ final class RobadAvatar3DPreviewView extends GLSurfaceView {
         private long startedAtNanos;
 
         AvatarRenderer(Context context) {
-            // This is the same mesh loader called by GameNativeActivity before
-            // the C++ renderer starts, so the profile does not invent another avatar.
-            RobadStaticAvatarLoader.MeshData mesh = RobadStaticAvatarLoader.load(context);
+            // Use the exact bundled GLB and skin conversion used in gameplay.
+            // A procedural placeholder here made the profile show a different avatar.
+            final RobadBaconAvatarLoader.MeshData mesh;
+            try {
+                mesh = RobadBaconAvatarLoader.load(context);
+            } catch (Exception error) {
+                throw new IllegalStateException("No se pudo cargar el GLB Bacon R6 para la vista 3D.", error);
+            }
             if (mesh.vertices == null || mesh.vertices.length < FLOATS_PER_VERTEX * 3 ||
                     mesh.vertices.length % FLOATS_PER_VERTEX != 0 ||
                     mesh.indices == null || mesh.indices.length < 3) {
