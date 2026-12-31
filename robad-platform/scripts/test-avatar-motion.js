@@ -22,7 +22,7 @@ const nativeRenderer = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cp
   const nativeActivity = fs.readFileSync(path.resolve(root, '..', 'app/src/main/java/com/flingengine/game/GameNativeActivity.java'), 'utf8');
   const baconGlb = fs.readFileSync(path.resolve(root, '..', 'app/src/main/assets/robad-bacon-r6.glb'));
   const baconJsonLength = baconGlb.readUInt32LE(12);
-  const baconDocument = JSON.parse(baconGlb.subarray(20, 20 + baconJsonLength).toString('utf8').replace(/\\0/g, '').trim());
+  const baconDocument = JSON.parse(baconGlb.subarray(20, 20 + baconJsonLength).toString('utf8').replace(/\0/g, '').trim());
   let passed = 0;
   const check = (name, fn) => {
     fn();
