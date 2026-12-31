@@ -152,12 +152,20 @@ final class RobadBaconAvatarLoader {
                 float z = (part.positions[i * 3 + 2] - centerZ) * scale;
                 int p = i * FLOATS_PER_VERTEX;
                 meshVertices[p] = x; meshVertices[p + 1] = y; meshVertices[p + 2] = z;
-                float t = (y + 0.925f) / 1.85f;
-                float r, g, b;
-                if (t > 0.82f) { r = 0.34f; g = 0.18f; b = 0.08f; } // Bacon hair
-                else if (t > 0.68f) { r = 0.93f; g = 0.72f; b = 0.52f; } // Head/skin
-                else if (t > 0.34f) { r = 1.f; g = 0.43f; b = 0.08f; } // Orange torso
-                else { r = 0.035f; g = 0.045f; b = 0.065f; } // Black legs
+                // Color by the actual GLB part, not by vertex height. Height
+                // thresholds painted the upper arms skin/orange and the lower
+                // arms black, fragmenting the R6 body into incorrect colors.
+                final float r, g, b;
+                switch (meshIndex) {
+                    case 0: // Head
+                        r = 0.93f; g = 0.72f; b = 0.52f; break;
+                    case 1: // Torso
+                        r = 1.00f; g = 0.43f; b = 0.08f; break;
+                    case 6: // Bacon hair
+                        r = 0.34f; g = 0.18f; b = 0.08f; break;
+                    default: // Both arms and both legs
+                        r = 0.035f; g = 0.045f; b = 0.065f; break;
+                }
                 meshVertices[p + 6] = r; meshVertices[p + 7] = g;
                 meshVertices[p + 8] = b; meshVertices[p + 9] = 1.f;
             }
