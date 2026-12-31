@@ -80,7 +80,7 @@ std::vector<float> g_defaultAvatarVertices;
 std::vector<uint32_t> g_defaultAvatarIndices;
 std::array<std::vector<float>, 7> g_defaultAvatarPartVertices;
 std::array<std::vector<uint32_t>, 7> g_defaultAvatarPartIndices;
-std::array<float, 22> g_defaultAvatarPartPivots{};
+std::array<float, 50> g_defaultAvatarPartPivots{};
 std::mutex g_defaultAvatarStatusMutex;
 bool g_defaultAvatarGpuReady = false;
 std::string g_defaultAvatarGpuError = "El motor 3D todavía no ha confirmado la carga de Bacon R6.";
@@ -111,7 +111,7 @@ bool copyDefaultAvatarMesh(std::vector<float>& vertices,
 
 void publishDefaultAvatarParts(std::array<std::vector<float>, 7> vertices,
                                std::array<std::vector<uint32_t>, 7> indices,
-                               const std::array<float, 22>& pivots) {
+                               const std::array<float, 50>& pivots) {
     {
         std::lock_guard<std::mutex> lock(g_defaultAvatarMutex);
         g_defaultAvatarPartVertices = std::move(vertices);
@@ -125,7 +125,7 @@ void publishDefaultAvatarParts(std::array<std::vector<float>, 7> vertices,
 
 bool copyDefaultAvatarParts(std::array<std::vector<float>, 7>& vertices,
                             std::array<std::vector<uint32_t>, 7>& indices,
-                            std::array<float, 22>& pivots) {
+                            std::array<float, 50>& pivots) {
     std::lock_guard<std::mutex> lock(g_defaultAvatarMutex);
     for (size_t i = 0; i < 7; ++i)
         if (g_defaultAvatarPartVertices[i].empty() || g_defaultAvatarPartIndices[i].empty()) return false;
@@ -356,16 +356,16 @@ Java_com_flingengine_game_GameNativeActivity_nativeSetDefaultAvatarParts(
     if (!jPartVertices || !jPartIndices || !jPivots ||
         env->GetArrayLength(jPartVertices) != PART_COUNT ||
         env->GetArrayLength(jPartIndices) != PART_COUNT ||
-        env->GetArrayLength(jPivots) != PART_COUNT * 3 + 1)
-        return reject("expected seven part arrays, 21 joint pivots and one normalization scale");
+        env->GetArrayLength(jPivots) != 50)
+        return reject("expected seven part arrays, 21 joint positions, 28 joint frame values and one normalization scale");
 
     std::array<std::vector<float>, 7> vertices;
     std::array<std::vector<uint32_t>, 7> indices;
-    std::array<float, 22> pivots{};
-    env->GetFloatArrayRegion(jPivots, 0, PART_COUNT * 3 + 1, pivots.data());
+    std::array<float, 50> pivots{};
+    env->GetFloatArrayRegion(jPivots, 0, 50, pivots.data());
     if (env->ExceptionCheck()) { env->ExceptionClear(); return reject("pivot array copy failed"); }
     for (float value : pivots) if (!std::isfinite(value)) return reject("non-finite joint pivot or scale");
-    if (pivots[21] <= 0.0001f || pivots[21] >= 2.f) return reject("invalid GLB animation normalization scale");
+    if (pivots[49] <= 0.0001f || pivots[49] >= 2.f) return reject("invalid GLB animation normalization scale");
 
     size_t totalVertices = 0, totalIndices = 0;
     for (jsize part = 0; part < PART_COUNT; ++part) {
