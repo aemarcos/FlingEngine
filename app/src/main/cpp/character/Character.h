@@ -39,6 +39,8 @@ public:
     }
 
     float jumpPoseBlend() const { return jumpPoseBlend_; }
+    bool isClimbing() const { return climbing_; }
+    float animationTime() const { return animationTime_; }
 
     // Classic 2014 palette: yellow head/arms, blue shirt, green legs.
     Vec3 headColor{0.72f, 0.72f, 0.72f};
@@ -77,6 +79,8 @@ public:
         if (!grounded && jumpGraceTimer_ <= 0.f) return false;
         if (grounded) body.position.y = supportTop + body.height * 0.5f;
         jumpGraceTimer_ = 0.f;
+        climbing_ = false;
+        animationTime_ = 0.f;
         body.velocity.y = jumpSpeed;
         return true;
     }
@@ -132,6 +136,18 @@ public:
             else jumpGraceTimer_ = std::max(0.f, jumpGraceTimer_ - dt);
 
             const AnimState currentState = anim.state();
+            Vec3 ladderNormal{};
+            const float inputMagnitude = std::sqrt(moveInput_.x * moveInput_.x + moveInput_.z * moveInput_.z);
+            const bool nearLadder = currentState == AnimState::Normal &&
+                body.velocity.y <= 0.85f &&
+                world.findClimbableSurface(body.position.x, body.position.z, previousFeetY,
+                                           body.height, body.radius + 0.22f, ladderNormal);
+            const bool pushingIntoLadder = nearLadder && inputMagnitude > 0.08f &&
+                Vec3::dot(moveInput_, ladderNormal) < -0.18f;
+            climbing_ = pushingIntoLadder;
+            if (climbing_) {
+                animationTime_ += dt;
+            }
             if (currentState == AnimState::Normal || currentState == AnimState::GettingUp) {
                 const bool gettingUp = currentState == AnimState::GettingUp;
                 const float controlSpeed = gettingUp ? walkSpeed * 0.82f : walkSpeed;
@@ -154,6 +170,13 @@ public:
 
                 const float horizontalSpeed = std::sqrt(
                     body.velocity.x * body.velocity.x + body.velocity.z * body.velocity.z);
+                if (!climbing_) {
+                    if (grounded && inputMagnitude > 0.08f && horizontalSpeed > 0.12f) {
+                        animationTime_ += dt * (1.f + 0.22f * runBlend_);
+                    } else {
+                        animationTime_ = 0.f;
+                    }
+                }
                 const float gaitTarget = std::min(gettingUp ? 0.58f : 1.f,
                                                   horizontalSpeed / std::max(0.1f, walkSpeed));
                 gaitBlend_ = approach(gaitBlend_, gaitTarget, (gettingUp ? 7.f : 11.f) * dt);
@@ -167,8 +190,17 @@ public:
                 }
             }
 
-            body.velocity.y -= world.gravity * dt;
-            body.position += body.velocity * dt;
+            if (climbing_) {
+                // Roblox Humanoids climb at roughly 70% of WalkSpeed.
+                // Keep horizontal steering against the ladder, but move only vertically.
+                body.velocity.x = 0.f;
+                body.velocity.z = 0.f;
+                body.velocity.y = walkSpeed * 0.70f;
+                body.position.y += body.velocity.y * dt;
+            } else {
+                body.velocity.y -= world.gravity * dt;
+                body.position += body.velocity * dt;
+            }
 
             float supportAfter = 0.f;
             const Block* supportAfterBlock = nullptr;
@@ -211,7 +243,8 @@ public:
         // Resolve ordinary solid blocks along the full movement path to prevent
         // tunnelling through thin platforms and walls.
         if (!anim.isPhysicsDriven() && anim.state() == AnimState::Normal) {
-            CollisionHit hit = world.testCharacterSweep(previousPosition, body.position, body.radius, body.height);
+            CollisionHit hit = world.testCharacterSweep(previousPosition, body.position,
+                    body.radius, body.height, dt, climbing_);
             if (hit.hit && hit.block) {
                 body.position = hit.centerPosition + hit.contactNormal * (hit.penetration + 0.003f);
                 const float intoSurface = Vec3::dot(body.velocity, hit.contactNormal);
@@ -308,6 +341,8 @@ public:
         collisionPressure = 0.f;
         toolAttackTimer_ = 0.f;
         jumpGraceTimer_ = 0.f;
+        climbing_ = false;
+        animationTime_ = 0.f;
         facingYaw = 0.f;
         moveInput_ = {};
         gaitPhase_ = gaitBlend_ = runBlend_ = idleTime_ = 0.f;
@@ -496,6 +531,8 @@ private:
     float runBlend_ = 0.f;
     float idleTime_ = 0.f;
     float jumpPoseBlend_ = 0.f;
+    float animationTime_ = 0.f;
+    bool climbing_ = false;
     bool shiftLockEnabled_ = false;
     float cameraFacingYaw_ = 0.f;
     bool flingControlEnabled_ = true;
