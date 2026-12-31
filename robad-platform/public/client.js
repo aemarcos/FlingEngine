@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from '/vendor/three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from '/vendor/three/examples/jsm/utils/SkeletonUtils.js';
 import { calculateRobadAvatarFitScale } from './avatar-fit.mjs';
+import { sampleRoblox2014R6Pose } from './roblox-2014-r6-animations.mjs';
 import { classifyRobadHumanoidBoneName } from './avatar-motion.mjs';
 import { calculateHighSpeedGroundSlip } from './high-speed-slide.mjs';
 import { calculateHeadPressurePose } from './head-pressure-pose.mjs';
@@ -1889,6 +1890,38 @@ function applyCarRiderState(data) {
 }
 
 function createBlockMesh(block) {
+  if (block.type === 'ladder' || block.type === 'truss') {
+    const ladder = new THREE.Group();
+    const material = new THREE.MeshLambertMaterial({ color: block.color || '#8b8b8b', flatShading: true });
+    const width = Math.max(0.8, Number(block.w) || 2);
+    const height = Math.max(2, Number(block.h) || 6);
+    const depth = Math.max(0.10, Math.min(0.24, Number(block.d) || 0.16));
+    const railWidth = 0.12;
+    const addBar = (w, h, d, x, y, z) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), material);
+      mesh.position.set(x, y, z);
+      mesh.castShadow = graphicsQuality === 'high' || graphicsQuality === 'realistic';
+      mesh.receiveShadow = graphicsQuality === 'high' || graphicsQuality === 'realistic';
+      ladder.add(mesh);
+    };
+    const railX = width * 0.5 - railWidth * 0.5;
+    addBar(railWidth, height, depth, -railX, 0, 0);
+    addBar(railWidth, height, depth, railX, 0, 0);
+    const rungCount = Math.min(24, Math.max(3, Math.floor(height / 0.55)));
+    const rungSpacing = height / (rungCount + 1);
+    for (let i = 1; i <= rungCount; i++) {
+      addBar(Math.max(0.25, width - railWidth), 0.10, depth, 0, -height / 2 + i * rungSpacing, 0);
+    }
+    ladder.position.set(block.x || 0, block.y || 0, block.z || 0);
+    ladder.rotation.set(THREE.MathUtils.degToRad(Number(block.rx) || 0),
+      THREE.MathUtils.degToRad(Number(block.ry) || 0),
+      THREE.MathUtils.degToRad(Number(block.rz) || 0));
+    ladder.userData.block = block;
+    ladder.userData.blockId = block.id;
+    worldGroup.add(ladder);
+    worldMeshes.push(ladder);
+    return ladder;
+  }
   if (block.type === 'seat') {
     const seat = createSeatVisual(block);
     worldGroup.add(seat);
@@ -2479,6 +2512,8 @@ function setAvatarPosition(avatar, data) {
   else avatar.target.copy(nextPosition);
   avatar.targetYaw = Number.isFinite(Number(data.yaw)) ? Number(data.yaw) : avatar.targetYaw;
   const syncedAnimation = ['idle', 'walk', 'run', 'jump', 'fall', 'land', 'climb', 'sit', 'wave', 'dance', 'cheer', 'custom'].includes(data.animation) ? data.animation : '';
+  avatar.serverClimbing = data.climbing === true;
+  if (avatar.serverClimbing) avatar.climbStyle = 'ladder';
   if (syncedAnimation && !avatar.isLocal && !avatar.activeFling && performance.now() >= (avatar.scriptAnimationUntil || 0)) avatar.animation = syncedAnimation;
   avatar.onBoatId = data.onBoatId || null;
   avatar.onCarId = data.carId || null;
@@ -4690,6 +4725,8 @@ function updateOldSpringRigPhysics(avatar, dt) {
   updateAvatarBalance(avatar, dt);
   const rig = avatar?.physicsRig;
   if (!rig || avatar.activeFling || avatar.knockedDown || avatar.animation === 'custom') return;
+  if (avatar.animation === 'walk' || avatar.animation === 'run' ||
+      (avatar.animation === 'climb' && avatar.climbStyle !== 'step')) return;
   const now = performance.now();
   const joints = new Map(rig.joints.map((joint) => [joint.name, joint]));
   const localVelocity = avatar.velocity.clone().applyAxisAngle(new THREE.Vector3(0, 1, 0), -(avatar.root.rotation.y || 0));
@@ -5098,17 +5135,32 @@ function getMovementInput() {
   return movement;
 }
 
-function isNearClimbableSurface(avatar) {
+function findNearbyClimbableSurface(avatar) {
   const p = avatar.root.position;
   const half = 0.76 * avatar.scale;
   const height = 3.95 * avatar.scale;
-  return colliders.some((block) => {
-    if (block.isBase || block.type === 'bounce' || block.type === 'water') return false;
+  let best = null;
+  let bestDistanceSq = Infinity;
+  for (const block of colliders) {
+    const type = String(block.type || '').toLowerCase();
+    if (!(block.climbable === true || type === 'ladder' || type === 'truss' || /\b(ladder|truss)\b/i.test(String(block.name || '')))) continue;
     const vertical = p.y < block.top + 0.1 && p.y + height > block.bottom + 0.08;
-    const nearX = Math.abs(p.x - block.x) <= block.w / 2 + half + 0.18;
-    const nearZ = Math.abs(p.z - block.z) <= block.d / 2 + half + 0.18;
-    return vertical && nearX && nearZ;
-  });
+    if (!vertical) continue;
+    const gapX = Math.abs(p.x - block.x) - block.w / 2;
+    const gapZ = Math.abs(p.z - block.z) - block.d / 2;
+    const outsideX = Math.max(0, gapX);
+    const outsideZ = Math.max(0, gapZ);
+    const distanceSq = outsideX * outsideX + outsideZ * outsideZ;
+    if (distanceSq > (half + 0.18) ** 2 || distanceSq >= bestDistanceSq) continue;
+    let normal;
+    if (outsideX > outsideZ) normal = new THREE.Vector3(p.x < block.x ? -1 : 1, 0, 0);
+    else if (outsideZ > outsideX) normal = new THREE.Vector3(0, 0, p.z < block.z ? -1 : 1);
+    else if (block.w <= block.d) normal = new THREE.Vector3(p.x < block.x ? -1 : 1, 0, 0);
+    else normal = new THREE.Vector3(0, 0, p.z < block.z ? -1 : 1);
+    best = { block, normal };
+    bestDistanceSq = distanceSq;
+  }
+  return best;
 }
 
 // Classic step-up assistance: raises the character onto low stair blocks
@@ -5631,11 +5683,18 @@ function updateLocalPhysics(dt) {
   pos.z = nextZ;
   contactVelocity.multiplyScalar(Math.pow(0.10, dt));
   if (contactVelocity.lengthSq() < 0.0025) contactVelocity.set(0, 0, 0);
-  const climbing = Boolean(keys.KeyE && !sitting && isNearClimbableSurface(avatar));
+  const climbSurface = !sitting ? findNearbyClimbableSurface(avatar) : null;
+  const pushingIntoLadder = Boolean(climbSurface && moving &&
+    direction.dot(climbSurface.normal) < -0.18 && avatar.velocity.y <= 0.4);
+  const climbing = pushingIntoLadder;
   avatar.physicsClimbing = climbing;
   if (climbing) avatar.climbStyle = 'ladder';
   if (climbing) {
-    avatar.velocity.y = 2.7;
+    // Roblox-style ladder activation: move into a typed ladder/truss to attach.
+    // Jump remains its own state and is never replaced while rising.
+    avatar.velocity.x = 0;
+    avatar.velocity.z = 0;
+    avatar.velocity.y = Math.max(1.8, walkSpeed * 0.70);
     pos.y += avatar.velocity.y * dt;
     avatar.grounded = false;
   } else if (!steppedUp) {
@@ -5832,6 +5891,29 @@ function resetCustomPose(avatar) {
   avatar.torso.rotation.set(0, 0, 0); avatar.headPivot.rotation.set(0, 0, 0);
 }
 
+function applyRoblox2014PoseToAvatar(avatar, clipName, elapsedSeconds) {
+  const bones = sampleRoblox2014R6Pose(clipName, elapsedSeconds);
+  if (!Array.isArray(bones) || bones.length !== 6) return false;
+  const scale = 0.35;
+  const applyJoint = (object, base, pose) => {
+    if (!object || !Array.isArray(pose) || pose.length < 7) return;
+    object.position.set(
+      base[0] + pose[0] * scale,
+      base[1] + pose[1] * scale,
+      base[2] + pose[2] * scale
+    );
+    object.quaternion.set(pose[3], pose[4], pose[5], pose[6]).normalize();
+  };
+  // KeyframeSequence order: torso, head, right arm, left arm, left leg, right leg.
+  applyJoint(avatar.torso, [0, 2.35, 0], bones[0]);
+  applyJoint(avatar.headPivot, [0, 3.64, 0], bones[1]);
+  applyJoint(avatar.armPivots?.[1], [1.18, 2.94, 0], bones[2]);
+  applyJoint(avatar.armPivots?.[0], [-1.18, 2.94, 0], bones[3]);
+  applyJoint(avatar.legPivots?.[0], [-0.43, 1.48, 0], bones[4]);
+  applyJoint(avatar.legPivots?.[1], [0.43, 1.48, 0], bones[5]);
+  return true;
+}
+
 function updateAvatarAnimation(avatar, dt, time) {
   if (!avatar) return;
   if (avatar.customCharacterObject) {
@@ -5853,7 +5935,7 @@ function updateAvatarAnimation(avatar, dt, time) {
       }
       mixer.update(Math.max(0, Math.min(0.1, Number(dt) || 0)));
     }
-    if (next) {
+    if (next && !['walk', 'run', 'climb'].includes(state)) {
       avatar.root.scale.y = avatar.scale;
       return;
     }
@@ -5876,6 +5958,25 @@ function updateAvatarAnimation(avatar, dt, time) {
   avatar.legPivots[1].rotation.set(0, 0, 0);
   avatar.headPivot.rotation.set(0, 0, 0);
   avatar.headPivot.position.set(0, 3.64, 0);
+
+  // Use the supplied original May 2014 R6 sequence for locomotion and ladder
+  // attachment. Jump/fall remain Robad-owned poses and are not replaced.
+  const sourceClip = a === 'climb' && avatar.climbStyle !== 'step'
+    ? 'climb'
+    : (a === 'walk' || a === 'run' ? 'walk' : '');
+  if (sourceClip && applyRoblox2014PoseToAvatar(avatar, sourceClip,
+      time * (a === 'run' ? 1.24 : 1))) {
+    avatar.root.scale.y = avatar.scale;
+    const gripOffset = sourceClip === 'climb' ? Math.sin(time * 2 * Math.PI / 0.625) * 0.18 : 0;
+    if (avatar.handGripSide === 'right') {
+      avatar.armPivots[1].rotation.x += -1.12 + gripOffset;
+      avatar.armPivots[1].rotation.z += 0.035;
+    } else if (avatar.handGripSide === 'left') {
+      avatar.armPivots[0].rotation.x += -1.12 + gripOffset;
+      avatar.armPivots[0].rotation.z -= 0.035;
+    }
+    return;
+  }
 
   if (a === 'custom' && avatar.customEmoteData) {
     const elapsed = Math.max(0, (performance.now() - (avatar.customEmoteStartedAt || performance.now())) / 1000);
@@ -7117,21 +7218,22 @@ function addStudioObject(type) {
   const isBounce = type === 'bounce';
   const isPhysics = type === 'physics';
   const isSeat = type === 'seat';
+  const isLadder = type === 'ladder';
   const item = {
     id: `draft-${Date.now()}-${index}`,
-    name: isSeat ? `Seat ${index + 1}` : (isBounce ? `Bounce Pad ${index + 1}` : (isPhysics ? `Physics Part ${index + 1}` : (type === 'studs' ? `Studded Part ${index + 1}` : `Part ${index + 1}`))),
-    type: isSeat ? 'seat' : (isBounce ? 'bounce' : 'block'),
+    name: isLadder ? `Ladder ${index + 1}` : (isSeat ? `Seat ${index + 1}` : (isBounce ? `Bounce Pad ${index + 1}` : (isPhysics ? `Physics Part ${index + 1}` : (type === 'studs' ? `Studded Part ${index + 1}` : `Part ${index + 1}`)))),
+    type: isLadder ? 'ladder' : (isSeat ? 'seat' : (isBounce ? 'bounce' : 'block')),
     anchored: !isPhysics,
     dynamic: isPhysics,
     velocity: { x: 0, y: 0, z: 0 },
     x: (index % 4) * 3 - 4.5,
-    y: isSeat ? 0.43 : (isBounce ? 0.15 : (isPhysics ? 5 : 0.5)),
+    y: isLadder ? 3 : (isSeat ? 0.43 : (isBounce ? 0.15 : (isPhysics ? 5 : 0.5))),
     ry: 0,
     z: Math.floor(index / 4) * 3 + 2,
-    w: isSeat ? 1.8 : (isBounce ? 2.4 : 2),
-    h: isSeat ? 0.42 : (isBounce ? 0.3 : 1),
-    d: isSeat ? 1.8 : (isBounce ? 2.4 : 2),
-    color: isSeat ? '#94633f' : (isBounce ? '#e2c34b' : (isPhysics ? '#d1a45a' : (type === 'studs' ? '#8ea7bc' : '#b9b9b1')))
+    w: isLadder ? 2 : (isSeat ? 1.8 : (isBounce ? 2.4 : 2)),
+    h: isLadder ? 6 : (isSeat ? 0.42 : (isBounce ? 0.3 : 1)),
+    d: isLadder ? 0.25 : (isSeat ? 1.8 : (isBounce ? 2.4 : 2)),
+    color: isLadder ? '#8b8b8b' : (isSeat ? '#94633f' : (isBounce ? '#e2c34b' : (isPhysics ? '#d1a45a' : (type === 'studs' ? '#8ea7bc' : '#b9b9b1'))))
   };
   studioDraftBlocks.push(item);
   markStudioChunkDirty(item);
@@ -10469,6 +10571,7 @@ function bindUI() {
   $('addStudioPhysics').addEventListener('click', () => addStudioObject('physics'));
   $('addStudioRig').addEventListener('click', addStudioRig);
   $('addStudioSeat').addEventListener('click', () => addStudioObject('seat'));
+  $('addStudioLadder').addEventListener('click', () => addStudioObject('ladder'));
   $('studioViewportSelect').addEventListener('click', () => showToast('Selecciona una pieza y arrástrala en la vista 3D. SHIFT + arrastrar gira la cámara.'));
   $('studioViewportFocus').addEventListener('click', focusStudioSelection);
   $('studioMultiSelectToggle').addEventListener('click', toggleStudioMultiSelect);
