@@ -3,7 +3,7 @@ name: Build Robad Keyboard APK
 on:
   workflow_dispatch:
   push:
-    branches: [keyboard/robad-native-ime-translator]
+    branches: [keyboard/robad-native-ime-translator, feature/robad-2014-walk-climb-animation]
   pull_request:
     branches: [main, 'feature/**']
 
