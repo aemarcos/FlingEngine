@@ -8,6 +8,7 @@ import android.graphics.Paint;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 
@@ -32,13 +33,15 @@ final class RobadKeyboardView extends View {
         void onCancelTranslation();
     }
 
-    private static final int NAVY = Color.rgb(8, 19, 33);
-    private static final int PANEL = Color.rgb(14, 29, 48);
-    private static final int KEY = Color.rgb(35, 54, 76);
-    private static final int KEY_ALT = Color.rgb(48, 70, 94);
-    private static final int CYAN = Color.rgb(32, 214, 208);
-    private static final int WHITE = Color.rgb(241, 248, 255);
-    private static final int MUTED = Color.rgb(155, 179, 205);
+    // Bright, high-contrast colors make the keys easier to read.
+    private static final int NAVY = Color.rgb(7, 48, 68);
+    private static final int PANEL = Color.rgb(218, 242, 247);
+    private static final int KEY = Color.rgb(255, 255, 255);
+    private static final int KEY_ALT = Color.rgb(181, 224, 235);
+    private static final int CYAN = Color.rgb(0, 145, 168);
+    private static final int WHITE = Color.rgb(7, 48, 68);
+    private static final int MUTED = Color.rgb(48, 91, 108);
+    private static final int KEY_SHADOW = Color.rgb(102, 163, 181);
 
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final List<KeyHit> hits = new ArrayList<>();
@@ -64,6 +67,7 @@ final class RobadKeyboardView extends View {
         this.listener = listener;
         setFocusable(true);
         setFocusableInTouchMode(true);
+        setContentDescription("Teclado Robad. Teclas grandes en español e inglés.");
         setLayerType(View.LAYER_TYPE_HARDWARE, null);
     }
 
@@ -97,7 +101,7 @@ final class RobadKeyboardView extends View {
 
     @Override protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
         int width = MeasureSpec.getSize(widthMeasureSpec);
-        int height = dp(294);
+        int height = dp(340);
         if (MeasureSpec.getMode(heightMeasureSpec) == MeasureSpec.EXACTLY) {
             height = MeasureSpec.getSize(heightMeasureSpec);
         }
@@ -111,13 +115,13 @@ final class RobadKeyboardView extends View {
         if (width <= 0 || height <= 0) return;
 
         paint.setShader(new LinearGradient(0, 0, 0, height,
-                new int[]{Color.rgb(13, 29, 49), Color.rgb(7, 17, 30)},
+                new int[]{Color.rgb(226, 248, 250), Color.rgb(151, 214, 229)},
                 null, Shader.TileMode.CLAMP));
         paint.setStyle(Paint.Style.FILL);
         canvas.drawRoundRect(0, 0, width, height, dp(18), dp(18), paint);
         paint.setShader(null);
 
-        paint.setColor(Color.argb(80, 96, 142, 177));
+        paint.setColor(Color.argb(125, 55, 128, 151));
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(dp(1));
         canvas.drawRoundRect(dp(1), dp(1), width - dp(1), height - dp(1), dp(18), dp(18), paint);
@@ -129,40 +133,35 @@ final class RobadKeyboardView extends View {
         } else {
             drawToolbar(canvas, width);
         }
-        if (status.length() > 14) drawStatusBanner(canvas, width);
+        if (!translationVisible && status.length() > 14) drawStatusBanner(canvas, width);
         drawKeyboardRows(canvas, width, height);
     }
 
     private void drawToolbar(Canvas canvas, float width) {
         float top = dp(8);
-        float toolbarHeight = dp(40);
+        float toolbarHeight = dp(48);
         RectF bar = new RectF(dp(9), top, width - dp(9), top + toolbarHeight);
-        paint.setColor(Color.rgb(19, 40, 63));
-        canvas.drawRoundRect(bar, dp(12), dp(12), paint);
+        paint.setColor(Color.rgb(245, 253, 255));
+        canvas.drawRoundRect(bar, dp(14), dp(14), paint);
 
-        RectF logo = new RectF(dp(15), top + dp(5), dp(44), top + dp(35));
+        RectF logo = new RectF(dp(15), top + dp(7), dp(49), top + dp(41));
         paint.setColor(CYAN);
-        canvas.drawRoundRect(logo, dp(9), dp(9), paint);
-        drawCentered(canvas, "R", logo, dp(19), NAVY, true);
+        canvas.drawRoundRect(logo, dp(11), dp(11), paint);
+        drawCentered(canvas, "R", logo, sp(21), Color.WHITE, true);
+        drawText(canvas, "Robad", dp(56), top + dp(29), sp(14), NAVY, true, Paint.Align.LEFT);
 
-        drawText(canvas, "ROBAD", dp(51), top + dp(25), dp(12), WHITE, true, Paint.Align.LEFT);
+        // Keep the two most useful actions large and in the same place.
+        targetRect.set(width - dp(158), top + dp(6), width - dp(88), top + dp(42));
+        paint.setColor(KEY_ALT);
+        canvas.drawRoundRect(targetRect, dp(11), dp(11), paint);
+        drawCentered(canvas, "A " + targetLanguage.toUpperCase(), targetRect, sp(11), NAVY, true);
 
-        boolean showStatusBanner = status.length() > 14;
-        float statusLeft = Math.max(dp(111), width - dp(225));
-        if (!showStatusBanner) {
-            drawText(canvas, status, statusLeft, top + dp(24), dp(8), MUTED, true, Paint.Align.LEFT);
-        }
-
-        targetRect.set(width - dp(137), top + dp(6), width - dp(91), top + dp(34));
-        paint.setColor(Color.rgb(43, 69, 91));
-        canvas.drawRoundRect(targetRect, dp(9), dp(9), paint);
-        drawCentered(canvas, "→ " + targetLanguage.toUpperCase(), targetRect, dp(9), WHITE, true);
-
-        translateRect.set(width - dp(85), top + dp(6), width - dp(15), top + dp(34));
+        translateRect.set(width - dp(81), top + dp(6), width - dp(13), top + dp(42));
         paint.setColor(CYAN);
-        canvas.drawRoundRect(translateRect, dp(9), dp(9), paint);
-        drawCentered(canvas, "TRADUCIR", translateRect, dp(9), NAVY, true);
+        canvas.drawRoundRect(translateRect, dp(11), dp(11), paint);
+        drawCentered(canvas, "Traducir", translateRect, sp(10), Color.WHITE, true);
 
+        // The Robad mark remains the settings shortcut.
         settingsRect.set(logo);
         hits.add(new KeyHit(settingsRect, "settings"));
         hits.add(new KeyHit(targetRect, "target"));
@@ -170,45 +169,45 @@ final class RobadKeyboardView extends View {
     }
 
     private void drawStatusBanner(Canvas canvas, float width) {
-        RectF banner = new RectF(dp(11), dp(51), width - dp(11), dp(70));
+        RectF banner = new RectF(dp(11), dp(61), width - dp(11), dp(87));
         boolean warning = status.toLowerCase().contains("nube") ||
                 status.toLowerCase().contains("conectar");
-        paint.setColor(warning ? Color.rgb(72, 42, 49) : Color.rgb(25, 52, 73));
-        canvas.drawRoundRect(banner, dp(7), dp(7), paint);
-        drawCentered(canvas, status, banner, dp(8), warning ? Color.rgb(255, 192, 177) : CYAN, true);
+        paint.setColor(warning ? Color.rgb(255, 232, 222) : Color.rgb(235, 251, 253));
+        canvas.drawRoundRect(banner, dp(9), dp(9), paint);
+        int textColor = warning ? Color.rgb(154, 55, 35) : Color.rgb(0, 105, 126);
+        String visibleStatus = fitText(status, width - dp(28), sp(10));
+        drawCentered(canvas, visibleStatus, banner, sp(10), textColor, true);
     }
 
     private void drawTranslationToolbar(Canvas canvas, float width) {
         float top = dp(8);
-        RectF bar = new RectF(dp(9), top, width - dp(9), top + dp(40));
-        paint.setColor(Color.rgb(19, 48, 66));
-        canvas.drawRoundRect(bar, dp(12), dp(12), paint);
+        RectF bar = new RectF(dp(9), top, width - dp(9), top + dp(56));
+        paint.setColor(Color.rgb(245, 253, 255));
+        canvas.drawRoundRect(bar, dp(14), dp(14), paint);
 
-        drawText(canvas, "TRADUCCIÓN", dp(16), top + dp(15), dp(8), CYAN, true, Paint.Align.LEFT);
-        paint.setTextSize(dp(10));
-        paint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
-        String fitted = fitText(translatedText, width - dp(170));
-        drawText(canvas, fitted, dp(16), top + dp(31), dp(10), WHITE, false, Paint.Align.LEFT);
+        drawText(canvas, "Texto traducido", dp(16), top + dp(21), sp(9), CYAN, true, Paint.Align.LEFT);
+        String fitted = fitText(translatedText, width - dp(202), sp(12));
+        drawText(canvas, fitted, dp(16), top + dp(43), sp(12), NAVY, false, Paint.Align.LEFT);
 
-        cancelRect.set(width - dp(42), top + dp(5), width - dp(12), top + dp(35));
-        copyRect.set(width - dp(78), top + dp(5), width - dp(47), top + dp(35));
-        insertRect.set(width - dp(137), top + dp(5), width - dp(83), top + dp(35));
+        cancelRect.set(width - dp(45), top + dp(8), width - dp(12), top + dp(48));
+        copyRect.set(width - dp(109), top + dp(8), width - dp(51), top + dp(48));
+        insertRect.set(width - dp(181), top + dp(8), width - dp(115), top + dp(48));
 
-        drawActionChip(canvas, insertRect, "INSERTAR", CYAN, NAVY);
-        drawActionChip(canvas, copyRect, "COPIAR", KEY_ALT, WHITE);
-        drawActionChip(canvas, cancelRect, "×", KEY_ALT, WHITE);
+        drawActionChip(canvas, insertRect, "Insertar", CYAN, Color.WHITE);
+        drawActionChip(canvas, copyRect, "Copiar", KEY_ALT, NAVY);
+        drawActionChip(canvas, cancelRect, "×", KEY_ALT, NAVY);
         hits.add(new KeyHit(insertRect, "insert"));
         hits.add(new KeyHit(copyRect, "copy"));
         hits.add(new KeyHit(cancelRect, "cancel"));
     }
 
     private void drawKeyboardRows(Canvas canvas, float width, float height) {
-        float side = dp(8);
-        float gap = dp(5);
-        float firstTop = status.length() > 14 ? dp(76) : dp(57);
+        float side = dp(7);
+        float gap = dp(6);
+        float firstTop = translationVisible ? dp(72) : (status.length() > 14 ? dp(93) : dp(62));
         float bottom = height - dp(8);
         float availableHeight = bottom - firstTop;
-        float rowGap = dp(7);
+        float rowGap = dp(6);
         float rowHeight = (availableHeight - rowGap * 3) / 4f;
 
         String[][] rows;
@@ -217,7 +216,7 @@ final class RobadKeyboardView extends View {
                     {"1","2","3","4","5","6","7","8","9","0"},
                     {"@","#","$","%","&","-","+","(",")","/"},
                     {"=","?","!",";",":","'","\"","⌫"},
-                    {"ABC","🌐",",","ESPACIO",".","↵"}
+                    {"ABC","Idioma",",","ESPACIO",".","↵"}
             };
         } else {
             rows = new String[][]{
@@ -226,7 +225,7 @@ final class RobadKeyboardView extends View {
                             ? new String[]{"A","S","D","F","G","H","J","K","L","Ñ"}
                             : new String[]{"A","S","D","F","G","H","J","K","L"},
                     {"⇧","Z","X","C","V","B","N","M","⌫"},
-                    {"?123","🌐",",","ESPACIO",".","↵"}
+                    {"?123","Idioma",",","ESPACIO",".","↵"}
             };
         }
 
@@ -251,35 +250,50 @@ final class RobadKeyboardView extends View {
             boolean special = action != null;
             int background = KEY;
             int foreground = WHITE;
+
             if ("enter".equals(action)) {
                 background = CYAN;
-                foreground = NAVY;
+                foreground = Color.WHITE;
             } else if ("shift".equals(action) || "delete".equals(action) ||
                     "symbols".equals(action) || "language".equals(action)) {
                 background = KEY_ALT;
             } else if ("space".equals(action)) {
-                background = Color.rgb(49, 74, 98);
+                background = Color.rgb(221, 243, 247);
             }
-            if (action != null && action.equals(pressedAction)) background = Color.rgb(67, 98, 124);
+            if ("shift".equals(action) && shift) background = CYAN;
+            if (action != null && action.equals(pressedAction)) {
+                background = Color.rgb(135, 202, 216);
+            }
+
+            RectF shadow = new RectF(rect.left, rect.top + dp(2), rect.right, rect.bottom + dp(2));
+            paint.setColor(KEY_SHADOW);
+            canvas.drawRoundRect(shadow, dp(10), dp(10), paint);
             paint.setColor(background);
-            canvas.drawRoundRect(rect, dp(8), dp(8), paint);
-            paint.setColor(Color.argb(38, 222, 241, 255));
+            canvas.drawRoundRect(rect, dp(10), dp(10), paint);
+            paint.setColor(Color.argb(65, 33, 104, 126));
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(dp(0.7f));
-            canvas.drawRoundRect(rect, dp(8), dp(8), paint);
+            paint.setStrokeWidth(dp(0.8f));
+            canvas.drawRoundRect(rect, dp(10), dp(10), paint);
             paint.setStyle(Paint.Style.FILL);
 
             String shown = label;
-            float textSize = dp(17);
-            if ("space".equals(action)) { shown = "Espacio"; textSize = dp(11); }
-            else if ("symbols".equals(action)) textSize = dp(12);
-            else if ("language".equals(action)) textSize = dp(17);
-            else if ("enter".equals(action)) textSize = dp(20);
-            else if ("shift".equals(action) || "delete".equals(action)) textSize = dp(18);
-            else if (label.length() > 1) textSize = dp(11);
-            if (action == null && !symbols && shift) shown = label.toUpperCase();
+            float textSize = sp(21);
+            if ("space".equals(action)) {
+                shown = "Espacio";
+                textSize = sp(14);
+            } else if ("symbols".equals(action)) {
+                textSize = sp(14);
+            } else if ("language".equals(action)) {
+                textSize = sp(12);
+            } else if ("enter".equals(action)) {
+                textSize = sp(21);
+            } else if ("shift".equals(action) || "delete".equals(action)) {
+                textSize = sp(20);
+            } else if (label.length() > 1) {
+                textSize = sp(14);
+            }
             if (action == null && !symbols && !shift) shown = label.toLowerCase();
-            drawCentered(canvas, shown, rect, textSize, foreground, special);
+            drawCentered(canvas, shown, rect, textSize, foreground, true);
 
             hits.add(new KeyHit(rect, action == null ? "char:" + label : action));
             x += keyWidth + gap;
@@ -290,15 +304,15 @@ final class RobadKeyboardView extends View {
         float[] weights = new float[labels.length];
         for (int i = 0; i < labels.length; i++) weights[i] = 1f;
         if (row == 2 && labels.length > 2) {
-            weights[0] = 1.45f;
-            weights[labels.length - 1] = 1.45f;
+            weights[0] = 1.3f;
+            weights[labels.length - 1] = 1.3f;
         }
         if (row == 3) {
             for (int i = 0; i < labels.length; i++) {
                 String action = actionFor(labels[i]);
                 if ("symbols".equals(action)) weights[i] = 1.45f;
-                else if ("language".equals(action)) weights[i] = 0.95f;
-                else if ("space".equals(action)) weights[i] = 4.4f;
+                else if ("language".equals(action)) weights[i] = 1.35f;
+                else if ("space".equals(action)) weights[i] = 4.5f;
                 else if ("enter".equals(action)) weights[i] = 1.25f;
                 else weights[i] = 0.8f;
             }
@@ -312,17 +326,19 @@ final class RobadKeyboardView extends View {
         if ("↵".equals(label)) return "enter";
         if ("ESPACIO".equals(label)) return "space";
         if ("?123".equals(label) || "ABC".equals(label)) return "symbols";
-        if ("🌐".equals(label)) return "language";
+        if ("Idioma".equals(label)) return "language";
         return null;
     }
 
     private void drawActionChip(Canvas canvas, RectF rect, String label, int background, int foreground) {
         paint.setColor(background);
         canvas.drawRoundRect(rect, dp(8), dp(8), paint);
-        drawCentered(canvas, label, rect, dp(8), foreground, true);
+        drawCentered(canvas, label, rect, sp(10), foreground, true);
     }
 
-    private String fitText(String text, float maxWidth) {
+    private String fitText(String text, float maxWidth, float textSize) {
+        paint.setTextSize(textSize);
+        paint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
         if (paint.measureText(text) <= maxWidth) return text;
         String shortened = text;
         while (shortened.length() > 1 && paint.measureText(shortened + "…") > maxWidth) {
@@ -362,7 +378,10 @@ final class RobadKeyboardView extends View {
         }
         if (event.getAction() == MotionEvent.ACTION_UP) {
             String action = findAction(x, y);
-            if (action != null && action.equals(pressedAction)) perform(action);
+            if (action != null && action.equals(pressedAction)) {
+                performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                perform(action);
+            }
             pressedAction = null;
             invalidate();
             return true;
@@ -436,6 +455,10 @@ final class RobadKeyboardView extends View {
 
     private int dp(float value) {
         return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
+    }
+
+    private float sp(float value) {
+        return value * getResources().getDisplayMetrics().scaledDensity;
     }
 
     private static final class KeyHit {
