@@ -832,7 +832,7 @@ void Renderer::drawDefaultAvatar(const Mat4& root, const Character& character,
                 case 3: model=applyMotor6D(torsoRoot,range,sourcePose.rightArm); break;
                 case 4: model=applyMotor6D(torsoRoot,range,sourcePose.leftLeg); break;
                 case 5: model=applyMotor6D(torsoRoot,range,sourcePose.leftArm); break;
-                case 6: model=applyMotor6D(torsoRoot,range.pivot,sourcePose.head); break;
+                case 6: model=applyMotor6D(torsoRoot,range,sourcePose.head); break;
                 default: break; // The Torso itself already has its RootJoint transform.
             }
         } else if(std::fabs(angles[part])>1e-5f){
