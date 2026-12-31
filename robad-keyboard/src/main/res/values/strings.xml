@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Robad Keyboard</string>
+    <string name="keyboard_name">Teclado Robad</string>
+    <string name="subtype_spanish">Español</string>
+    <string name="subtype_english">English</string>
+</resources>
