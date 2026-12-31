@@ -1,0 +1,104 @@
+name: Build Robad Keyboard APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [keyboard/robad-native-ime-translator]
+  pull_request:
+    branches: [main, 'feature/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: robad-keyboard-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-keyboard:
+    name: Compile Robad Keyboard 1.0.0
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: platform-tools
+
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager \
+            "platforms;android-35" \
+            "build-tools;35.0.0"
+
+      - name: Test Ubuntu translation API contract
+        run: |
+          python3 -m py_compile robad-keyboard/ubuntu/translate_api.py
+          python3 -m unittest discover -s robad-keyboard/ubuntu -p 'test_*.py' -v
+
+      - name: Prepare signing key when CI signing secrets are available
+        env:
+          FLINGENGINE_KEYSTORE_BASE64: ${{ secrets.FLINGENGINE_KEYSTORE_BASE64 }}
+          FLINGENGINE_KEYSTORE_PASSWORD: ${{ secrets.FLINGENGINE_KEYSTORE_PASSWORD }}
+          FLINGENGINE_KEY_ALIAS: flingengine
+          FLINGENGINE_KEY_PASSWORD: ${{ secrets.FLINGENGINE_KEYSTORE_PASSWORD }}
+        run: |
+          if [[ -n "${FLINGENGINE_KEYSTORE_BASE64:-}" && -n "${FLINGENGINE_KEYSTORE_PASSWORD:-}" ]]; then
+            KEY_PATH="$RUNNER_TEMP/robad-keyboard-ci.p12"
+            printf '%s' "$FLINGENGINE_KEYSTORE_BASE64" | base64 --decode > "$KEY_PATH"
+            test -s "$KEY_PATH"
+            chmod 600 "$KEY_PATH"
+            {
+              echo "FLINGENGINE_KEYSTORE_PATH=$KEY_PATH"
+              echo "FLINGENGINE_KEYSTORE_PASSWORD=$FLINGENGINE_KEYSTORE_PASSWORD"
+              echo "FLINGENGINE_KEY_ALIAS=flingengine"
+              echo "FLINGENGINE_KEY_PASSWORD=$FLINGENGINE_KEYSTORE_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "Stable CI signing key loaded."
+          else
+            echo "Stable release signing secret unavailable; the debug APK will still be signed and installable."
+          fi
+
+      - name: Compile standalone keyboard APKs
+        run: |
+          bash ./gradlew --no-daemon --stacktrace \
+            :robad-keyboard:clean \
+            :robad-keyboard:assembleDebug \
+            :robad-keyboard:assembleRelease
+
+      - name: Verify app identity and signed debug APK
+        run: |
+          set -euo pipefail
+          AAPT="$ANDROID_HOME/build-tools/35.0.0/aapt"
+          APKSIGNER="$ANDROID_HOME/build-tools/35.0.0/apksigner"
+          DEBUG_APK="robad-keyboard/build/outputs/apk/debug/robad-keyboard-debug.apk"
+          test -s "$DEBUG_APK"
+          BADGING="$("$AAPT" dump badging "$DEBUG_APK")"
+          grep -Fq "package: name='com.robad.keyboard' versionCode='1' versionName='1.0.0'" <<< "$BADGING"
+          "$APKSIGNER" verify --verbose "$DEBUG_APK"
+          mkdir -p keyboard-artifacts
+          cp "$DEBUG_APK" keyboard-artifacts/Robad-Keyboard-1.0.0.apk
+          RELEASE_APK="robad-keyboard/build/outputs/apk/release/robad-keyboard-release-unsigned.apk"
+          if [[ -s "$RELEASE_APK" ]]; then
+            cp "$RELEASE_APK" keyboard-artifacts/Robad-Keyboard-1.0.0-release-unsigned.apk
+          fi
+          ls -lh keyboard-artifacts
+          sha256sum keyboard-artifacts/*.apk
+
+      - name: Upload Robad Keyboard APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Robad-Keyboard-1.0.0-Android-APK
+          path: keyboard-artifacts/*.apk
+          if-no-files-found: error
+          retention-days: 30
