@@ -1,6 +1,7 @@
 #include "Renderer.h"
 #include "FaceTextureBridge.h"
 #include "AvatarAccessoryBridge.h"
+#include "../character/Roblox2014Animations.h"
 #include <android/log.h>
 #include <cmath>
 #include <algorithm>
@@ -756,7 +757,16 @@ void Renderer::drawDefaultAvatar(const Mat4& root, const Character& character,
             leftLeg*=0.45f; rightLeg*=0.45f;
         }
     }
-    const float angles[7]={0.f,0.f,rightLeg,rightArm,leftLeg,leftArm,0.f};
+    const bool sourceClimb = state == AnimState::Normal && character.isClimbing();
+    const bool sourceWalk = state == AnimState::Normal && !sourceClimb &&
+        character.jumpPoseBlend() < 0.08f && character.moveBlend() > 0.08f;
+    const bool useRoblox2014Clip = sourceClimb || sourceWalk;
+    const auto sourcePose = sourceClimb
+        ? roblox2014::sampleClimb(character.animationTime())
+        : roblox2014::sampleWalk(character.animationTime());
+    // Source pose order: torso, head, right arm, left arm, left leg, right leg.
+    // Bacon GLB part order: head, torso, right leg, right arm, left leg, left arm, hair.
+    constexpr size_t poseForPart[7] = {1, 0, 5, 2, 4, 3, 1};
     for(size_t part=0;part<7;++part){
         const AvatarPartRange& range=defaultAvatarPartRanges_[part];
         if(range.indexCount<=0)continue;
@@ -769,7 +779,20 @@ void Renderer::drawDefaultAvatar(const Mat4& root, const Character& character,
             glUniform3f(shader_.uniformLocation("uColor"), 1.f, 1.f, 1.f);
         }
         Mat4 model=root;
-        if(std::fabs(angles[part])>1e-5f){
+        if(useRoblox2014Clip){
+            const auto& pose=sourcePose[poseForPart[part]];
+            const float qw=std::clamp(pose.qw,-1.f,1.f);
+            const float angle=2.f*std::acos(qw);
+            const float sinHalf=std::sqrt(std::max(0.f,1.f-qw*qw));
+            const Vec3 axis=sinHalf>1e-5f
+                ? Vec3{pose.qx/sinHalf,pose.qy/sinHalf,pose.qz/sinHalf}
+                : Vec3{1.f,0.f,0.f};
+            const Vec3 translation{pose.tx*0.35f,pose.ty*0.35f,pose.tz*0.35f};
+            model=Mat4::multiply(model,Mat4::translation(range.pivot));
+            model=Mat4::multiply(model,Mat4::translation(translation));
+            model=Mat4::multiply(model,Mat4::rotation(axis,angle));
+            model=Mat4::multiply(model,Mat4::translation(-range.pivot));
+        } else if(std::fabs(angles[part])>1e-5f){
             model=Mat4::multiply(model,Mat4::translation(range.pivot));
             model=Mat4::multiply(model,Mat4::rotation({1.f,0.f,0.f},angles[part]));
             model=Mat4::multiply(model,Mat4::translation(-range.pivot));
