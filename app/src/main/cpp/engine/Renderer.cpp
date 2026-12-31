@@ -645,14 +645,14 @@ void Renderer::uploadDefaultAvatarMesh() {
     if (defaultAvatarVao_ || defaultAvatarUploadAttempted_) return;
     std::array<std::vector<float>, 7> partVertices;
     std::array<std::vector<uint32_t>, 7> partIndices;
-    std::array<float, 22> pivots{};
+    std::array<float, 50> pivots{};
     if (!copyDefaultAvatarParts(partVertices, partIndices, pivots)) return;
-    if (!std::isfinite(pivots[21]) || pivots[21] <= 0.0001f || pivots[21] >= 2.f) {
+    if (!std::isfinite(pivots[21]) || pivots[49] <= 0.0001f || pivots[49] >= 2.f) {
         setDefaultAvatarGpuStatus(false, "La escala Motor6D del Bacon R6 no es válida.");
         defaultAvatarUploadAttempted_ = false;
         return;
     }
-    defaultAvatarAnimationScale_ = pivots[21];
+    defaultAvatarAnimationScale_ = pivots[49];
     defaultAvatarUploadAttempted_ = true;
     constexpr size_t STRIDE = 10;
     std::vector<float> vertices;
@@ -683,6 +683,8 @@ void Renderer::uploadDefaultAvatarMesh() {
         defaultAvatarPartRanges_[part].firstIndex = static_cast<GLsizei>(indices.size());
         defaultAvatarPartRanges_[part].indexCount = static_cast<GLsizei>(pi.size());
         defaultAvatarPartRanges_[part].pivot = {pivots[part*3], pivots[part*3+1], pivots[part*3+2]};
+        const size_t frameOffset = 21 + part * 4;
+        defaultAvatarPartRanges_[part].pivotQuaternion = {pivots[frameOffset], pivots[frameOffset+1], pivots[frameOffset+2], pivots[frameOffset+3]};
         for (uint32_t index : pi) indices.push_back(static_cast<uint32_t>(totalVertices) + index);
         vertices.insert(vertices.end(), pv.begin(), pv.end());
         totalVertices += count; totalIndices += pi.size();
@@ -773,9 +775,8 @@ void Renderer::drawDefaultAvatar(const Mat4& root, const Character& character,
         : roblox2014::sampleWalk(character.animationTime());
     // Roblox stores these as local Pose.CFrame values on Motor6D joints.
     // Apply the Torso RootJoint first; every child Motor6D then remains in Torso space.
-    auto motorCFrameMatrix = [&](const roblox2014::MotorCFrame& pose) {
+    auto quaternionRotationMatrix = [](float x, float y, float z, float w) {
         Mat4 matrix;
-        const float x=pose.qx, y=pose.qy, z=pose.qz, w=pose.qw;
         matrix.m[0]=1.f-2.f*(y*y+z*z);
         matrix.m[1]=2.f*(x*y+z*w);
         matrix.m[2]=2.f*(x*z-y*w);
@@ -785,19 +786,30 @@ void Renderer::drawDefaultAvatar(const Mat4& root, const Character& character,
         matrix.m[8]=2.f*(x*z+y*w);
         matrix.m[9]=2.f*(y*z-x*w);
         matrix.m[10]=1.f-2.f*(x*x+y*y);
+        return matrix;
+    };
+    auto motorCFrameMatrix = [&](const roblox2014::MotorCFrame& pose) {
+        Mat4 matrix=quaternionRotationMatrix(pose.qx,pose.qy,pose.qz,pose.qw);
         matrix.m[12]=pose.x*defaultAvatarAnimationScale_;
         matrix.m[13]=pose.y*defaultAvatarAnimationScale_;
         matrix.m[14]=pose.z*defaultAvatarAnimationScale_;
         return matrix;
     };
-    auto applyMotor6D = [&](const Mat4& parent, const Vec3& jointPivot,
+    auto applyMotor6D = [&](const Mat4& parent, const AvatarPartRange& range,
                             const roblox2014::MotorCFrame& transform) {
-        Mat4 local=Mat4::multiply(Mat4::translation(jointPivot),motorCFrameMatrix(transform));
-        local=Mat4::multiply(local,Mat4::translation(-jointPivot));
+        // Convert source Motor6D-local CFrame through the target GLB joint's rest frame.
+        const auto& q=range.pivotQuaternion;
+        const Mat4 jointBasis=Mat4::multiply(
+            Mat4::translation(range.pivot),quaternionRotationMatrix(q[0],q[1],q[2],q[3]));
+        const Mat4 inverseJointBasis=Mat4::multiply(
+            quaternionRotationMatrix(-q[0],-q[1],-q[2],q[3]),
+            Mat4::translation(-range.pivot));
+        const Mat4 local=Mat4::multiply(
+            Mat4::multiply(jointBasis,motorCFrameMatrix(transform)),inverseJointBasis);
         return Mat4::multiply(parent,local);
     };
     const Mat4 torsoRoot = useRoblox2014Clip
-        ? applyMotor6D(root,defaultAvatarPartRanges_[1].pivot,sourcePose.torso)
+        ? applyMotor6D(root,defaultAvatarPartRanges_[1],sourcePose.torso)
         : root;
     for(size_t part=0;part<7;++part){
         const AvatarPartRange& range=defaultAvatarPartRanges_[part];
@@ -815,11 +827,11 @@ void Renderer::drawDefaultAvatar(const Mat4& root, const Character& character,
             // Mesh array order: Head, Torso, RightLeg, RightArm, LeftLeg, LeftArm, Hair.
             // Each CFrame is applied at its exact GLB Motor6D pivot, in Torso-local space.
             switch(part){
-                case 0: model=applyMotor6D(torsoRoot,range.pivot,sourcePose.head); break;
-                case 2: model=applyMotor6D(torsoRoot,range.pivot,sourcePose.rightLeg); break;
-                case 3: model=applyMotor6D(torsoRoot,range.pivot,sourcePose.rightArm); break;
-                case 4: model=applyMotor6D(torsoRoot,range.pivot,sourcePose.leftLeg); break;
-                case 5: model=applyMotor6D(torsoRoot,range.pivot,sourcePose.leftArm); break;
+                case 0: model=applyMotor6D(torsoRoot,range,sourcePose.head); break;
+                case 2: model=applyMotor6D(torsoRoot,range,sourcePose.rightLeg); break;
+                case 3: model=applyMotor6D(torsoRoot,range,sourcePose.rightArm); break;
+                case 4: model=applyMotor6D(torsoRoot,range,sourcePose.leftLeg); break;
+                case 5: model=applyMotor6D(torsoRoot,range,sourcePose.leftArm); break;
                 case 6: model=applyMotor6D(torsoRoot,range.pivot,sourcePose.head); break;
                 default: break; // The Torso itself already has its RootJoint transform.
             }
