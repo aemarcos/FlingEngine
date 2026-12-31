@@ -16,6 +16,10 @@ async function main() {
   const server = fs.readFileSync(path.join(root, 'server.js'), 'utf8');
 const nativeLoader = fs.readFileSync(path.resolve(root, '..', 'app/src/main/java/com/flingengine/game/RobadBaconAvatarLoader.java'), 'utf8');
 const nativeRenderer = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cpp/engine/Renderer.cpp'), 'utf8');
+  const nativeHeader = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cpp/character/Roblox2014Animations.h'), 'utf8');
+  const nativeBridge = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cpp/engine/AvatarAccessoryBridge.h'), 'utf8');
+  const nativeJni = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cpp/network/JNIBridge.cpp'), 'utf8');
+  const nativeActivity = fs.readFileSync(path.resolve(root, '..', 'app/src/main/java/com/flingengine/game/GameNativeActivity.java'), 'utf8');
   let passed = 0;
   const check = (name, fn) => {
     fn();
