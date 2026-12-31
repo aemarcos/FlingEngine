@@ -69,6 +69,22 @@ const nativeRenderer = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cp
     assert.ok(animationCode.includes('No uploaded clip for this state? Continue through the normal R6 pose'));
     assert.ok(!animationCode.includes("avatar.customCharacterActions.get('idle')"));
   });
+  check('original May 2014 R6 walk/climb clips are wired without replacing Robad jump', () => {
+    const clips = fs.readFileSync(path.join(root, 'public/roblox-2014-r6-animations.mjs'), 'utf8');
+    assert.ok(clips.includes('FRAME_COUNT=19'));
+    assert.ok(clips.includes("['walk','climb']"));
+    assert.ok(client.includes('sampleRoblox2014R6Pose'));
+    assert.ok(client.includes('applyRoblox2014PoseToAvatar'));
+    assert.ok(client.includes("sourceClip = a === 'climb'"));
+    assert.ok(client.includes("else if (a === 'jump')"));
+    assert.ok(client.includes('findNearbyClimbableSurface'));
+    assert.ok(client.includes('direction.dot(climbSurface.normal)'));
+    assert.ok(server.includes('function findServerClimbableSurface'));
+    assert.ok(server.includes('current.climbing = pushingIntoLadder'));
+    assert.ok(server.includes("if (animation === 'climb' && !current.climbing) return"));
+    assert.ok(sw.includes('/roblox-2014-r6-animations.mjs'));
+  });
+
   check('custom clips remain optional and service worker loads the new motion module', () => {
     assert.ok(client.includes("avatar.customAnimationUsingClip = Boolean(next)"));
     assert.match(html, /client-v1\.9\.113\.js\?v=[^'\"]+/);
