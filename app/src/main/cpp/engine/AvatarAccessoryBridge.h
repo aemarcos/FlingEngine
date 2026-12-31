@@ -20,10 +20,10 @@ bool copyDefaultAvatarMesh(std::vector<float>& vertices,
                            std::vector<uint32_t>& indices);
 void publishDefaultAvatarParts(std::array<std::vector<float>, 7> vertices,
                                std::array<std::vector<uint32_t>, 7> indices,
-                               const std::array<float, 22>& pivots);
+                               const std::array<float, 50>& pivots);
 bool copyDefaultAvatarParts(std::array<std::vector<float>, 7>& vertices,
                             std::array<std::vector<uint32_t>, 7>& indices,
-                            std::array<float, 22>& pivots);
+                            std::array<float, 50>& pivots);
 void setDefaultAvatarGpuStatus(bool ready, const std::string& error);
 bool isDefaultAvatarGpuReady();
 std::string getDefaultAvatarGpuError();
