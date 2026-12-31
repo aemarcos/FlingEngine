@@ -88,7 +88,7 @@ const nativeRenderer = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cp
   check('custom clips remain optional and service worker loads the new motion module', () => {
     assert.ok(client.includes("avatar.customAnimationUsingClip = Boolean(next)"));
     assert.match(html, /client-v1\.9\.113\.js\?v=[^'\"]+/);
-    assert.ok(sw.includes('robad-shell-v126-1-9-117-child-safety-guest-restrictions'));
+    assert.ok(sw.includes('robad-shell-v127-1-9-117-roblox-2014-r6-animations'));
     assert.ok(sw.includes('/icons/robad-chat-icon.svg'));
     assert.ok(!sw.includes('/icons/chat-social.png'));
     assert.ok(sw.includes('/avatar-motion.mjs'));
