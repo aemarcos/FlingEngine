@@ -292,7 +292,7 @@ public:
         const float stepLength = std::max(0.025f, std::max(0.02f, radius * 0.35f));
         const float safeFrameDt = std::max(0.f, frameDt);
         for (const auto& block : blocks_) {
-            if (!block.collidable) continue;
+            if (!block.collidable || (ignoreClimbable && block.climbable)) continue;
             const Vec3 relativeStart = start - block.previousCenter;
             const Vec3 relativeEnd = end - block.center;
             const Vec3 relativeTravel = relativeEnd - relativeStart;
@@ -363,7 +363,8 @@ public:
     // refine the first time of impact to at most 0.8 ms.
     CollisionHit testCharacterSweep(const Vec3& start, const Vec3& end,
                                     float charRadius, float charHeight = 0.f,
-                                    float frameDt = 0.f) const {
+                                    float frameDt = 0.f,
+                                    bool ignoreClimbable = false) const {
         CollisionHit best;
         const float stepLength = std::max(0.035f, charRadius * 0.40f);
         const float safeFrameDt = std::max(0.f, frameDt);
