@@ -1,0 +1,63 @@
+name: Rodrigo Android APK (aislado de Robad)
+
+on:
+  push:
+    branches:
+      - feature/rodrigo-social-app
+    paths:
+      - "rodrigo/**"
+      - ".github/workflows/rodrigo-android.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-rodrigo:
+    name: Compilar Rodrigo APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Descargar FlingEngine sin modificar Robad
+        uses: actions/checkout@v4
+
+      - name: Preparar Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Preparar Gradle 8.13
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.13"
+
+      - name: Preparar Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Instalar Android 36
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Reconstruir el proyecto Rodrigo independiente
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p rodrigo/app-src
+          cat rodrigo/package-*.b64 | base64 --decode | tar -xJ -C rodrigo/app-src
+          test -f rodrigo/app-src/settings.gradle.kts
+          test -f rodrigo/app-src/app/src/main/java/net/rodrigo/app/MainActivity.kt
+          node --check rodrigo/app-src/server/server.js
+
+      - name: Compilar APK debug de Rodrigo
+        working-directory: rodrigo/app-src
+        run: gradle --no-daemon --stacktrace clean :app:assembleDebug
+
+      - name: Publicar APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rodrigo-1.0.0-debug-APK
+          path: rodrigo/app-src/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 30
