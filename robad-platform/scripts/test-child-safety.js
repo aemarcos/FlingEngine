@@ -52,7 +52,7 @@ assert.match(html, /id="guestButton" hidden/);
 assert.match(web, /AEMARCOS_CLIENT_BUILD = '1\.9\.117-child-safety-guest-restrictions'/);
 assert.equal(web, versionedWeb, 'Versioned PWA bundle must match the guest restrictions');
 assert.match(html, /client-v1\.9\.113\.js\?v=1\.9\.117-child-safety-guest-restrictions/);
-assert.match(serviceWorker, /robad-shell-v127-1-9-117-roblox-2014-r6-animations/);
+assert.match(serviceWorker, /robad-shell-v128-1-9-117-roblox-2014-r6-motordata/);
 assert.match(serviceWorker, /client-v1\.9\.113\.js\?v=1\.9\.117-child-safety-guest-restrictions/);
 assert.match(native, /ageField = editField\("Edad en años/);
 assert.match(native, /body\.put\("age", pendingRegistrationAge\)/);

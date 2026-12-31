@@ -25,10 +25,12 @@ const avatarBuilder = client.slice(avatarStart, avatarEnd);
 assert.match(avatarBuilder, /root\.add\(bodyPivot\)/);
 assert.match(avatarBuilder, /bodyPivot\.add\(balancePivot\)/);
 assert.match(avatarBuilder, /balancePivot\.add\(bodyAssembly\)/);
-assert.match(avatarBuilder, /bodyAssembly\.add\(headPivot\)/);
-assert.match(avatarBuilder, /bodyAssembly\.add\(torso\)/);
-assert.match(avatarBuilder, /bodyAssembly\.add\(pivot\)/);
-assert.match(avatarBuilder, /bodyPivot, balancePivot, headPivot, head, headHitbox, feetHitbox, torso/);
+assert.match(avatarBuilder, /headJointPivot\.add\(headPivot\)/);
+assert.match(avatarBuilder, /r6RootJointPivot\.add\(torso\)/);
+assert.match(avatarBuilder, /bodyAssembly\.add\(r6RootJointPivot\)/);
+assert.match(avatarBuilder, /r6RootJointPivot\.add\(headJointPivot\)/);
+assert.match(avatarBuilder, /r6RootJointPivot\.add\(pivot\)/);
+assert.match(avatarBuilder, /bodyPivot, balancePivot, r6RootJointPivot, headJointPivot, headPivot, head, headHitbox, feetHitbox, torso/);
 
 const impactStart = client.indexOf('function updateHeadImpactPhysics(');
 const impactEnd = client.indexOf('// Solid horizontal avatar-to-avatar contact', impactStart);
@@ -70,7 +72,7 @@ assert.doesNotMatch(handler, /startKnockdown|createRagdoll|activeRagdoll\s*=|ava
 assert.match(client, /target\.on\('player:body-pressure'/);
 assert.equal(liveClient, client, 'live client matches versioned client');
 assert.match(index, /client-v1\.9\.113\.js\?v=1\.9\.117-child-safety-guest-restrictions/);
-assert.match(sw, /robad-shell-v127-1-9-117-roblox-2014-r6-animations/);
+assert.match(sw, /robad-shell-v128-1-9-117-roblox-2014-r6-motordata/);
 assert.match(sw, /'\/client-v1\.9\.113\.js'/);
 assert.equal(pkg.version, '1.9.113');
 console.log('Whole-avatar multipart pressure OK: all R6 parts share the centre-of-mass spring; no pressure ragdoll.');

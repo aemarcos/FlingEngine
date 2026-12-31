@@ -12,7 +12,7 @@ const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8'))
 assert.equal(liveClient, client, 'live and versioned bundles must match');
 assert.equal(pkg.version, '1.9.113');
 assert.match(index, /client-v1\.9\.113\.js\?v=1\.9\.117-child-safety-guest-restrictions/);
-assert.match(sw, /robad-shell-v127-1-9-117-roblox-2014-r6-animations/);
+assert.match(sw, /robad-shell-v128-1-9-117-roblox-2014-r6-motordata/);
 assert.match(client, /id: 'robad-default-avatar'/);
 assert.match(client, /modelUrl: '\/assets\/robad-default-avatar\.glb'/);
 assert.match(client, /setAvatarCustomCharacter\(avatar, ROBAD_DEFAULT_AVATAR\)/);

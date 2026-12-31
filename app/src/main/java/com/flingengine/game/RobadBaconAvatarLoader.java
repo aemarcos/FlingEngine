@@ -175,7 +175,7 @@ final class RobadBaconAvatarLoader {
                 findNodeByName(nodes, "LeftUpLeg_023"), findNodeByName(nodes, "LeftShoulder_08"),
                 findNodeByName(nodes, "Head_06")
         };
-        float[] pivots = new float[21];
+        float[] pivots = new float[50];
         for (int i = 0; i < pivotNodes.length; i++) {
             float[] jointWorld = nodeWorld[pivotNodes[i]];
             if (jointWorld == null) throw new IllegalArgumentException("Falta una articulación del Bacon R6.");
@@ -184,8 +184,44 @@ final class RobadBaconAvatarLoader {
             pivots[i * 3 + 2] = (jointWorld[14] - centerZ) * scale;
             if (!finite(pivots[i * 3]) || !finite(pivots[i * 3 + 1]) || !finite(pivots[i * 3 + 2]))
                 throw new IllegalArgumentException("Pivote de articulación Bacon no finito.");
+            // Preserve the GLB's actual local joint axes as well as its position.
+            // Roblox Pose.CFrame is expressed in the Motor6D frame, not world axes.
+            writeRotationQuaternion(jointWorld, pivots, 21 + i * 4);
         }
+        // Positions: [0..20], joint-frame quaternions: [21..48], source CFrame scale: [49].
+        pivots[49] = scale;
         return new MeshData(outVertices, outIndices, splitVertices, splitIndices, pivots);
+    }
+
+    private static void writeRotationQuaternion(float[] matrix, float[] out, int offset) {
+        float sx = (float)Math.sqrt(matrix[0]*matrix[0] + matrix[1]*matrix[1] + matrix[2]*matrix[2]);
+        float sy = (float)Math.sqrt(matrix[4]*matrix[4] + matrix[5]*matrix[5] + matrix[6]*matrix[6]);
+        float sz = (float)Math.sqrt(matrix[8]*matrix[8] + matrix[9]*matrix[9] + matrix[10]*matrix[10]);
+        if (sx < 1e-6f || sy < 1e-6f || sz < 1e-6f)
+            throw new IllegalArgumentException("El marco de articulación Bacon tiene escala cero.");
+        // Convert the column-major GLB matrix to a pure orthonormal rotation.
+        float m00=matrix[0]/sx, m01=matrix[4]/sy, m02=matrix[8]/sz;
+        float m10=matrix[1]/sx, m11=matrix[5]/sy, m12=matrix[9]/sz;
+        float m20=matrix[2]/sx, m21=matrix[6]/sy, m22=matrix[10]/sz;
+        float x,y,z,w;
+        float trace=m00+m11+m22;
+        if (trace > 0f) {
+            float root=(float)Math.sqrt(trace+1f)*2f;
+            w=0.25f*root; x=(m21-m12)/root; y=(m02-m20)/root; z=(m10-m01)/root;
+        } else if (m00 > m11 && m00 > m22) {
+            float root=(float)Math.sqrt(1f+m00-m11-m22)*2f;
+            w=(m21-m12)/root; x=0.25f*root; y=(m01+m10)/root; z=(m02+m20)/root;
+        } else if (m11 > m22) {
+            float root=(float)Math.sqrt(1f+m11-m00-m22)*2f;
+            w=(m02-m20)/root; x=(m01+m10)/root; y=0.25f*root; z=(m12+m21)/root;
+        } else {
+            float root=(float)Math.sqrt(1f+m22-m00-m11)*2f;
+            w=(m10-m01)/root; x=(m02+m20)/root; y=(m12+m21)/root; z=0.25f*root;
+        }
+        float norm=(float)Math.sqrt(x*x+y*y+z*z+w*w);
+        if (!finite(norm) || norm < 1e-6f)
+            throw new IllegalArgumentException("Quaternion de articulación Bacon no válido.");
+        out[offset]=x/norm; out[offset+1]=y/norm; out[offset+2]=z/norm; out[offset+3]=w/norm;
     }
 
     private static int findNodeByName(JSONArray nodes, String namePart) throws Exception {
