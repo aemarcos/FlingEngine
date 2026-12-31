@@ -185,7 +185,10 @@ final class RobadKeyboardView extends View {
         canvas.drawRoundRect(bar, dp(12), dp(12), paint);
 
         drawText(canvas, "TRADUCCIÓN", dp(16), top + dp(15), dp(8), CYAN, true, Paint.Align.LEFT);
-        drawText(canvas, translatedText, dp(16), top + dp(31), dp(10), WHITE, false, Paint.Align.LEFT);
+        paint.setTextSize(dp(10));
+        paint.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
+        String fitted = fitText(translatedText, width - dp(170));
+        drawText(canvas, fitted, dp(16), top + dp(31), dp(10), WHITE, false, Paint.Align.LEFT);
 
         cancelRect.set(width - dp(42), top + dp(5), width - dp(12), top + dp(35));
         copyRect.set(width - dp(78), top + dp(5), width - dp(47), top + dp(35));
@@ -317,6 +320,15 @@ final class RobadKeyboardView extends View {
         paint.setColor(background);
         canvas.drawRoundRect(rect, dp(8), dp(8), paint);
         drawCentered(canvas, label, rect, dp(8), foreground, true);
+    }
+
+    private String fitText(String text, float maxWidth) {
+        if (paint.measureText(text) <= maxWidth) return text;
+        String shortened = text;
+        while (shortened.length() > 1 && paint.measureText(shortened + "…") > maxWidth) {
+            shortened = shortened.substring(0, shortened.length() - 1);
+        }
+        return shortened + "…";
     }
 
     private void drawCentered(Canvas canvas, String text, RectF rect, float size, int color, boolean bold) {
