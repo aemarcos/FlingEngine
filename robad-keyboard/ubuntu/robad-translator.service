@@ -1,0 +1,26 @@
+[Unit]
+Description=Robad Keyboard translation API
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=robad-translator
+Group=robad-translator
+WorkingDirectory=/opt/robad-translator
+EnvironmentFile=/etc/robad-translator.env
+ExecStart=/opt/robad-translator/venv/bin/python /opt/robad-translator/translate_api.py
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6
+LockPersonality=true
+
+[Install]
+WantedBy=multi-user.target
