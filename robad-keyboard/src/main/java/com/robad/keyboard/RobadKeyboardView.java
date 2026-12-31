@@ -129,6 +129,7 @@ final class RobadKeyboardView extends View {
         } else {
             drawToolbar(canvas, width);
         }
+        if (status.length() > 14) drawStatusBanner(canvas, width);
         drawKeyboardRows(canvas, width, height);
     }
 
@@ -146,9 +147,11 @@ final class RobadKeyboardView extends View {
 
         drawText(canvas, "ROBAD", dp(51), top + dp(25), dp(12), WHITE, true, Paint.Align.LEFT);
 
-        float statusWidth = dp(80);
+        boolean showStatusBanner = status.length() > 14;
         float statusLeft = Math.max(dp(111), width - dp(225));
-        drawText(canvas, status, statusLeft, top + dp(24), dp(9), MUTED, true, Paint.Align.LEFT);
+        if (!showStatusBanner) {
+            drawText(canvas, status, statusLeft, top + dp(24), dp(8), MUTED, true, Paint.Align.LEFT);
+        }
 
         targetRect.set(width - dp(137), top + dp(6), width - dp(91), top + dp(34));
         paint.setColor(Color.rgb(43, 69, 91));
@@ -160,11 +163,19 @@ final class RobadKeyboardView extends View {
         canvas.drawRoundRect(translateRect, dp(9), dp(9), paint);
         drawCentered(canvas, "TRADUCIR", translateRect, dp(9), NAVY, true);
 
-        settingsRect.set(width - dp(25), top + dp(2), width - dp(8), top + dp(20));
-        drawText(canvas, "⚙", width - dp(16), top + dp(15), dp(12), WHITE, true, Paint.Align.CENTER);
+        settingsRect.set(logo);
         hits.add(new KeyHit(settingsRect, "settings"));
         hits.add(new KeyHit(targetRect, "target"));
         hits.add(new KeyHit(translateRect, "translate"));
+    }
+
+    private void drawStatusBanner(Canvas canvas, float width) {
+        RectF banner = new RectF(dp(11), dp(51), width - dp(11), dp(70));
+        boolean warning = status.toLowerCase().contains("nube") ||
+                status.toLowerCase().contains("conectar");
+        paint.setColor(warning ? Color.rgb(72, 42, 49) : Color.rgb(25, 52, 73));
+        canvas.drawRoundRect(banner, dp(7), dp(7), paint);
+        drawCentered(canvas, status, banner, dp(8), warning ? Color.rgb(255, 192, 177) : CYAN, true);
     }
 
     private void drawTranslationToolbar(Canvas canvas, float width) {
@@ -191,7 +202,7 @@ final class RobadKeyboardView extends View {
     private void drawKeyboardRows(Canvas canvas, float width, float height) {
         float side = dp(8);
         float gap = dp(5);
-        float firstTop = dp(57);
+        float firstTop = status.length() > 14 ? dp(76) : dp(57);
         float bottom = height - dp(8);
         float availableHeight = bottom - firstTop;
         float rowGap = dp(7);
