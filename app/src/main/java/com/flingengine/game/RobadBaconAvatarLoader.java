@@ -175,7 +175,7 @@ final class RobadBaconAvatarLoader {
                 findNodeByName(nodes, "LeftUpLeg_023"), findNodeByName(nodes, "LeftShoulder_08"),
                 findNodeByName(nodes, "Head_06")
         };
-        float[] pivots = new float[21];
+        float[] pivots = new float[22];
         for (int i = 0; i < pivotNodes.length; i++) {
             float[] jointWorld = nodeWorld[pivotNodes[i]];
             if (jointWorld == null) throw new IllegalArgumentException("Falta una articulación del Bacon R6.");
@@ -185,6 +185,8 @@ final class RobadBaconAvatarLoader {
             if (!finite(pivots[i * 3]) || !finite(pivots[i * 3 + 1]) || !finite(pivots[i * 3 + 2]))
                 throw new IllegalArgumentException("Pivote de articulación Bacon no finito.");
         }
+        // Use exactly the same GLB normalization for source Motor6D translations.
+        pivots[21] = scale;
         return new MeshData(outVertices, outIndices, splitVertices, splitIndices, pivots);
     }
 
