@@ -647,8 +647,17 @@ void Renderer::uploadDefaultAvatarMesh() {
     std::array<std::vector<uint32_t>, 7> partIndices;
     std::array<float, 50> pivots{};
     if (!copyDefaultAvatarParts(partVertices, partIndices, pivots)) return;
-    if (!std::isfinite(pivots[21]) || pivots[49] <= 0.0001f || pivots[49] >= 2.f) {
-        setDefaultAvatarGpuStatus(false, "La escala Motor6D del Bacon R6 no es válida.");
+    bool validPivotData = true;
+    for (size_t i = 0; i < 21; ++i) validPivotData = validPivotData && std::isfinite(pivots[i]);
+    for (size_t i = 21; i < 49; i += 4) {
+        const float x=pivots[i], y=pivots[i+1], z=pivots[i+2], w=pivots[i+3];
+        const float norm=std::sqrt(x*x+y*y+z*z+w*w);
+        validPivotData = validPivotData && std::isfinite(norm) && std::fabs(norm-1.f)<0.02f;
+    }
+    validPivotData = validPivotData && std::isfinite(pivots[49]) &&
+        pivots[49] > 0.0001f && pivots[49] < 2.f;
+    if (!validPivotData) {
+        setDefaultAvatarGpuStatus(false, "Los pivotes, marcos locales o la escala Motor6D del Bacon R6 no son válidos.");
         defaultAvatarUploadAttempted_ = false;
         return;
     }
