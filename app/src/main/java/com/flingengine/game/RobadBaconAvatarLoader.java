@@ -100,13 +100,15 @@ final class RobadBaconAvatarLoader {
             if (root >= 0 && root < nodes.length())
                 buildWorldMatrices(root, identity(), nodes, nodeWorld, worldVisited);
         }
+        JSONArray skins = skinsArray(doc);
+        if (skins.length() == 0) throw new IllegalArgumentException("Bacon R6 no contiene una piel articulada.");
         List<Part> parts = new ArrayList<>();
         boolean[] visited = new boolean[nodes.length()];
         ByteBuffer bin = ByteBuffer.wrap(binary).order(ByteOrder.LITTLE_ENDIAN);
         for (int i = 0; i < roots.length(); i++) {
             int root = roots.optInt(i, -1);
             if (root >= 0 && root < nodes.length()) collect(root, identity(), nodes, meshes, accessors, views,
-                    bin, visited, parts, skinsArray(doc), nodeWorld);
+                    bin, visited, parts, skins, nodeWorld);
         }
         if (parts.isEmpty()) throw new IllegalArgumentException("No se encontraron mallas del avatar Bacon.");
 
@@ -134,7 +136,20 @@ final class RobadBaconAvatarLoader {
             throw new IllegalArgumentException("Tamaño o topología del Bacon R6 fuera de los límites del motor.");
 
         float centerX = (minX + maxX) * 0.5f, centerY = (minY + maxY) * 0.5f;
+        // Geometry is measured after the GLB's scene transforms (including the
+        // FBX-to-glTF import scale), so this factor is only for mesh normalization.
         float centerZ = (minZ + maxZ) * 0.5f, scale = 1.85f / (maxY - minY);
+        JSONObject rigSkin = skins.optJSONObject(0);
+        int skeletonRoot = rigSkin == null ? -1 : rigSkin.optInt("skeleton", -1);
+        if (skeletonRoot < 0 || skeletonRoot >= nodeWorld.length || nodeWorld[skeletonRoot] == null)
+            throw new IllegalArgumentException("La raíz del esqueleto Bacon R6 no tiene una transformación global.");
+        // Motor6D translations are in the source rig's units, before the GLB
+        // importer applies its scene scale. Reapply that uniform rig scale so
+        // the animation conversion is independent from the mesh normalization.
+        float rigImportScale = uniformWorldScale(nodeWorld[skeletonRoot]);
+        float sourceCFrameScale = scale * rigImportScale;
+        if (!finite(sourceCFrameScale) || sourceCFrameScale <= 0.0001f || sourceCFrameScale >= 2f)
+            throw new IllegalArgumentException("La escala de movimiento Motor6D del Bacon R6 está fuera de rango.");
         float[] outVertices = new float[vertexTotal * FLOATS_PER_VERTEX];
         int[] outIndices = new int[indexTotal];
         float[][] splitVertices = new float[7][];
@@ -189,8 +204,22 @@ final class RobadBaconAvatarLoader {
             writeRotationQuaternion(jointWorld, pivots, 21 + i * 4);
         }
         // Positions: [0..20], joint-frame quaternions: [21..48], source CFrame scale: [49].
-        pivots[49] = scale;
+        pivots[49] = sourceCFrameScale;
         return new MeshData(outVertices, outIndices, splitVertices, splitIndices, pivots);
+    }
+
+    private static float uniformWorldScale(float[] matrix) {
+        if (matrix == null || matrix.length != 16)
+            throw new IllegalArgumentException("Marco global de esqueleto Bacon inválido.");
+        float sx = (float)Math.sqrt(matrix[0]*matrix[0] + matrix[1]*matrix[1] + matrix[2]*matrix[2]);
+        float sy = (float)Math.sqrt(matrix[4]*matrix[4] + matrix[5]*matrix[5] + matrix[6]*matrix[6]);
+        float sz = (float)Math.sqrt(matrix[8]*matrix[8] + matrix[9]*matrix[9] + matrix[10]*matrix[10]);
+        float maximum = Math.max(sx, Math.max(sy, sz));
+        float minimum = Math.min(sx, Math.min(sy, sz));
+        if (!finite(sx) || !finite(sy) || !finite(sz) || minimum < 1e-6f ||
+                maximum - minimum > maximum * 0.005f)
+            throw new IllegalArgumentException("La escala global del esqueleto Bacon debe ser uniforme y válida.");
+        return (sx + sy + sz) / 3f;
     }
 
     private static void writeRotationQuaternion(float[] matrix, float[] out, int offset) {
