@@ -25,10 +25,12 @@ const avatarBuilder = client.slice(avatarStart, avatarEnd);
 assert.match(avatarBuilder, /root\.add\(bodyPivot\)/);
 assert.match(avatarBuilder, /bodyPivot\.add\(balancePivot\)/);
 assert.match(avatarBuilder, /balancePivot\.add\(bodyAssembly\)/);
-assert.match(avatarBuilder, /bodyAssembly\.add\(headPivot\)/);
-assert.match(avatarBuilder, /bodyAssembly\.add\(torso\)/);
-assert.match(avatarBuilder, /bodyAssembly\.add\(pivot\)/);
-assert.match(avatarBuilder, /bodyPivot, balancePivot, headPivot, head, headHitbox, feetHitbox, torso/);
+assert.match(avatarBuilder, /headJointPivot\.add\(headPivot\)/);
+assert.match(avatarBuilder, /r6RootJointPivot\.add\(torso\)/);
+assert.match(avatarBuilder, /bodyAssembly\.add\(r6RootJointPivot\)/);
+assert.match(avatarBuilder, /r6RootJointPivot\.add\(headJointPivot\)/);
+assert.match(avatarBuilder, /r6RootJointPivot\.add\(pivot\)/);
+assert.match(avatarBuilder, /bodyPivot, balancePivot, r6RootJointPivot, headJointPivot, headPivot, head, headHitbox, feetHitbox, torso/);
 
 const impactStart = client.indexOf('function updateHeadImpactPhysics(');
 const impactEnd = client.indexOf('// Solid horizontal avatar-to-avatar contact', impactStart);
