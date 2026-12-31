@@ -58,7 +58,7 @@ function serializeNativeWorld(world, blocks, maxBlocks = NATIVE_WORLD_MAX_BLOCKS
     const [r, g, b] = hexToRgb(block.color);
     const collidable = block.collidable !== false && block.type !== 'rig' ? 1 : 0;
     const blockType = String(block.type || '').toLowerCase();
-    const climbable = block.climbable === true || blockType === 'ladder' || blockType === 'truss' || /\\b(ladder|truss)\\b/i.test(String(block.name || '')) ? 1 : 0;
+    const climbable = block.climbable === true || blockType === 'ladder' || blockType === 'truss' || /\b(ladder|truss)\b/i.test(String(block.name || '')) ? 1 : 0;
     rows.push(['BLOCK', x, y, z, halfX, halfY, halfZ, r, g, b, collidable, climbable].join('|'));
     count += 1;
   }
