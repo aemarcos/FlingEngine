@@ -127,10 +127,15 @@ const nativeRenderer = fs.readFileSync(path.resolve(root, '..', 'app/src/main/cp
     assert.ok(nativeRenderer.includes('sourcePose.rightArm'));
     assert.ok(nativeRenderer.includes('sourcePose.leftLeg'));
     assert.ok(nativeRenderer.includes('defaultAvatarAnimationScale_'));
-    assert.ok(nativeLoader.includes('pivots[21] = scale;'));
-    assert.ok(nativeBridge.includes('std::array<float, 22>'));
-    assert.ok(nativeJni.includes('PART_COUNT * 3 + 1'));
-    assert.ok(nativeActivity.includes('mesh.pivots.length != 22'));
+    assert.ok(nativeLoader.includes('new float[50]'));
+    assert.ok(nativeLoader.includes('writeRotationQuaternion(jointWorld'));
+    assert.ok(nativeLoader.includes('pivots[49] = scale;'));
+    assert.ok(nativeBridge.includes('std::array<float, 50>'));
+    assert.ok(nativeJni.includes('GetArrayLength(jPivots) != 50'));
+    assert.ok(nativeJni.includes('pivots[49]'));
+    assert.ok(nativeActivity.includes('mesh.pivots.length != 50'));
+    assert.ok(nativeRenderer.includes('range.pivotQuaternion'));
+    assert.ok(nativeRenderer.includes('const Mat4 jointBasis'));
     assert.ok(sw.includes('/roblox-2014-r6-animations.mjs'));
   });
 
