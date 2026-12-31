@@ -17,6 +17,8 @@ final class RobadBaconAvatarLoader {
     private static final int BIN_CHUNK = 0x004E4942;
     private static final int MAX_VERTICES = 20000;
     private static final int MAX_INDICES = 90000;
+    // Classic Roblox R6 proportions: head 1 stud + torso 2 + legs 2.
+    private static final float ROBLOX_R6_REFERENCE_HEIGHT_STUDS = 5.0f;
     private static final int FLOATS_PER_VERTEX = 10;
 
     static final class MeshData {
@@ -196,8 +198,11 @@ final class RobadBaconAvatarLoader {
             // Roblox Pose.CFrame is expressed in the Motor6D frame, not world axes.
             writeRotationQuaternion(jointWorld, pivots, 21 + i * 4);
         }
-        // Positions: [0..20], joint-frame quaternions: [21..48], source CFrame scale: [49].
-        pivots[49] = scale;
+        // Positions [0..20] and rest-frame quaternions [21..48] are already
+        // expressed in normalized GLB space. Source animation translations,
+        // however, are Roblox studs and need a separate stud-to-avatar factor.
+        // Do not reuse "scale" here: that is the ~33x GLB meter normalization.
+        pivots[49] = 1.85f / ROBLOX_R6_REFERENCE_HEIGHT_STUDS;
         return new MeshData(outVertices, outIndices, splitVertices, splitIndices, pivots);
     }
 
