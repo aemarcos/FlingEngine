@@ -183,6 +183,7 @@ NetClient* g_gameChatClient = nullptr;
 bool g_offlineGameChatMode = false;
 std::deque<OfflineMurderCommand> g_offlineMurderCommands;
 bool g_murderToolAttackQueued = false;
+int g_pendingEmoteId = 0;
 }
 
 void setActiveGameChatClient(NetClient* client) {
@@ -212,6 +213,14 @@ bool popMurderToolAttack() {
     const bool queued = g_murderToolAttackQueued;
     g_murderToolAttackQueued = false;
     return queued;
+}
+
+bool popEmoteCommand(int& emoteId) {
+    std::lock_guard<std::mutex> lock(g_gameChatMutex);
+    if (g_pendingEmoteId < 1 || g_pendingEmoteId > 5) return false;
+    emoteId = g_pendingEmoteId;
+    g_pendingEmoteId = 0;
+    return true;
 }
 }
 
@@ -497,6 +506,13 @@ Java_com_flingengine_game_GameNativeActivity_nativeMurderVote(JNIEnv* env, jclas
     } else if (fling::g_gameChatClient && fling::g_gameChatClient->isConnected()) {
         fling::g_gameChatClient->send({fling::proto::MsgType::MurderVote, mapId});
     }
+}
+
+extern "C" JNIEXPORT void JNICALL
+Java_com_flingengine_game_GameNativeActivity_nativePlayEmote(JNIEnv*, jclass, jint emoteId) {
+    if (emoteId < 1 || emoteId > 5) return;
+    std::lock_guard<std::mutex> lock(fling::g_gameChatMutex);
+    fling::g_pendingEmoteId = static_cast<int>(emoteId);
 }
 
 extern "C" JNIEXPORT void JNICALL
