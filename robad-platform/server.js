@@ -7077,7 +7077,9 @@ io.on('connection', (socket) => {
     current.climbing = pushingIntoLadder;
     const reportedAnimation = ['idle', 'walk', 'run', 'jump', 'fall', 'land', 'climb', 'sit', 'wave', 'dance', 'cheer', 'custom'].includes(data.animation)
       ? data.animation : 'idle';
-    current.animation = current.climbing ? 'climb' : (reportedAnimation === 'climb' ? 'walk' : reportedAnimation);
+    current.animation = current.climbing ? 'climb' : (reportedAnimation === 'climb'
+      ? (Math.hypot(intentX, intentZ) > 0.25 ? 'walk' : (current.grounded ? 'idle' : 'fall'))
+      : reportedAnimation);
     if (['#416e9c', '#47784d', '#a34835', '#ded3b1'].includes(data.color)) current.color = data.color;
     const inventoryIds = new Set((world.inventory || []).map((item) => item.id));
     const ownerRecord = current.accountName ? accounts[current.accountName.toLowerCase()] : null;
@@ -7113,6 +7115,7 @@ io.on('connection', (socket) => {
       return;
     }
     current.sitting = true;
+    current.climbing = false;
     current.seatId = seat?.id || null;
     current.animation = 'sit';
     io.to(roomId).emit('player:animation', { id: current.id, animation: 'sit', durationSeconds: 120 });
@@ -7129,6 +7132,7 @@ io.on('connection', (socket) => {
       ? data.animation : 'idle';
     const now = Date.now();
     if (animation === 'climb' && !current.climbing) return;
+    if (animation !== 'climb') current.climbing = false;
     if (animation === current.animation || now - current.lastStateAt < 180) return;
     current.lastStateAt = now;
     current.animation = animation;
