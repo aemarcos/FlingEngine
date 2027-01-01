@@ -64,20 +64,6 @@ jobs:
           grep -q 'tools:replace="android:usesCleartextTraffic"' "$DEBUG_MANIFEST"
           node --check rodrigo/app-src/server/server.js
 
-      - name: Identificar puntos de integración de cuenta y servidor de Rodrigo
-        shell: bash
-        run: |
-          set -euo pipefail
-          MAIN="rodrigo/app-src/app/src/main/java/net/rodrigo/app/MainActivity.kt"
-          SERVER="rodrigo/app-src/server/server.js"
-          echo "=== MainActivity: navegación y cuenta ==="
-          grep -nEi 'account|profile|settings|tab|navigation|screen|onCreate|setContent|Scaffold|NavigationBar' "$MAIN" | head -n 140 || true
-          echo "=== MainActivity: líneas iniciales ==="
-          sed -n '1,240p' "$MAIN"
-          echo "=== Server: rutas, estado, uploads y streams ==="
-          grep -nEi 'health|status|listen|route|router|upload|video|stream|live|broadcast|express|socket' "$SERVER" | head -n 180 || true
-          echo "=== Gradle y estructura ==="
-          find rodrigo/app-src/app/src/main -maxdepth 4 -type f | sort
       - name: Compilar APK debug de Rodrigo
         working-directory: rodrigo/app-src
         run: gradle --no-daemon --stacktrace clean :app:assembleDebug
