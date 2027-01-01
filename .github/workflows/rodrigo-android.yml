@@ -75,6 +75,9 @@ jobs:
               patch --batch --forward --fuzz=0 -p1 -d rodrigo/app-src < "$feature_patch"
             done
           fi
+          # Google ID 1.2.1 ships Kotlin 2.4 metadata; pin the API-compatible 1.1.1 for Kotlin 2.2.x.
+          sed -i 's#com.google.android.libraries.identity.googleid:googleid:1.2.1#com.google.android.libraries.identity.googleid:googleid:1.1.1#' rodrigo/app-src/app/build.gradle.kts
+          grep -q 'googleid:1.1.1' rodrigo/app-src/app/build.gradle.kts
           test -f rodrigo/app-src/app/src/main/java/net/rodrigo/app/LiveBroadcastActivity.kt
           grep -q 'RODRIGO_SERVER_ROLE' rodrigo/app-src/server/server.js
           test -f rodrigo/app-src/settings.gradle.kts
