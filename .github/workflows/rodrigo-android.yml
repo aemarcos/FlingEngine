@@ -64,6 +64,17 @@ jobs:
             echo "Aplicando $feature_patch"
             patch --batch --forward --fuzz=0 -p1 -d rodrigo/app-src < "$feature_patch"
           done
+          if [ -s rodrigo/features_verification_google.tar.gz.b64 ]; then
+            PATCH_DIR="$RUNNER_TEMP/rodrigo-verification-patches"
+            rm -rf "$PATCH_DIR"
+            mkdir -p "$PATCH_DIR"
+            base64 --decode rodrigo/features_verification_google.tar.gz.b64 | tar -xz -C "$PATCH_DIR"
+            for feature_patch in "$PATCH_DIR"/features_*.patch; do
+              test -f "$feature_patch"
+              echo "Aplicando $feature_patch"
+              patch --batch --forward --fuzz=0 -p1 -d rodrigo/app-src < "$feature_patch"
+            done
+          fi
           test -f rodrigo/app-src/app/src/main/java/net/rodrigo/app/LiveBroadcastActivity.kt
           grep -q 'RODRIGO_SERVER_ROLE' rodrigo/app-src/server/server.js
           test -f rodrigo/app-src/settings.gradle.kts
