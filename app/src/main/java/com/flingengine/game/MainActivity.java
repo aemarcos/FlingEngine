@@ -39,6 +39,7 @@ import android.view.Window;
 import android.view.WindowManager;
 import android.view.animation.LinearInterpolator;
 import android.util.Base64;
+import android.util.Base64InputStream;
 import android.util.Log;
 import android.view.View;
 import android.widget.Button;
@@ -124,6 +125,7 @@ public class MainActivity extends Activity {
     private static final String FRIEND_CHANNEL = "robad_friend_activity";
     private static final long FRIEND_PRESENCE_INTERVAL_MS = 15_000L;
     private static final long PRE_JOIN_DELAY_MS = 4_000L;
+    private static final long STARTUP_SPLASH_DURATION_MS = 1_250L;
     private Dialog preJoinDialog;
     private boolean preJoinPending = false;
     private String preJoinGameId = null;
@@ -238,18 +240,57 @@ public class MainActivity extends Activity {
             rememberedPassword = remembered.password;
             rememberedApiToken = remembered.apiToken;
         }
-        // Do not show the sign-in / create-account form while a saved account is
-        // being restored after Android recreates the menu activity.
-        setContentView(remembered != null ? buildSessionRestoreUi() : buildAuthUi());
+
+        // Show the supplied full Robad wordmark on a clean white screen first.
+        // The account/home screen is selected only after this brief startup phase.
+        setContentView(buildStartupSplashUi());
         createSupportNotificationChannel();
-        requestSupportNotificationPermission();
-        if (rememberedUsername != null && userField != null) userField.setText(rememberedUsername);
-        updateAuthControls();
-        if (remembered == null && hasRememberedSession) {
-            setStatus("Robad encontró un acceso guardado, pero Android no pudo desbloquearlo. Tus datos no se borraron; inicia sesión para volver a guardarlo.", true);
+        handler.postDelayed(() -> {
+            if (isFinishing() || isDestroyed()) return;
+
+            // A saved session is restored automatically; users without one see sign-in.
+            setContentView(remembered != null ? buildSessionRestoreUi() : buildAuthUi());
+            if (rememberedUsername != null && userField != null) {
+                userField.setText(rememberedUsername);
+            }
+            updateAuthControls();
+            if (remembered == null && hasRememberedSession) {
+                setStatus("Robad encontró un acceso guardado, pero Android no pudo desbloquearlo. Tus datos no se borraron; inicia sesión para volver a guardarlo.", true);
+            }
+
+            requestSupportNotificationPermission();
+            connectToServer(false);
+            handler.post(pollRunnable);
+        }, STARTUP_SPLASH_DURATION_MS);
+    }
+
+    /** White, full-screen Robad splash using the exact supplied wordmark artwork. */
+    private View buildStartupSplashUi() {
+        FrameLayout root = new FrameLayout(this);
+        root.setBackgroundColor(Color.WHITE);
+
+        ImageView logo = new ImageView(this);
+        logo.setContentDescription("Logotipo completo de Robad");
+        Bitmap splashBitmap = null;
+        try (InputStream encodedLogo = new Base64InputStream(
+                getAssets().open("robad_splash_logo.webp.b64"), Base64.DEFAULT)) {
+            splashBitmap = BitmapFactory.decodeStream(encodedLogo);
+        } catch (Exception error) {
+            Log.e("RobadSplash", "No se pudo cargar el logotipo de inicio", error);
         }
-        connectToServer(false);
-        handler.post(pollRunnable);
+        if (splashBitmap != null) {
+            logo.setImageBitmap(splashBitmap);
+        } else {
+            logo.setImageResource(R.drawable.robad_logo);
+        }
+        logo.setScaleType(ImageView.ScaleType.FIT_CENTER);
+
+        int availableWidth = getResources().getDisplayMetrics().widthPixels - dp(32);
+        int logoWidth = Math.min(dp(336), Math.max(dp(180), availableWidth));
+        FrameLayout.LayoutParams logoParams =
+                new FrameLayout.LayoutParams(logoWidth, dp(100), Gravity.CENTER);
+        root.addView(logo, logoParams);
+        return root;
     }
 
     /** Full-screen account gate. Account creation is no longer buried in the home page. */
