@@ -1,0 +1,26 @@
+--- a/app/src/main/java/net/rodrigo/app/MainActivity.kt
++++ b/app/src/main/java/net/rodrigo/app/MainActivity.kt
+@@ -785,12 +1024,21 @@
+         Text("Cuenta", color = Color.White, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+         Spacer(Modifier.height(18.dp))
+         Row(verticalAlignment = Alignment.CenterVertically) {
+-            Image(painterResource(R.drawable.rodrigo_logo), null, Modifier.size(68.dp).clip(RoundedCornerShape(18.dp)))
++            if (avatarUrl.isNotBlank()) AsyncImage(model = avatarUrl, contentDescription = "Foto de perfil", modifier = Modifier.size(68.dp).clip(CircleShape))
++            else Image(painterResource(R.drawable.rodrigo_logo), null, Modifier.size(68.dp).clip(CircleShape))
+             Spacer(Modifier.width(14.dp))
+-            Column {
++            Column(Modifier.weight(1f)) {
+                 Text(signedInUser?.let { "Hola, $it" } ?: "Bienvenido a Rodrigo", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                 Text(if (ApiClient.hasSession()) "Sesión iniciada" else "Inicia sesión o crea tu cuenta", color = Muted, fontSize = 13.sp)
+             }
++        }
++        if (ApiClient.hasSession()) {
++            Spacer(Modifier.height(10.dp))
++            OutlinedButton(onClick = onPickAvatar, enabled = !isChangingAvatar, modifier = Modifier.fillMaxWidth()) {
++                if (isChangingAvatar) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
++                else Text("Elegir foto de perfil")
++            }
++            Text("La foto de perfil se actualizará poco a poco en todos tus vídeos y publicaciones.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 5.dp))
+         }
+         Spacer(Modifier.height(22.dp))
+         Text("Servidor de Rodrigo", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp)

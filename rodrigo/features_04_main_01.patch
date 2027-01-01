@@ -1,0 +1,89 @@
+--- a/app/src/main/java/net/rodrigo/app/MainActivity.kt
++++ b/app/src/main/java/net/rodrigo/app/MainActivity.kt
+@@ -78,6 +78,8 @@
+ import androidx.compose.ui.text.style.TextOverflow
+ import androidx.compose.ui.unit.dp
+ import androidx.compose.ui.unit.sp
++import coil.compose.AsyncImage
++import kotlinx.coroutines.delay
+ import androidx.compose.ui.viewinterop.AndroidView
+ import androidx.core.content.ContextCompat
+ import androidx.media3.common.MediaItem
+@@ -117,6 +119,15 @@
+     var currentTab by remember { mutableStateOf(0) }
+     var apiUrl by remember { mutableStateOf(ApiClient.baseUrl) }
+     var videos by remember { mutableStateOf<List<ShortVideo>>(emptyList()) }
++    var posts by remember { mutableStateOf<List<CommunityPost>>(emptyList()) }
++    var subscriptions by remember { mutableStateOf<List<ChannelSubscription>>(emptyList()) }
++    var avatarUrl by remember { mutableStateOf("") }
++    var showPostComposer by remember { mutableStateOf(false) }
++    var postDraft by remember { mutableStateOf("") }
++    var uploadThumbnailUri by remember { mutableStateOf<Uri?>(null) }
++    var uploadCategory by remember { mutableStateOf("otros") }
++    var selectedShortId by remember { mutableStateOf<String?>(null) }
++    var isChangingAvatar by remember { mutableStateOf(false) }
+     var isLoading by remember { mutableStateOf(false) }
+     var loadError by remember { mutableStateOf<String?>(null) }
+     var showCreateSheet by remember { mutableStateOf(false) }
+@@ -145,6 +156,8 @@
+             loadError = null
+             try {
+                 videos = ApiClient.getFeed()
++                posts = runCatching { ApiClient.getPosts() }.getOrDefault(emptyList())
++                subscriptions = runCatching { ApiClient.getSubscriptions() }.getOrDefault(emptyList())
+             } catch (e: Exception) {
+                 loadError = e.message ?: "No se pudo conectar con Rodrigo."
+             } finally {
+@@ -157,6 +170,8 @@
+         uploadUri = uri
+         uploadTitle = ""
+         uploadDescription = ""
++        uploadThumbnailUri = null
++        uploadCategory = "otros"
+         showCreateSheet = false
+     }
+ 
+@@ -190,6 +205,30 @@
+ 
+     val pickVideo = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+         if (uri != null) queueUpload(uri)
++    }
++
++    val pickThumbnail = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
++        uploadThumbnailUri = uri
++    }
++
++    val pickAvatar = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
++        if (uri != null) {
++            if (!ApiClient.hasSession()) {
++                authMode = false
++                scope.launch { snackbar.showSnackbar("Inicia sesión para cambiar tu foto de perfil.") }
++            } else {
++                scope.launch {
++                    isChangingAvatar = true
++                    try {
++                        avatarUrl = ApiClient.uploadAvatar(context.contentResolver, context.cacheDir, uri)
++                        snackbar.showSnackbar("Foto de perfil actualizada.")
++                        refreshFeed()
++                    } catch (e: Exception) {
++                        snackbar.showSnackbar(e.message ?: "No se pudo actualizar la foto.")
++                    } finally { isChangingAvatar = false }
++                }
++            }
++        }
+     }
+ 
+     fun startLiveBroadcast() {
+@@ -234,6 +273,12 @@
+     }
+ 
+     LaunchedEffect(apiUrl) {
++        if (ApiClient.hasSession()) {
++            runCatching { ApiClient.getMe() }.onSuccess { user ->
++                signedInUser = user.username
++                avatarUrl = user.avatarUrl
++            }
++        }
+         refreshFeed()
+     }
+ 

@@ -1,0 +1,124 @@
+--- a/app/src/main/java/net/rodrigo/app/MainActivity.kt
++++ b/app/src/main/java/net/rodrigo/app/MainActivity.kt
+@@ -576,6 +667,110 @@
+                 }
+             )
+         }
++    }
++}
++
++@Composable
++private fun HomeScreen(
++    posts: List<CommunityPost>,
++    videos: List<ShortVideo>,
++    signedInUser: String?,
++    isLoading: Boolean,
++    loadError: String?,
++    onRefresh: () -> Unit,
++    onCreatePost: () -> Unit,
++    onOpenVideo: (ShortVideo) -> Unit,
++    onOpenShorts: () -> Unit
++) {
++    LazyColumn(
++        modifier = Modifier.fillMaxSize().background(Night),
++        contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 18.dp),
++        verticalArrangement = Arrangement.spacedBy(12.dp)
++    ) {
++        item {
++            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
++                Image(painterResource(R.drawable.rodrigo_logo), null, Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)))
++                Spacer(Modifier.width(10.dp))
++                Column(Modifier.weight(1f)) {
++                    Text("Rodrigo", fontSize = 24.sp, fontWeight = FontWeight.ExtraBold, color = Color.White)
++                    Text("Inicio · recomendaciones para ti", color = Muted, fontSize = 11.sp)
++                }
++                Text("↻", color = Cyan, fontSize = 24.sp, modifier = Modifier.clickable(onClick = onRefresh).padding(8.dp))
++            }
++        }
++        item {
++            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(18.dp)).background(Panel).padding(14.dp)) {
++                Text("Publicaciones", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
++                Spacer(Modifier.height(4.dp))
++                Text("Comparte una idea o una actualización con la comunidad.", color = Muted, fontSize = 12.sp)
++                Spacer(Modifier.height(10.dp))
++                OutlinedButton(onClick = onCreatePost, modifier = Modifier.fillMaxWidth()) {
++                    Text(if (signedInUser == null) "Inicia sesión para publicar" else "＋ Crear publicación")
++                }
++            }
++        }
++        if (posts.isEmpty()) {
++            item {
++                Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(16.dp)).background(Panel).padding(16.dp)) {
++                    Text("Todavía no hay publicaciones. Las nuevas aparecerán aquí.", color = Muted, fontSize = 13.sp)
++                }
++            }
++        } else {
++            items(posts, key = { "post-${it.id}" }) { post ->
++                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(16.dp)).background(Panel).padding(14.dp), verticalAlignment = Alignment.Top) {
++                    if (post.avatarUrl.isNotBlank()) AsyncImage(model = post.avatarUrl, contentDescription = "Foto de ${post.authorName}", modifier = Modifier.size(42.dp).clip(CircleShape))
++                    else Box(Modifier.size(42.dp).clip(CircleShape).background(Blue), contentAlignment = Alignment.Center) {
++                        Text(post.authorName.take(1).uppercase(), color = Color.White, fontWeight = FontWeight.Bold)
++                    }
++                    Spacer(Modifier.width(10.dp))
++                    Column(Modifier.weight(1f)) {
++                        Text("@${post.authorName}", color = Color.White, fontWeight = FontWeight.Bold)
++                        Text(post.text, color = Color.White.copy(alpha = .94f), fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
++                        Text(post.createdAt, color = Muted, fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
++                    }
++                }
++            }
++        }
++        item {
++            Row(Modifier.fillMaxWidth().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
++                Column(Modifier.weight(1f)) {
++                    Text("Shorts recomendados", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
++                    Text("Al principio exploramos; luego aprendemos de lo que ves.", color = Muted, fontSize = 11.sp)
++                }
++                Text("Ver todo", color = Cyan, fontSize = 12.sp, modifier = Modifier.clickable(onClick = onOpenShorts))
++            }
++        }
++        if (videos.isEmpty()) {
++            item {
++                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(16.dp)).background(Panel).padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
++                    Text(if (isLoading) "Cargando vídeos…" else "Todavía no hay Shorts", color = Color.White, fontWeight = FontWeight.Bold)
++                    if (loadError != null) Text(loadError, color = Muted, fontSize = 12.sp, modifier = Modifier.padding(top = 5.dp))
++                    TextButton(onClick = onRefresh) { Text("Actualizar", color = Cyan) }
++                }
++            }
++        } else {
++            items(videos, key = { "video-${it.id}" }) { video ->
++                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp).clip(RoundedCornerShape(16.dp)).background(Panel).clickable { onOpenVideo(video) }.padding(10.dp), verticalAlignment = Alignment.CenterVertically) {
++                    Box(Modifier.size(width = 104.dp, height = 132.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFF24334A)), contentAlignment = Alignment.Center) {
++                        if (video.thumbnailUrl.isNotBlank()) {
++                            AsyncImage(model = video.thumbnailUrl, contentDescription = "Miniatura de ${video.title}", modifier = Modifier.fillMaxSize())
++                        } else {
++                            Text("▶", color = Color.White, fontSize = 30.sp)
++                        }
++                    }
++                    Spacer(Modifier.width(12.dp))
++                    Column(Modifier.weight(1f)) {
++                        Text(video.title, color = Color.White, fontWeight = FontWeight.Bold, maxLines = 3, overflow = TextOverflow.Ellipsis)
++                        Spacer(Modifier.height(5.dp))
++                        Text("@${video.authorName}", color = Muted, fontSize = 12.sp)
++                        Text("${video.category.replaceFirstChar { it.uppercase() }} · ${video.viewCount} reproducciones", color = Muted, fontSize = 11.sp)
++                        Spacer(Modifier.height(8.dp))
++                        Text("Ver Short  →", color = Cyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
++                    }
++                }
++            }
++        }
++        item { Spacer(Modifier.height(8.dp)) }
+     }
+ }
+ 
+@@ -585,7 +780,10 @@
+     videos: List<ShortVideo>,
+     isLoading: Boolean,
+     loadError: String?,
++    initialVideoId: String? = null,
+     onRefresh: () -> Unit,
++    onWatch: suspend (ShortVideo) -> Unit,
++    onSubscribe: (ShortVideo) -> Unit,
+     onLike: (ShortVideo) -> Unit,
+     onDislike: (ShortVideo) -> Unit,
+     onComments: (ShortVideo) -> Unit,

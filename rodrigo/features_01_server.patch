@@ -1,0 +1,372 @@
+--- a/server/server.js
++++ b/server/server.js
+@@ -23,6 +23,7 @@
+ const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, 'data');
+ const MEDIA_DIR = process.env.MEDIA_DIR || path.join(__dirname, 'media');
+ const LIVE_DIR = process.env.LIVE_DIR || path.join(DATA_DIR, 'live');
++const PROFILE_DIR = path.join(MEDIA_DIR, 'profiles');
+ const MAX_LIVE_SECONDS = 6 * 60 * 60;
+ const MAX_UPLOAD_MB = Math.min(Math.max(Number(process.env.MAX_UPLOAD_MB || 512), 1), 1024);
+ 
+@@ -59,6 +60,7 @@
+ fs.mkdirSync(DATA_DIR, { recursive: true });
+ fs.mkdirSync(MEDIA_DIR, { recursive: true });
+ fs.mkdirSync(LIVE_DIR, { recursive: true });
++fs.mkdirSync(PROFILE_DIR, { recursive: true });
+ const db = new Database(path.join(DATA_DIR, 'rodrigo.sqlite'));
+ db.pragma('journal_mode = WAL');
+ db.pragma('foreign_keys = ON');
+@@ -125,6 +127,35 @@
+   CREATE INDEX IF NOT EXISTS idx_videos_created ON videos(created_at DESC);
+   CREATE INDEX IF NOT EXISTS idx_comments_video ON comments(video_id, created_at DESC);
+   CREATE INDEX IF NOT EXISTS idx_live_active ON live_broadcasts(status, expires_at);
++`);
++
++// Safe additive migrations: existing Rodrigo users, videos and live streams remain intact.
++function ensureColumn(table, column, definition) {
++  const columns = db.prepare(`PRAGMA table_info(${table})`).all();
++  if (!columns.some((item) => item.name === column)) {
++    db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
++  }
++}
++ensureColumn('users', 'avatar_filename', 'TEXT');
++ensureColumn('videos', 'thumbnail_filename', 'TEXT');
++ensureColumn('videos', 'category', "TEXT NOT NULL DEFAULT 'otros'");
++db.exec(`
++  CREATE TABLE IF NOT EXISTS watch_history (
++    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
++    video_id TEXT NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
++    watch_count INTEGER NOT NULL DEFAULT 1,
++    last_watched TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
++    PRIMARY KEY(user_id, video_id)
++  );
++  CREATE TABLE IF NOT EXISTS posts (
++    id TEXT PRIMARY KEY,
++    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
++    text TEXT NOT NULL,
++    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
++  );
++  CREATE INDEX IF NOT EXISTS idx_videos_category_created ON videos(category, created_at DESC);
++  CREATE INDEX IF NOT EXISTS idx_watch_user_recent ON watch_history(user_id, last_watched DESC);
++  CREATE INDEX IF NOT EXISTS idx_posts_created ON posts(created_at DESC);
+ `);
+ 
+ const app = express();
+@@ -182,6 +213,40 @@
+   return typeof email === 'string' && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254;
+ }
+ 
++function inferCategory(value) {
++  const text = String(value || '').toLowerCase();
++  const groups = [
++    ['comida', /comida|cocina|receta|chef|postre|pizza|hamburguesa|alimento|comer|dulce|panader/],
++    ['retos', /reto|challenge|desafio|prueba|24 horas|sobrevivir|competencia|competicion/],
++    ['videojuegos', /videojuego|gaming|gameplay|roblox|minecraft|fortnite|free fire|minecraft|xbox|playstation|nintendo|juego/],
++    ['humor', /humor|comedia|broma|chiste|meme|gracioso|reaccion/],
++    ['musica', /musica|cancion|cover|baile|dance|instrumento/],
++    ['deportes', /futbol|baloncesto|deporte|gol|partido|entrenamiento|skate/],
++    ['tecnologia', /tecnologia|telefono|android|iphone|computadora|pc|programacion|codigo|ia|inteligencia artificial/],
++    ['educacion', /tutorial|aprende|explicacion|clase|historia|ciencia|matematicas|consejo/]
++  ];
++  for (const [category, pattern] of groups) if (pattern.test(text)) return category;
++  return 'otros';
++}
++
++function mediaUrl(folder, filename) {
++  return filename ? `${PUBLIC_BASE_URL}/media/${folder ? `${folder}/` : ''}${encodeURIComponent(filename)}` : '';
++}
++
++function categoryForRow(row) {
++  const stored = String(row.category || '').toLowerCase();
++  return stored && stored !== 'otros' ? stored : inferCategory(`${row.title || ''} ${row.description || ''}`);
++}
++
++function shuffleRows(values) {
++  const shuffled = [...values];
++  for (let index = shuffled.length - 1; index > 0; index -= 1) {
++    const target = Math.floor(Math.random() * (index + 1));
++    [shuffled[index], shuffled[target]] = [shuffled[target], shuffled[index]];
++  }
++  return shuffled;
++}
++
+ function videoJson(row, currentUserId = null) {
+   const reactions = db.prepare(`
+     SELECT
+@@ -190,14 +255,17 @@
+     FROM reactions WHERE video_id = ?
+   `).get(row.id);
+   const commentCount = db.prepare('SELECT COUNT(*) AS count FROM comments WHERE video_id = ?').get(row.id).count;
+-  const viewCount = 0; // La primera versión no inventa cifras de visualizaciones.
++  const viewCount = db.prepare('SELECT COALESCE(SUM(watch_count), 0) AS count FROM watch_history WHERE video_id = ?').get(row.id).count;
+   return {
+     id: row.id,
+     title: row.title,
+     description: row.description,
+     videoUrl: `${PUBLIC_BASE_URL}/media/${encodeURIComponent(row.filename)}`,
++    thumbnailUrl: mediaUrl('', row.thumbnail_filename),
++    category: categoryForRow(row),
+     authorName: row.username,
+     channelId: row.user_id,
++    avatarUrl: mediaUrl('profiles', row.avatar_filename),
+     likeCount: Number(reactions.likes || 0),
+     dislikeCount: Number(reactions.dislikes || 0),
+     commentCount: Number(commentCount),
+@@ -208,18 +276,46 @@
+   };
+ }
+ 
++function postJson(row) {
++  return {
++    id: row.id,
++    text: row.text,
++    authorName: row.username,
++    userId: row.user_id,
++    avatarUrl: mediaUrl('profiles', row.avatar_filename),
++    createdAt: row.created_at
++  };
++}
++
+ const uploadStorage = multer.diskStorage({
+   destination: (_req, _file, callback) => callback(null, MEDIA_DIR),
+   filename: (_req, file, callback) => {
+-    const ext = path.extname(file.originalname || '').toLowerCase().replace(/[^.a-z0-9]/g, '').slice(0, 8) || '.mp4';
++    const ext = path.extname(file.originalname || '').toLowerCase().replace(/[^.a-z0-9]/g, '').slice(0, 8) || (file.fieldname === 'thumbnail' ? '.jpg' : '.mp4');
+     callback(null, `${crypto.randomUUID()}${ext}`);
+   }
+ });
+ const upload = multer({
+   storage: uploadStorage,
+-  limits: { fileSize: MAX_UPLOAD_MB * 1024 * 1024, files: 1 },
++  limits: { fileSize: MAX_UPLOAD_MB * 1024 * 1024, files: 2 },
+   fileFilter: (_req, file, callback) => {
+-    if (!file.mimetype || !file.mimetype.startsWith('video/')) return callback(new Error('Solo se permiten archivos de vídeo.'));
++    if (file.fieldname === 'video' && file.mimetype && file.mimetype.startsWith('video/')) return callback(null, true);
++    if (file.fieldname === 'thumbnail' && file.mimetype && file.mimetype.startsWith('image/')) return callback(null, true);
++    return callback(new Error(file.fieldname === 'thumbnail' ? 'La miniatura debe ser una imagen.' : 'Solo se permiten archivos de vídeo.'));
++  }
++});
++
++const avatarUpload = multer({
++  storage: multer.diskStorage({
++    destination: (_req, _file, callback) => callback(null, PROFILE_DIR),
++    filename: (_req, file, callback) => {
++      const ext = path.extname(file.originalname || '').toLowerCase().replace(/[^.a-z0-9]/g, '').slice(0, 8) || '.jpg';
++      callback(null, `${crypto.randomUUID()}${ext}`);
++    }
++  }),
++  limits: { fileSize: 5 * 1024 * 1024, files: 1 },
++  fileFilter: (_req, file, callback) => {
++    const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/avif'];
++    if (!allowed.includes(file.mimetype)) return callback(new Error('La foto debe ser JPG, PNG, WEBP o AVIF.'));
+     callback(null, true);
+   }
+ });
+@@ -334,7 +430,7 @@
+     const id = crypto.randomUUID();
+     const hash = bcrypt.hashSync(password, 12);
+     db.prepare('INSERT INTO users (id, username, email, password_hash) VALUES (?, ?, ?, ?)').run(id, username, email, hash);
+-    const user = { id, username, email };
++    const user = { id, username, email, avatarUrl: '' };
+     return res.status(201).json({ token: createToken(user), user });
+   } catch (error) {
+     if (String(error.message).includes('UNIQUE')) return res.status(409).json({ error: 'Ese usuario o correo ya está registrado.' });
+@@ -345,49 +441,153 @@
+ app.post('/v1/auth/login', authLimiter, (req, res) => {
+   const email = String(req.body.email || '').trim().toLowerCase();
+   const password = String(req.body.password || '');
+-  const row = db.prepare('SELECT id, username, email, password_hash FROM users WHERE email = ?').get(email);
++  const row = db.prepare('SELECT id, username, email, password_hash, avatar_filename FROM users WHERE email = ?').get(email);
+   if (!row || !bcrypt.compareSync(password, row.password_hash)) return res.status(401).json({ error: 'Correo o contraseña incorrectos.' });
+-  const user = { id: row.id, username: row.username, email: row.email };
++  const user = { id: row.id, username: row.username, email: row.email, avatarUrl: mediaUrl('profiles', row.avatar_filename) };
+   return res.json({ token: createToken(user), user });
+ });
+ 
+ app.get('/v1/me', requireAuth, (req, res) => {
+-  const user = db.prepare('SELECT id, username, email, created_at AS createdAt FROM users WHERE id = ?').get(req.user.id);
+-  if (!user) return res.status(404).json({ error: 'Cuenta no encontrada.' });
++  const row = db.prepare('SELECT id, username, email, avatar_filename, created_at AS createdAt FROM users WHERE id = ?').get(req.user.id);
++  if (!row) return res.status(404).json({ error: 'Cuenta no encontrada.' });
++  const user = { id: row.id, username: row.username, email: row.email, avatarUrl: mediaUrl('profiles', row.avatar_filename), createdAt: row.createdAt };
+   res.json({ user });
+ });
+ 
+ app.get('/v1/feed', optionalAuth, (req, res) => {
+   const limit = Math.min(Math.max(Number(req.query.limit || 30), 1), 50);
+   const rows = db.prepare(`
+-    SELECT v.*, u.username
++    SELECT v.*, u.username, u.avatar_filename
+     FROM videos v JOIN users u ON u.id = v.user_id
+-    ORDER BY v.created_at DESC LIMIT ?
+-  `).all(limit);
+-  res.json({ videos: rows.map(row => videoJson(row, req.user?.id || null)) });
++    ORDER BY v.created_at DESC LIMIT 250
++  `).all();
++
++  const userId = req.user?.id || null;
++  let ordered = rows;
++  let mode = 'explorar';
++  if (userId) {
++    const history = db.prepare(`
++      SELECT v.category, v.title, v.description, h.video_id, h.watch_count
++      FROM watch_history h JOIN videos v ON v.id = h.video_id
++      WHERE h.user_id = ?
++    `).all(userId);
++    const totalWatches = history.reduce((sum, item) => sum + Number(item.watch_count || 0), 0);
++    const categoryWeights = new Map();
++    const watchedIds = new Set();
++    for (const item of history) {
++      const category = categoryForRow(item);
++      categoryWeights.set(category, (categoryWeights.get(category) || 0) + Number(item.watch_count || 0));
++      watchedIds.add(item.video_id);
++    }
++
++    if (totalWatches >= 5) {
++      mode = 'personalizado';
++      const pool = rows.some((row) => !watchedIds.has(row.id))
++        ? rows.filter((row) => !watchedIds.has(row.id))
++        : rows;
++      const totalWeight = Math.max(1, totalWatches);
++      // Mix category affinity, freshness and exploration so the feed does not become repetitive.
++      ordered = pool.map((row) => {
++        const category = categoryForRow(row);
++        const affinity = (categoryWeights.get(category) || 0) / totalWeight;
++        const ageHours = Math.max(0, (Date.now() - new Date(row.created_at).getTime()) / 3600000);
++        const freshness = 1 / (1 + ageHours / 72);
++        const exploration = Math.random() * 0.22;
++        return { row, score: affinity * 0.68 + freshness * 0.18 + exploration };
++      }).sort((a, b) => b.score - a.score).map((item) => item.row);
++    } else {
++      // First sessions deliberately explore unrelated topics before learning preferences.
++      ordered = shuffleRows(rows);
++    }
++  } else {
++    ordered = shuffleRows(rows);
++  }
++
++  res.json({ videos: ordered.slice(0, limit).map((row) => videoJson(row, userId)), recommendationMode: mode });
++});
++
++app.post('/v1/videos/:id/watch', requireAuth, (req, res) => {
++  const exists = db.prepare('SELECT id FROM videos WHERE id = ?').get(req.params.id);
++  if (!exists) return res.status(404).json({ error: 'Vídeo no encontrado.' });
++  db.prepare(`
++    INSERT INTO watch_history (user_id, video_id, watch_count, last_watched)
++    VALUES (?, ?, 1, CURRENT_TIMESTAMP)
++    ON CONFLICT(user_id, video_id) DO UPDATE SET
++      watch_count = watch_history.watch_count + 1,
++      last_watched = CURRENT_TIMESTAMP
++  `).run(req.user.id, req.params.id);
++  return res.json({ recorded: true });
++});
++
++app.post('/v1/me/avatar', requireAuth, uploadLimiter, (req, res, next) => {
++  avatarUpload.single('avatar')(req, res, (error) => {
++    if (error) return next(error);
++    if (!req.file) return res.status(400).json({ error: 'Selecciona una foto de perfil.' });
++    const previous = db.prepare('SELECT avatar_filename FROM users WHERE id = ?').get(req.user.id)?.avatar_filename;
++    db.prepare('UPDATE users SET avatar_filename = ? WHERE id = ?').run(req.file.filename, req.user.id);
++    if (previous && previous !== req.file.filename) fs.unlink(path.join(PROFILE_DIR, previous), () => {});
++    return res.json({ avatarUrl: mediaUrl('profiles', req.file.filename) });
++  });
++});
++
++app.get('/v1/posts', optionalAuth, (_req, res) => {
++  const rows = db.prepare(`
++    SELECT p.*, u.username, u.avatar_filename
++    FROM posts p JOIN users u ON u.id = p.user_id
++    ORDER BY p.created_at DESC LIMIT 60
++  `).all();
++  res.json({ posts: rows.map(postJson) });
++});
++
++app.post('/v1/posts', requireAuth, (req, res) => {
++  const text = String(req.body.text || '').trim();
++  if (!text || text.length > 1000) return res.status(400).json({ error: 'La publicación debe tener entre 1 y 1000 caracteres.' });
++  const id = crypto.randomUUID();
++  db.prepare('INSERT INTO posts (id, user_id, text) VALUES (?, ?, ?)').run(id, req.user.id, text);
++  const row = db.prepare('SELECT p.*, u.username, u.avatar_filename FROM posts p JOIN users u ON u.id = p.user_id WHERE p.id = ?').get(id);
++  return res.status(201).json({ post: postJson(row) });
+ });
+ 
+ app.post('/v1/videos', requireAuth, uploadLimiter, (req, res, next) => {
+-  upload.single('video')(req, res, (error) => {
++  upload.fields([{ name: 'video', maxCount: 1 }, { name: 'thumbnail', maxCount: 1 }])(req, res, (error) => {
+     if (error) return next(error);
++    const videoFile = req.files?.video?.[0];
++    const thumbnailFile = req.files?.thumbnail?.[0];
++    const cleanup = () => {
++      if (videoFile) fs.unlink(videoFile.path, () => {});
++      if (thumbnailFile) fs.unlink(thumbnailFile.path, () => {});
++    };
+     try {
+-      if (!req.file) return res.status(400).json({ error: 'Selecciona un vídeo para publicar.' });
++      if (!videoFile) {
++        cleanup();
++        return res.status(400).json({ error: 'Selecciona un vídeo para publicar.' });
++      }
++      if (thumbnailFile && thumbnailFile.size > 5 * 1024 * 1024) {
++        cleanup();
++        return res.status(413).json({ error: 'La miniatura no puede superar 5 MB.' });
++      }
+       const title = String(req.body.title || '').trim();
+       const description = String(req.body.description || '').trim();
++      const requestedCategory = String(req.body.category || '').trim().toLowerCase();
++      const allowedCategories = new Set(['comida', 'retos', 'videojuegos', 'humor', 'musica', 'deportes', 'tecnologia', 'educacion', 'otros']);
++      const category = allowedCategories.has(requestedCategory) && requestedCategory !== 'otros'
++        ? requestedCategory
++        : inferCategory(`${title} ${description}`);
+       if (!title || title.length > 90) {
+-        fs.unlink(req.file.path, () => {});
++        cleanup();
+         return res.status(400).json({ error: 'El título es obligatorio y no puede superar 90 caracteres.' });
+       }
+       if (description.length > 500) {
+-        fs.unlink(req.file.path, () => {});
++        cleanup();
+         return res.status(400).json({ error: 'La descripción no puede superar 500 caracteres.' });
+       }
+       const id = crypto.randomUUID();
+-      db.prepare('INSERT INTO videos (id, user_id, title, description, filename) VALUES (?, ?, ?, ?, ?)')
+-        .run(id, req.user.id, title, description, req.file.filename);
+-      const row = db.prepare('SELECT v.*, u.username FROM videos v JOIN users u ON u.id = v.user_id WHERE v.id = ?').get(id);
++      db.prepare('INSERT INTO videos (id, user_id, title, description, filename, thumbnail_filename, category) VALUES (?, ?, ?, ?, ?, ?, ?)')
++        .run(id, req.user.id, title, description, videoFile.filename, thumbnailFile?.filename || null, category);
++      const row = db.prepare('SELECT v.*, u.username, u.avatar_filename FROM videos v JOIN users u ON u.id = v.user_id WHERE v.id = ?').get(id);
+       return res.status(201).json({ video: videoJson(row, req.user.id) });
+     } catch (err) {
++      cleanup();
+       return next(err);
+     }
+   });
+@@ -436,6 +636,20 @@
+   res.status(201).json({ comment: { id, username: req.user.username, text, createdAt: new Date().toISOString() } });
+ });
+ 
++app.get('/v1/subscriptions', requireAuth, (req, res) => {
++  const rows = db.prepare(`
++    SELECT u.id, u.username, u.avatar_filename
++    FROM subscriptions s JOIN users u ON u.id = s.channel_id
++    WHERE s.subscriber_id = ?
++    ORDER BY s.created_at DESC LIMIT 100
++  `).all(req.user.id);
++  return res.json({ channels: rows.map((row) => ({
++    id: row.id,
++    username: row.username,
++    avatarUrl: mediaUrl('profiles', row.avatar_filename)
++  })) });
++});
++
+ app.post('/v1/channels/:id/subscribe', requireAuth, (req, res) => {
+   const channelId = req.params.id;
+   const channel = db.prepare('SELECT id FROM users WHERE id = ?').get(channelId);
+@@ -466,7 +680,7 @@
+ app.use((error, _req, res, _next) => {
+   console.error(error);
+   if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') {
+-    return res.status(413).json({ error: `El vídeo supera el límite de ${MAX_UPLOAD_MB} MB.` });
++    return res.status(413).json({ error: 'El archivo supera el tamaño permitido.' });
+   }
+   if (error instanceof multer.MulterError) return res.status(400).json({ error: 'No se pudo procesar el archivo.' });
+   if (error.status === 404) return res.status(404).json({ error: 'Recurso no encontrado.' });
