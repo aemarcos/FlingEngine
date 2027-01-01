@@ -1,0 +1,84 @@
+--- a/app/src/main/java/net/rodrigo/app/MainActivity.kt
++++ b/app/src/main/java/net/rodrigo/app/MainActivity.kt
+@@ -485,6 +525,20 @@
+                             label = { Text("Descripción") },
+                             modifier = Modifier.fillMaxWidth()
+                         )
++                        Spacer(Modifier.height(8.dp))
++                        Text("Categoría para recomendaciones", color = Muted, fontSize = 12.sp)
++                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
++                            listOf("otros", "comida", "retos", "videojuegos").forEach { option ->
++                                val selected = uploadCategory == option
++                                TextButton(onClick = { uploadCategory = option }) {
++                                    Text(if (selected) "✓ ${option.replaceFirstChar { it.uppercase() }}" else option.replaceFirstChar { it.uppercase() }, color = if (selected) Cyan else Color.White, fontSize = 11.sp)
++                                }
++                            }
++                        }
++                        OutlinedButton(onClick = { pickThumbnail.launch("image/*") }, modifier = Modifier.fillMaxWidth()) {
++                            Text(if (uploadThumbnailUri == null) "Elegir miniatura del Short" else "Cambiar miniatura seleccionada")
++                        }
++                        Text("La miniatura es opcional. Usa una imagen que tengas permiso para publicar.", color = Muted, fontSize = 11.sp)
+                     }
+                 },
+                 confirmButton = {
+@@ -496,7 +550,7 @@
+                             scope.launch {
+                                 isUploading = true
+                                 try {
+-                                    ApiClient.uploadVideo(context.contentResolver, context.cacheDir, selectedUri, uploadTitle, uploadDescription)
++                                    ApiClient.uploadVideo(context.contentResolver, context.cacheDir, selectedUri, uploadTitle, uploadDescription, uploadThumbnailUri, uploadCategory)
+                                     uploadUri = null
+                                     snackbar.showSnackbar("Vídeo publicado en Rodrigo.")
+                                     refreshFeed()
+@@ -512,6 +566,41 @@
+                 dismissButton = {
+                     TextButton(enabled = !isUploading, onClick = { uploadUri = null }) { Text("Cancelar") }
+                 }
++            )
++        }
++
++        if (showPostComposer) {
++            AlertDialog(
++                onDismissRequest = { showPostComposer = false },
++                containerColor = Panel,
++                title = { Text("Crear publicación", color = Color.White) },
++                text = {
++                    Column {
++                        OutlinedTextField(
++                            value = postDraft,
++                            onValueChange = { postDraft = it.take(1000) },
++                            label = { Text("¿Qué quieres compartir?") },
++                            modifier = Modifier.fillMaxWidth(),
++                            minLines = 3,
++                            maxLines = 6
++                        )
++                        Text("Las publicaciones de texto aparecen en Inicio.", color = Muted, fontSize = 11.sp, modifier = Modifier.padding(top = 8.dp))
++                    }
++                },
++                confirmButton = {
++                    TextButton(enabled = postDraft.isNotBlank(), onClick = {
++                        scope.launch {
++                            try {
++                                ApiClient.createPost(postDraft)
++                                postDraft = ""
++                                showPostComposer = false
++                                refreshFeed()
++                                snackbar.showSnackbar("Publicación compartida en Inicio.")
++                            } catch (e: Exception) { snackbar.showSnackbar(e.message ?: "No se pudo publicar.") }
++                        }
++                    }) { Text("Publicar", color = Cyan) }
++                },
++                dismissButton = { TextButton(onClick = { showPostComposer = false }) { Text("Cancelar") } }
+             )
+         }
+ 
+@@ -567,7 +656,9 @@
+                             val user = ApiClient.authenticate(register, username, email, password)
+                             ApiClient.persistSession(context)
+                             signedInUser = user.username
++                            avatarUrl = user.avatarUrl
+                             authMode = null
++                            refreshFeed()
+                             snackbar.showSnackbar("Sesión iniciada como ${user.username}.")
+                         } catch (e: Exception) {
+                             snackbar.showSnackbar(e.message ?: "No se pudo iniciar sesión.")
