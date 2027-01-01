@@ -134,7 +134,7 @@
 +            return execute(requestBuilder("v1/me/avatar").post(multipart).build()).optString("avatarUrl")
 +                .takeIf { it.isNotBlank() } ?: throw IllegalStateException("El servidor no devolvió la foto de perfil.")
 +        } finally { temp.delete() }
-+    }
+     }
  
      suspend fun react(videoId: String, reaction: String): JSONObject {
 @@ -290,7 +396,9 @@
