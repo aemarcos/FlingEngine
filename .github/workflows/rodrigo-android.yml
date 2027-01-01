@@ -71,6 +71,14 @@ jobs:
           grep -q 'tools:replace="android:usesCleartextTraffic"' "$DEBUG_MANIFEST"
           node --check rodrigo/app-src/server/server.js
 
+      - name: Guardar código reconstruido para revisión
+        uses: actions/upload-artifact@v4
+        with:
+          name: Rodrigo-source-review-current
+          path: rodrigo/app-src/
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Compilar APK debug de Rodrigo
         working-directory: rodrigo/app-src
         run: gradle --no-daemon --stacktrace clean :app:assembleDebug
