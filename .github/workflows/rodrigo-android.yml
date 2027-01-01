@@ -9,6 +9,7 @@ on:
       - ".github/workflows/rodrigo-android.yml"
   workflow_dispatch:
 
+    # Rebuild also validates the Rodrigo overlay patch and the six-hour live API.
 permissions:
   contents: read
 
