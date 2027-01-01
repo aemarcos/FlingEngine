@@ -54,6 +54,11 @@ jobs:
           base64 --decode rodrigo/overrides.tar.xz.b64 | tar -xJ -C rodrigo/overrides
           patch --batch --forward --fuzz=0 -p1 -d rodrigo/app-src < rodrigo/overrides/overrides.patch
           install -D rodrigo/overrides/rodrigo_server_error.png rodrigo/app-src/app/src/main/res/drawable-nodpi/rodrigo_server_error.png
+          for feature_patch in rodrigo/features_*.patch; do
+            test -f "$feature_patch"
+            echo "Aplicando $feature_patch"
+            patch --batch --forward --fuzz=0 -p1 -d rodrigo/app-src < "$feature_patch"
+          done
           test -f rodrigo/app-src/app/src/main/java/net/rodrigo/app/LiveBroadcastActivity.kt
           grep -q 'RODRIGO_SERVER_ROLE' rodrigo/app-src/server/server.js
           test -f rodrigo/app-src/app/src/main/java/net/rodrigo/app/MainActivity.kt
