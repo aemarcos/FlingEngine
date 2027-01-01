@@ -1,0 +1,110 @@
+--- a/app/src/main/java/net/rodrigo/app/MainActivity.kt
++++ b/app/src/main/java/net/rodrigo/app/MainActivity.kt
+@@ -285,47 +330,36 @@
+         ) { padding ->
+             Box(Modifier.fillMaxSize().padding(padding)) {
+                 when (currentTab) {
+-                    0 -> FeedScreen(
++                    0 -> HomeScreen(
++                        posts = posts,
+                         videos = videos,
++                        signedInUser = signedInUser,
+                         isLoading = isLoading,
+                         loadError = loadError,
+                         onRefresh = ::refreshFeed,
+-                        onLike = { video ->
+-                            scope.launch {
+-                                if (!ApiClient.hasSession()) {
+-                                    snackbar.showSnackbar("Inicia sesión para reaccionar.")
+-                                } else {
+-                                    try {
+-                                        ApiClient.react(video.id, "like")
+-                                        refreshFeed()
+-                                    } catch (e: Exception) {
+-                                        snackbar.showSnackbar(e.message ?: "No se pudo guardar el Me gusta.")
+-                                    }
+-                                }
+-                            }
++                        onCreatePost = {
++                            if (!ApiClient.hasSession()) authMode = false else { postDraft = ""; showPostComposer = true }
+                         },
+-                        onDislike = { video ->
+-                            scope.launch {
+-                                if (!ApiClient.hasSession()) snackbar.showSnackbar("Inicia sesión para reaccionar.")
+-                                else try {
+-                                    ApiClient.react(video.id, "dislike")
+-                                    refreshFeed()
+-                                } catch (e: Exception) {
+-                                    snackbar.showSnackbar(e.message ?: "No se pudo guardar el No me gusta.")
+-                                }
+-                            }
+-                        },
+-                        onComments = ::openComments,
+-                        onReport = { video ->
+-                            if (!ApiClient.hasSession()) scope.launch { snackbar.showSnackbar("Inicia sesión para reportar contenido.") }
+-                            else selectedReportVideo = video
+-                        }
++                        onOpenVideo = { video -> selectedShortId = video.id; currentTab = 1 },
++                        onOpenShorts = { selectedShortId = null; currentTab = 1 }
+                     )
+                     1 -> FeedScreen(
+                         videos = videos,
+                         isLoading = isLoading,
+                         loadError = loadError,
++                        initialVideoId = selectedShortId,
+                         onRefresh = ::refreshFeed,
++                        onWatch = { video -> ApiClient.recordWatch(video.id) },
++                        onSubscribe = { video ->
++                            scope.launch {
++                                if (!ApiClient.hasSession()) snackbar.showSnackbar("Inicia sesión para suscribirte.")
++                                else try {
++                                    val subscribed = ApiClient.subscribeChannel(video.channelId)
++                                    snackbar.showSnackbar(if (subscribed) "Te suscribiste a @${video.authorName}." else "Dejaste de seguir a @${video.authorName}.")
++                                    subscriptions = runCatching { ApiClient.getSubscriptions() }.getOrDefault(subscriptions)
++                                } catch (e: Exception) { snackbar.showSnackbar(e.message ?: "No se pudo actualizar la suscripción.") }
++                            }
++                        },
+                         onLike = { video ->
+                             scope.launch {
+                                 if (!ApiClient.hasSession()) snackbar.showSnackbar("Inicia sesión para reaccionar.")
+@@ -355,17 +389,22 @@
+                         }
+                     )
+                     2 -> SubscriptionsScreen(
++                        subscriptions = subscriptions,
++                        onRefresh = ::refreshFeed,
+                         onOpenOfficial = { openExternal(context, OFFICIAL_CHANNEL_URL) }
+                     )
+                     else -> AccountScreen(
+                         apiUrl = apiUrl,
+                         signedInUser = signedInUser,
++                        avatarUrl = avatarUrl,
++                        isChangingAvatar = isChangingAvatar,
++                        onPickAvatar = { pickAvatar.launch("image/*") },
+                         onUrlChange = { apiUrl = it },
+                         onSaveUrl = {
+                             try {
+                                 val previousUrl = ApiClient.baseUrl
+                                 apiUrl = ApiClient.saveBaseUrl(context, apiUrl)
+-                                if (!previousUrl.equals(apiUrl, ignoreCase = true)) signedInUser = null
++                                if (!previousUrl.equals(apiUrl, ignoreCase = true)) { signedInUser = null; avatarUrl = ""; subscriptions = emptyList() }
+                                 serverConnectionError = false
+                                 serverConnectionStatus = "Dirección guardada. Pulsa Conectar a Rodrigo."
+                                 scope.launch { snackbar.showSnackbar("Servidor guardado. Comprobando conexión…") }
+@@ -384,7 +423,7 @@
+                                         val previousUrl = ApiClient.baseUrl
+                                         val connection = ApiClient.connectAutomatically(context)
+                                         apiUrl = connection.baseUrl
+-                                        if (!previousUrl.equals(apiUrl, ignoreCase = true)) signedInUser = null
++                                        if (!previousUrl.equals(apiUrl, ignoreCase = true)) { signedInUser = null; avatarUrl = ""; subscriptions = emptyList() }
+                                         serverConnectionStatus = if (connection.role == "ubuntu") "Conectado al servidor Ubuntu" else "Ubuntu no respondió. Conectado a Termux."
+                                         serverConnectionError = false
+                                         snackbar.showSnackbar(serverConnectionStatus)
+@@ -407,6 +446,7 @@
+                         onSignOut = {
+                             ApiClient.clearSession(context)
+                             signedInUser = null
++                            avatarUrl = ""
+                             scope.launch { snackbar.showSnackbar("Sesión cerrada.") }
+                         },
+                         onOpenOfficial = { openExternal(context, OFFICIAL_CHANNEL_URL) }
