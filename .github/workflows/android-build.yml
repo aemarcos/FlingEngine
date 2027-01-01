@@ -97,6 +97,8 @@ jobs:
           retention-days: 14
 
   build-android:
+    # Rodrigo-only PRs must not run unrelated Robad validation/build jobs.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.ref != 'feature/rodrigo-social-app'
     name: Compile Android APK (Java + C++ NDK)
     runs-on: ubuntu-latest
     timeout-minutes: 45
