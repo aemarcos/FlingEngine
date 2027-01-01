@@ -1,0 +1,37 @@
+--- a/README.md
++++ b/README.md
+@@ -4,12 +4,18 @@
+ 
+ ## Lo que incluye este proyecto
+ 
++- Inicio con publicaciones de texto, tarjetas de Shorts y acceso al reproductor vertical.
++- Recomendador progresivo: primero explora vídeos aleatorios y, tras varias reproducciones, prioriza categorías similares (comida, retos, videojuegos y otras) sin dejar de explorar.
++- Historial de reproducciones por cuenta, para aprender de los vídeos que cada persona ve.
++- Foto de perfil elegida desde la galería y mostrada en el perfil, vídeos y publicaciones.
++- Miniatura opcional personalizada para cada Short.
+ - Feed vertical tipo Shorts con reproductor Media3/ExoPlayer.
+ - Botón de Me gusta que usa el PNG original subido, no un icono redibujado.
+ - Botón de No me gusta que reutiliza el mismo PNG girado 180°.
+ - Comentarios con el PNG original del globo de diálogo, con el fondo negro recortado.
+ - Crear vídeo: muestra una vista previa de cámara integrada con CameraX y graba vídeo con audio, o permite elegir un archivo de la galería.
+ - Registro, inicio y cierre de sesión con token Bearer.
++- Publicaciones de texto en Inicio, suscripciones a canales Rodrigo, lista de canales seguidos, reacciones y comentarios.
+ - Publicación del vídeo y persistencia de usuarios, comentarios y reacciones en el servidor Ubuntu.
+ - Botón para reportar vídeos y guardar los reportes en el servidor.
+ - Botón permanente a Robad Oficial: https://www.youtube.com/@robad-s4f
+@@ -173,8 +179,13 @@
+ | POST | `/v1/auth/register` | Crear cuenta |
+ | POST | `/v1/auth/login` | Iniciar sesión |
+ | GET | `/v1/me` | Perfil de la sesión |
+-| GET | `/v1/feed` | Lista de Shorts |
+-| POST | `/v1/videos` | Subir un vídeo (multipart: `video`, `title`, `description`) |
++| GET | `/v1/feed` | Feed aleatorio inicial y recomendaciones por categorías aprendidas |
++| POST | `/v1/videos/:id/watch` | Guardar una reproducción autenticada para el recomendador |
++| POST | `/v1/me/avatar` | Actualizar foto de perfil (multipart: `avatar`) |
++| GET | `/v1/posts` | Leer publicaciones de Inicio |
++| POST | `/v1/posts` | Crear publicación de texto |
++| GET | `/v1/subscriptions` | Listar canales seguidos |
++| POST | `/v1/videos` | Subir vídeo (multipart: `video`, `title`, `description`, `category`, `thumbnail` opcional) |
+ | POST | `/v1/videos/:id/reaction` | Alternar `like` o `dislike` |
+ | GET | `/v1/videos/:id/comments` | Leer comentarios |
+ | POST | `/v1/videos/:id/comments` | Publicar comentario |
