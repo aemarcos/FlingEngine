@@ -273,7 +273,7 @@ public class MainActivity extends Activity {
         logo.setContentDescription("Logotipo completo de Robad");
         Bitmap splashBitmap = null;
         try (InputStream encodedLogo = new Base64InputStream(
-                getAssets().open("robad_splash_logo.webp.b64"), Base64.DEFAULT)) {
+                getAssets().open("robad_splash_logo.png.b64"), Base64.DEFAULT)) {
             splashBitmap = BitmapFactory.decodeStream(encodedLogo);
         } catch (Exception error) {
             Log.e("RobadSplash", "No se pudo cargar el logotipo de inicio", error);
