@@ -1,0 +1,44 @@
+--- a/server/server.js
++++ b/server/server.js
+@@ -24,6 +24,7 @@
+ const MEDIA_DIR = process.env.MEDIA_DIR || path.join(__dirname, 'media');
+ const LIVE_DIR = process.env.LIVE_DIR || path.join(DATA_DIR, 'live');
+ const PROFILE_DIR = path.join(MEDIA_DIR, 'profiles');
++const DEFAULT_AVATAR_FILENAME = 'rodrigo-default-avatar.webp';
+ const MAX_LIVE_SECONDS = 6 * 60 * 60;
+ const MAX_UPLOAD_MB = Math.min(Math.max(Number(process.env.MAX_UPLOAD_MB || 512), 1), 1024);
+ 
+@@ -61,6 +62,14 @@
+ fs.mkdirSync(MEDIA_DIR, { recursive: true });
+ fs.mkdirSync(LIVE_DIR, { recursive: true });
+ fs.mkdirSync(PROFILE_DIR, { recursive: true });
++const bundledDefaultAvatar = path.join(__dirname, 'assets', DEFAULT_AVATAR_FILENAME);
++const installedDefaultAvatar = path.join(PROFILE_DIR, DEFAULT_AVATAR_FILENAME);
++if (!fs.existsSync(installedDefaultAvatar)) {
++  if (!fs.existsSync(bundledDefaultAvatar)) {
++    throw new Error(`No se encuentra el avatar predeterminado: ${bundledDefaultAvatar}`);
++  }
++  fs.copyFileSync(bundledDefaultAvatar, installedDefaultAvatar);
++}
+ const db = new Database(path.join(DATA_DIR, 'rodrigo.sqlite'));
+ db.pragma('journal_mode = WAL');
+ db.pragma('foreign_keys = ON');
+@@ -230,7 +239,8 @@
+ }
+ 
+ function mediaUrl(folder, filename) {
+-  return filename ? `${PUBLIC_BASE_URL}/media/${folder ? `${folder}/` : ''}${encodeURIComponent(filename)}` : '';
++  const resolvedFilename = filename || (folder === 'profiles' ? DEFAULT_AVATAR_FILENAME : '');
++  return resolvedFilename ? `${PUBLIC_BASE_URL}/media/${folder ? `${folder}/` : ''}${encodeURIComponent(resolvedFilename)}` : '';
+ }
+ 
+ function categoryForRow(row) {
+@@ -430,7 +440,7 @@
+     const id = crypto.randomUUID();
+     const hash = bcrypt.hashSync(password, 12);
+     db.prepare('INSERT INTO users (id, username, email, password_hash) VALUES (?, ?, ?, ?)').run(id, username, email, hash);
+-    const user = { id, username, email, avatarUrl: '' };
++    const user = { id, username, email, avatarUrl: mediaUrl('profiles', null) };
+     return res.status(201).json({ token: createToken(user), user });
+   } catch (error) {
+     if (String(error.message).includes('UNIQUE')) return res.status(409).json({ error: 'Ese usuario o correo ya está registrado.' });

@@ -53,6 +53,8 @@ jobs:
           set -euo pipefail
           mkdir -p rodrigo/app-src
           cat rodrigo/package-*.b64 | base64 --decode | tar -xJ -C rodrigo/app-src
+          install -D rodrigo/default-avatar.webp rodrigo/app-src/server/assets/rodrigo-default-avatar.webp
+          test -s rodrigo/app-src/server/assets/rodrigo-default-avatar.webp
           mkdir -p rodrigo/overrides
           base64 --decode rodrigo/overrides.tar.xz.b64 | tar -xJ -C rodrigo/overrides
           patch --batch --forward --fuzz=0 -p1 -d rodrigo/app-src < rodrigo/overrides/overrides.patch
