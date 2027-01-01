@@ -1,0 +1,213 @@
+--- a/app/src/main/java/net/rodrigo/app/ApiClient.kt
++++ b/app/src/main/java/net/rodrigo/app/ApiClient.kt
+@@ -30,7 +30,10 @@
+     val likeCount: Int,
+     val dislikeCount: Int,
+     val commentCount: Int,
+-    val viewCount: Int
++    val viewCount: Int,
++    val thumbnailUrl: String = "",
++    val category: String = "otros",
++    val avatarUrl: String = ""
+ )
+ 
+ data class VideoComment(
+@@ -43,7 +46,23 @@
+ data class RodrigoUser(
+     val id: String,
+     val username: String,
+-    val email: String
++    val email: String,
++    val avatarUrl: String = ""
++)
++
++data class CommunityPost(
++    val id: String,
++    val text: String,
++    val authorName: String,
++    val userId: String,
++    val avatarUrl: String,
++    val createdAt: String
++)
++
++data class ChannelSubscription(
++    val id: String,
++    val username: String,
++    val avatarUrl: String
+ )
+ 
+ object ApiClient {
+@@ -241,11 +260,98 @@
+                         likeCount = item.optInt("likeCount"),
+                         dislikeCount = item.optInt("dislikeCount"),
+                         commentCount = item.optInt("commentCount"),
+-                        viewCount = item.optInt("viewCount")
++                        viewCount = item.optInt("viewCount"),
++                        thumbnailUrl = item.optString("thumbnailUrl"),
++                        category = item.optString("category", "otros"),
++                        avatarUrl = item.optString("avatarUrl")
+                     )
+                 )
+             }
+         }
++    }
++
++    suspend fun recordWatch(videoId: String) {
++        if (!hasSession()) return
++        execute(requestBuilder("v1/videos/${Uri.encode(videoId)}/watch")
++            .post(JSONObject().toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
++            .build())
++    }
++
++    suspend fun getPosts(): List<CommunityPost> {
++        val json = execute(requestBuilder("v1/posts").get().build())
++        val array = json.optJSONArray("posts") ?: JSONArray()
++        return buildList {
++            for (i in 0 until array.length()) {
++                val item = array.optJSONObject(i) ?: continue
++                add(CommunityPost(
++                    id = item.optString("id"),
++                    text = item.optString("text"),
++                    authorName = item.optString("authorName", "Usuario Rodrigo"),
++                    userId = item.optString("userId"),
++                    avatarUrl = item.optString("avatarUrl"),
++                    createdAt = item.optString("createdAt")
++                ))
++            }
++        }
++    }
++
++    suspend fun createPost(text: String): CommunityPost {
++        val body = JSONObject().put("text", text.trim())
++            .toString().toRequestBody("application/json; charset=utf-8".toMediaType())
++        val json = execute(requestBuilder("v1/posts").post(body).build())
++        val item = json.optJSONObject("post") ?: throw IllegalStateException("El servidor no devolvió la publicación.")
++        return CommunityPost(
++            id = item.optString("id"), text = item.optString("text"),
++            authorName = item.optString("authorName", "Tú"), userId = item.optString("userId"),
++            avatarUrl = item.optString("avatarUrl"), createdAt = item.optString("createdAt")
++        )
++    }
++
++    suspend fun subscribeChannel(channelId: String): Boolean {
++        val body = JSONObject().toString().toRequestBody("application/json; charset=utf-8".toMediaType())
++        return execute(requestBuilder("v1/channels/${Uri.encode(channelId)}/subscribe").post(body).build())
++            .optBoolean("subscribed")
++    }
++
++    suspend fun getSubscriptions(): List<ChannelSubscription> {
++        if (!hasSession()) return emptyList()
++        val json = execute(requestBuilder("v1/subscriptions").get().build())
++        val array = json.optJSONArray("channels") ?: JSONArray()
++        return buildList {
++            for (i in 0 until array.length()) {
++                val item = array.optJSONObject(i) ?: continue
++                add(ChannelSubscription(item.optString("id"), item.optString("username"), item.optString("avatarUrl")))
++            }
++        }
++    }
++
++    suspend fun getMe(): RodrigoUser {
++        val json = execute(requestBuilder("v1/me").get().build())
++        val user = json.optJSONObject("user") ?: JSONObject()
++        return RodrigoUser(user.optString("id"), user.optString("username"), user.optString("email"), user.optString("avatarUrl"))
++    }
++
++    suspend fun uploadAvatar(resolver: ContentResolver, cacheDir: File, uri: Uri): String {
++        val mime = resolver.getType(uri)?.toMediaTypeOrNull() ?: "image/jpeg".toMediaType()
++        if (mime.type != "image") throw IllegalArgumentException("Selecciona una imagen para tu perfil.")
++        val extension = when (mime.subtype.lowercase()) {
++            "png" -> ".png"
++            "webp" -> ".webp"
++            "avif" -> ".avif"
++            else -> ".jpg"
++        }
++        val temp = File.createTempFile("rodrigo_avatar_", extension, cacheDir)
++        try {
++            withContext(Dispatchers.IO) {
++                resolver.openInputStream(uri)?.use { input -> temp.outputStream().use { output -> input.copyTo(output) } }
++                    ?: throw IllegalStateException("No se pudo leer la foto seleccionada.")
++            }
++            if (temp.length() > 5L * 1024 * 1024) throw IllegalArgumentException("La foto de perfil no puede superar 5 MB.")
++            val multipart = MultipartBody.Builder().setType(MultipartBody.FORM)
++                .addFormDataPart("avatar", temp.name, temp.asRequestBody(mime)).build()
++            return execute(requestBuilder("v1/me/avatar").post(multipart).build()).optString("avatarUrl")
++                .takeIf { it.isNotBlank() } ?: throw IllegalStateException("El servidor no devolvió la foto de perfil.")
++        } finally { temp.delete() }
++    }
+ 
+     suspend fun react(videoId: String, reaction: String): JSONObject {
+@@ -290,7 +396,9 @@
+         cacheDir: File,
+         uri: Uri,
+         title: String,
+-        description: String
++        description: String,
++        thumbnailUri: Uri? = null,
++        category: String = "otros"
+     ): ShortVideo {
+         val mime = resolver.getType(uri)?.toMediaTypeOrNull() ?: "video/mp4".toMediaType()
+         val suffix = when (mime.subtype.lowercase()) {
+@@ -300,19 +408,33 @@
+             else -> ".mp4"
+         }
+         val temp = File.createTempFile("rodrigo_upload_", suffix, cacheDir)
++        var thumbnailTemp: File? = null
+         try {
+             withContext(Dispatchers.IO) {
+                 resolver.openInputStream(uri)?.use { input ->
+                     temp.outputStream().use { output -> input.copyTo(output) }
+                 } ?: throw IllegalStateException("No se pudo leer el vídeo seleccionado.")
+             }
+-            val multipart = MultipartBody.Builder()
++            val multipartBuilder = MultipartBody.Builder()
+                 .setType(MultipartBody.FORM)
+                 .addFormDataPart("title", title.trim())
+                 .addFormDataPart("description", description.trim())
++                .addFormDataPart("category", category.trim().lowercase())
+                 .addFormDataPart("video", temp.name, temp.asRequestBody(mime))
+-                .build()
+-            val json = execute(requestBuilder("v1/videos").post(multipart).build())
++            if (thumbnailUri != null) {
++                val thumbnailMime = resolver.getType(thumbnailUri)?.toMediaTypeOrNull() ?: "image/jpeg".toMediaType()
++                if (thumbnailMime.type != "image") throw IllegalArgumentException("La miniatura debe ser una imagen.")
++                val thumbnailExtension = when (thumbnailMime.subtype.lowercase()) { "png" -> ".png"; "webp" -> ".webp"; "avif" -> ".avif"; else -> ".jpg" }
++                val selectedThumbnail = File.createTempFile("rodrigo_thumbnail_", thumbnailExtension, cacheDir)
++                thumbnailTemp = selectedThumbnail
++                withContext(Dispatchers.IO) {
++                    resolver.openInputStream(thumbnailUri)?.use { input -> selectedThumbnail.outputStream().use { output -> input.copyTo(output) } }
++                        ?: throw IllegalStateException("No se pudo leer la miniatura.")
++                }
++                if (selectedThumbnail.length() > 5L * 1024 * 1024) throw IllegalArgumentException("La miniatura no puede superar 5 MB.")
++                multipartBuilder.addFormDataPart("thumbnail", selectedThumbnail.name, selectedThumbnail.asRequestBody(thumbnailMime))
++            }
++            val json = execute(requestBuilder("v1/videos").post(multipartBuilder.build()).build())
+             val item = json.optJSONObject("video") ?: throw IllegalStateException("El servidor no devolvió el vídeo publicado.")
+             return ShortVideo(
+                 id = item.optString("id"),
+@@ -324,10 +446,14 @@
+                 likeCount = item.optInt("likeCount"),
+                 dislikeCount = item.optInt("dislikeCount"),
+                 commentCount = item.optInt("commentCount"),
+-                viewCount = item.optInt("viewCount")
++                viewCount = item.optInt("viewCount"),
++                thumbnailUrl = item.optString("thumbnailUrl"),
++                category = item.optString("category", category),
++                avatarUrl = item.optString("avatarUrl")
+             )
+         } finally {
+             temp.delete()
++            thumbnailTemp?.delete()
+         }
+     }
+ 
+@@ -348,7 +474,8 @@
+         return RodrigoUser(
+             id = user.optString("id"),
+             username = user.optString("username", username),
+-            email = user.optString("email", email)
++            email = user.optString("email", email),
++            avatarUrl = user.optString("avatarUrl")
+         )
+     }
+ 
