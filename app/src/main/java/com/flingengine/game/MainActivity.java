@@ -853,6 +853,7 @@ public class MainActivity extends Activity {
         gameActions.addView(playButton, new LinearLayout.LayoutParams(0, dp(43), 1f));
         inviteButton = actionButton("Invitar", Color.rgb(44, 122, 174));
         inviteButton.setTextSize(12);
+        inviteButton.setContentDescription("Invitar amigos a esta partida");
         inviteButton.setOnClickListener(v -> shareSelectedGameInvite());
         LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(0, dp(43), 1f);
         ip.leftMargin = dp(7);
