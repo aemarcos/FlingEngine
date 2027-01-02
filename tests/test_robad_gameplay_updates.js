@@ -207,7 +207,8 @@ assert.match(camera, /characterFacingYawRadians/);
 
 const home = read('app/src/main/java/com/flingengine/game/MainActivity.java');
 assert.match(home, /"fling-control-training",\s*"Academia Fling Control"/);
-assert.match(home, /new RobadAvatar3DPreviewView\(this\)/);
+assert.match(home, /profileAvatarPreview = image\(R\.drawable\.classic_avatar/);
+assert.doesNotMatch(home, /new RobadAvatar3DPreviewView\(this\)/);
 assert.doesNotMatch(home, /new RobadAvatarPreviewView\(this\)/);
 const preview3d = read('app/src/main/java/com/flingengine/game/RobadAvatar3DPreviewView.java');
 assert.match(preview3d, /extends GLSurfaceView/);
