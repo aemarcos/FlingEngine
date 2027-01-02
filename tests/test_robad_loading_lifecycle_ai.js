@@ -17,7 +17,7 @@ const checks=[
  ['neural weights are randomized',/randomRange\(-a,a\)/.test(agent)&&/randomRange\(-b,b\)/.test(agent)],
  ['neural net performs backpropagation',/hiddenDelta\[h\]/.test(agent)&&/outputWeights_\[i\]\[h\]-=/.test(agent)],
  ['online replay buffer is used',/observeAndTrain/.test(agent)&&/replay_\[replayCursor_\]/.test(agent)],
- ['AI controls the real player movement and jump',/updateNeuralPlayerAI\(gs, dt\)/.test(native)&&/gs\.jumpQueued = true/.test(native)],
+ ['AI controls the real player movement and jump',/updateNeuralPlayerAI\(gs,\s*dt\)/.test(native)&&/gs\.jumpQueued\s*=\s*true/.test(native)],
  ['AI uses the standard Character physics update',/gs\.player\.update\(gs\.flingSystem, gs\.world, dt, gs\.offlineMode\)/.test(native)],
  ['stabilizer springs are stronger and automatic',/state == AnimState::Flinging \|\| state == AnimState::Ragdoll/.test(character)&&/offlineMode \? 132\.f : 116\.f/.test(character)&&/offlineMode \? 158\.f : 142\.f/.test(character)],
  ['renderer shuts down on window exit and destroy',/case APP_CMD_TERM_WINDOW:[\s\S]{0,180}renderer\.shutdown\(\)/.test(native)&&/case APP_CMD_DESTROY:[\s\S]{0,320}renderer\.shutdown\(\)/.test(native)],
