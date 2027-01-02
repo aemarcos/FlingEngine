@@ -105,6 +105,9 @@ public class MainActivity extends Activity {
     private boolean dailyRewardLoaded = false;
     private boolean dailyRewardClaimAvailable = false;
     private ScrollView scrollView;
+    private LinearLayout homeFriendsContainer, homePlayingContainer;
+    private TextView homeFriendsHeading, homePlayingHeading;
+    private JSONArray lastHomeFriends = new JSONArray();
 
     private volatile boolean connected = false;
     private volatile boolean connecting = false;
@@ -495,6 +498,7 @@ public class MainActivity extends Activity {
         setHomeGamesLoading(homeGamesLoading);
         if (homeGamesLoading) handler.postDelayed(homeGamesLoadingTimeout, 18_000L);
         updateAuthControls();
+        renderHomeFriends(lastHomeFriends);
     }
 
     /** Load the home catalog here; the 3D renderer is reserved for a selected game. */
@@ -600,6 +604,7 @@ public class MainActivity extends Activity {
     }
 
     private void updateFriendPresence(JSONArray friends) {
+        renderHomeFriends(friends);
         if (friends == null) return;
         Set<String> seen = new HashSet<>();
         if (!friendPresencePrimed) {
@@ -679,324 +684,430 @@ public class MainActivity extends Activity {
 
     private View buildUi() {
         FrameLayout page = new FrameLayout(this);
+        page.setBackgroundColor(Color.rgb(238, 239, 242));
         scrollView = new ScrollView(this);
         scrollView.setFillViewport(true);
-        scrollView.setBackgroundColor(Color.rgb(17, 17, 22));
-
+        scrollView.setBackgroundColor(Color.rgb(238, 239, 242));
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setPadding(dp(16), dp(18), dp(16), dp(108));
-        scrollView.addView(root);
+        root.setPadding(0, 0, 0, dp(82));
+        scrollView.addView(root, new ScrollView.LayoutParams(-1, -2));
 
         LinearLayout header = new LinearLayout(this);
         header.setGravity(Gravity.CENTER_VERTICAL);
-        header.setPadding(dp(4), dp(4), dp(4), dp(12));
-        ImageView logo = image(R.drawable.robad_logo, 52, 52, "Robad");
+        header.setPadding(dp(13), dp(9), dp(10), dp(9));
+        header.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
+                new int[]{Color.rgb(36, 151, 210), Color.rgb(13, 101, 167)}));
+        ImageView logo = image(R.drawable.robad_logo, 42, 42, "Robad");
+        logo.setOnClickListener(v -> showOfficialRobadProfile());
         header.addView(logo);
-        LinearLayout titleColumn = new LinearLayout(this);
-        titleColumn.setOrientation(LinearLayout.VERTICAL);
-        titleColumn.setPadding(dp(12), 0, 0, 0);
-        TextView title = label("Robad", 26, Color.WHITE, true);
-        TextView subtitle = label("Inicio · juega, crea y conecta", 12, Color.rgb(185, 185, 197), false);
-        titleColumn.addView(title);
-        titleColumn.addView(subtitle);
-        header.addView(titleColumn, new LinearLayout.LayoutParams(0, -2, 1));
+        LinearLayout headerTitle = new LinearLayout(this);
+        headerTitle.setOrientation(LinearLayout.VERTICAL);
+        headerTitle.setPadding(dp(10), 0, 0, 0);
+        headerTitle.addView(label("Home", 23, Color.WHITE, true));
+        headerTitle.addView(label(loggedInUser == null ? "Robad" : "@" + loggedInUser,
+                11, Color.rgb(220, 239, 252), false));
+        header.addView(headerTitle, new LinearLayout.LayoutParams(0, -2, 1f));
+        coinsButton = actionButton("R$", Color.rgb(20, 91, 151));
+        coinsButton.setOnClickListener(v -> openCoinStore());
+        header.addView(coinsButton, new LinearLayout.LayoutParams(dp(46), dp(42)));
+        connectButton = actionButton("↻", Color.rgb(20, 91, 151));
+        connectButton.setTextSize(20);
+        connectButton.setOnClickListener(v -> connectToServer(true));
+        LinearLayout.LayoutParams cp = new LinearLayout.LayoutParams(dp(42), dp(42));
+        cp.leftMargin = dp(4);
+        header.addView(connectButton, cp);
+        Button more = actionButton("•••", Color.rgb(20, 91, 151));
+        more.setOnClickListener(v -> showHomeMoreMenu());
+        LinearLayout.LayoutParams mp = new LinearLayout.LayoutParams(dp(46), dp(42));
+        mp.leftMargin = dp(4);
+        header.addView(more, mp);
         root.addView(header);
 
-        ImageView hero = image(R.drawable.classic_town_scene, -1, 176, "FlingEngine classic town");
-        hero.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        hero.setBackground(rounded(Color.rgb(31, 31, 39), 0, 18));
-        hero.setClipToOutline(true);
-        root.addView(hero, new LinearLayout.LayoutParams(-1, dp(176)));
+        LinearLayout info = new LinearLayout(this);
+        info.setGravity(Gravity.CENTER_VERTICAL);
+        info.setPadding(dp(15), dp(7), dp(15), dp(7));
+        info.setBackgroundColor(Color.rgb(228, 230, 234));
+        statusText = label(offlineMode ? "Modo sin conexión"
+                : apiReady ? "Conectado a Robad" : "Conectando con Robad...",
+                11, Color.rgb(88, 96, 108), false);
+        info.addView(statusText, new LinearLayout.LayoutParams(0, -2, 1f));
+        walletBalanceText = label("Robad Coins", 12, Color.rgb(124, 88, 19), true);
+        info.addView(walletBalanceText);
+        root.addView(info);
 
-        LinearLayout christmasCard = card();
-        christmasCard.addView(sectionTitle("EVENTO ESPECIAL DE ROBAD"));
-        TextView christmasDescription = label(
-                "Una plaza nevada en 3D, árbol iluminado, portal de hielo y 10 regalos que puedes recoger.",
-                13, Color.rgb(211, 226, 242), false);
-        christmasDescription.setPadding(0, 0, 0, dp(8));
-        christmasCard.addView(christmasDescription);
-        Button christmasEventButton = actionButton("🎄  ENTRAR AL EVENTO DE NAVIDAD", Color.rgb(190, 48, 66));
-        christmasEventButton.setOnClickListener(v -> openChristmasEvent());
-        christmasCard.addView(christmasEventButton, new LinearLayout.LayoutParams(-1, dp(50)));
-        LinearLayout.LayoutParams christmasCardParams = new LinearLayout.LayoutParams(-1, -2);
-        christmasCardParams.topMargin = dp(12);
-        root.addView(christmasCard, christmasCardParams);
-
-        TextView welcome = label("Juega, crea tu cuenta y entra al mundo", 17, Color.WHITE, true);
-        welcome.setPadding(dp(2), dp(16), dp(2), dp(10));
-        root.addView(welcome);
-
-        LinearLayout serverCard = card();
-        serverCard.addView(sectionTitle("SERVIDOR OFICIAL DE ROBAD"));
-        TextView serverDescription = label(
-                "Conexión pública segura mediante HTTPS y WSS. No necesitas configurar una IP ni un puerto.",
-                13, Color.rgb(187, 204, 222), false);
-        serverDescription.setPadding(0, 0, 0, dp(8));
-        serverCard.addView(serverDescription);
-        statusText = label("Buscando el servidor público de Robad...", 13, Color.rgb(199, 215, 232), false);
-        statusText.setPadding(0, dp(6), 0, 0);
-        serverCard.addView(statusText);
-        connectButton = actionButton("Conectar con Robad", Color.rgb(36, 117, 207));
-        connectButton.setCompoundDrawablesWithIntrinsicBounds(R.drawable.server_network_icon, 0, 0, 0);
-        connectButton.setOnClickListener(v -> connectToServer(true));
-        LinearLayout.LayoutParams connectParams = new LinearLayout.LayoutParams(-1, dp(50));
-        connectParams.topMargin = dp(9);
-        serverCard.addView(connectButton, connectParams);
-
-        Button publicServerButton = actionButton("Introducir enlace público", Color.rgb(230, 126, 34));
-        publicServerButton.setOnClickListener(v -> showPublicServerDialog());
-        LinearLayout.LayoutParams publicServerParams = new LinearLayout.LayoutParams(-1, dp(46));
-        publicServerParams.topMargin = dp(8);
-        serverCard.addView(publicServerButton, publicServerParams);
-
-        Button shareServerButton = actionButton("Compartir enlace de este servidor", Color.rgb(68, 72, 88));
-        shareServerButton.setOnClickListener(v -> sharePublicServerLink());
-        LinearLayout.LayoutParams shareServerParams = new LinearLayout.LayoutParams(-1, dp(46));
-        shareServerParams.topMargin = dp(7);
-        serverCard.addView(shareServerButton, shareServerParams);
-
-        root.addView(serverCard);
-
-        LinearLayout accountCard = card();
-        LinearLayout profileRow = new LinearLayout(this);
-        profileRow.setGravity(Gravity.CENTER_VERTICAL);
-        profileRow.setPadding(0, 0, 0, dp(10));
-        profileAvatarPreview = image(R.drawable.classic_avatar, 68, 68, "Avatar de Robad");
-        LinearLayout.LayoutParams avatarPreviewParams = new LinearLayout.LayoutParams(dp(68), dp(68));
+        LinearLayout account = new LinearLayout(this);
+        account.setGravity(Gravity.CENTER_VERTICAL);
+        account.setPadding(dp(15), dp(14), dp(15), dp(12));
+        account.setBackgroundColor(Color.WHITE);
+        profileAvatarPreview = image(R.drawable.classic_avatar, 52, 52, "Tu avatar de Robad");
         profileAvatarPreview.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        profileRow.addView(profileAvatarPreview, avatarPreviewParams);
-        LinearLayout profileLabels = new LinearLayout(this);
-        profileLabels.setOrientation(LinearLayout.VERTICAL);
-        profileLabels.setPadding(dp(12), 0, 0, 0);
-        profileLabels.addView(label("Tu perfil", 18, Color.WHITE, true));
-        profileLabels.addView(label(offlineMode ? "Invitado · Modo offline"
-                : loggedInUser == null ? "Cuenta de Robad" : loggedInUser,
-                13, Color.rgb(185, 185, 197), false));
-        profileRow.addView(profileLabels, new LinearLayout.LayoutParams(0, -2, 1));
-        accountCard.addView(profileRow);
-        accountText = label(offlineMode ? "Modo offline · juegos oficiales solamente"
-                : loggedInUser == null ? "No has iniciado sesión" : "Sesión iniciada",
-                13, Color.rgb(190, 207, 224), false);
-        accountCard.addView(accountText);
-        Button changeAccount = actionButton("Cambiar de cuenta", Color.rgb(68, 72, 88));
-        changeAccount.setOnClickListener(v -> {
-            if (offlineMode) {
-                offlineMode = false;
-                showAuthScreen();
-                connectToServer(false);
-            } else {
-                signOutAndShowAuth();
-            }
-        });
-        LinearLayout.LayoutParams changeParams = new LinearLayout.LayoutParams(-1, dp(46));
-        changeParams.topMargin = dp(10);
-        accountCard.addView(changeAccount, changeParams);
-        root.addView(accountCard);
+        GradientDrawable ownBg = new GradientDrawable();
+        ownBg.setShape(GradientDrawable.OVAL);
+        ownBg.setColor(Color.rgb(65, 110, 156));
+        profileAvatarPreview.setBackground(ownBg);
+        profileAvatarPreview.setClipToOutline(true);
+        account.addView(profileAvatarPreview);
+        LinearLayout who = new LinearLayout(this);
+        who.setOrientation(LinearLayout.VERTICAL);
+        who.setPadding(dp(12), 0, 0, 0);
+        who.addView(label(loggedInUser == null ? "Invitado" : loggedInUser,
+                19, Color.rgb(36, 39, 45), true));
+        accountText = label(offlineMode ? "Modo offline"
+                : loggedInUser == null ? "Inicia sesión para ver a tus amigos"
+                : "Tu cuenta de Robad", 12, Color.rgb(115, 119, 126), false);
+        who.addView(accountText);
+        account.addView(who, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView profile = label("Perfil  ›", 13, Color.rgb(0, 126, 200), true);
+        profile.setOnClickListener(v -> showProfile());
+        account.addView(profile);
+        root.addView(account);
 
-        LinearLayout communityCard = card();
-        communityCard.addView(sectionTitle("ROBAd COINS Y COMUNIDAD"));
-        walletBalanceText = label("Inicia sesión para consultar tu saldo.", 16, Color.rgb(255, 213, 112), true);
-        walletBalanceText.setPadding(0, 0, 0, dp(9));
-        communityCard.addView(walletBalanceText);
-        LinearLayout communityRow = new LinearLayout(this);
-        communityRow.setGravity(Gravity.CENTER_VERTICAL);
-        coinsButton = actionButton("Robad Coins", Color.rgb(157, 111, 26));
-        coinsButton.setOnClickListener(v -> openCoinStore());
-        friendsButton = actionButton("Amigos", Color.rgb(43, 104, 173));
+        LinearLayout friends = homeSection();
+        LinearLayout friendsHeader = new LinearLayout(this);
+        friendsHeader.setGravity(Gravity.CENTER_VERTICAL);
+        homeFriendsHeading = label("Friends (0)", 20, Color.rgb(57, 60, 66), false);
+        friendsHeader.addView(homeFriendsHeading, new LinearLayout.LayoutParams(0, -2, 1f));
+        friendsButton = actionButton("Ver todos", Color.rgb(18, 151, 214));
+        friendsButton.setTextSize(12);
         friendsButton.setOnClickListener(v -> openFriends());
-        supportButton = actionButton("Soporte", Color.rgb(89, 68, 116));
-        supportButton.setOnClickListener(v -> openSupport());
-        LinearLayout.LayoutParams featureButton = new LinearLayout.LayoutParams(0, dp(48), 1);
-        communityRow.addView(coinsButton, featureButton);
-        LinearLayout.LayoutParams featureButton2 = new LinearLayout.LayoutParams(0, dp(48), 1);
-        featureButton2.leftMargin = dp(6);
-        communityRow.addView(friendsButton, featureButton2);
-        LinearLayout.LayoutParams featureButton3 = new LinearLayout.LayoutParams(0, dp(48), 1);
-        featureButton3.leftMargin = dp(6);
-        communityRow.addView(supportButton, featureButton3);
-        communityCard.addView(communityRow);
-        root.addView(communityCard);
+        friendsHeader.addView(friendsButton, new LinearLayout.LayoutParams(dp(92), dp(38)));
+        friends.addView(friendsHeader);
+        HorizontalScrollView fs = new HorizontalScrollView(this);
+        fs.setHorizontalScrollBarEnabled(false);
+        homeFriendsContainer = new LinearLayout(this);
+        homeFriendsContainer.setGravity(Gravity.CENTER_VERTICAL);
+        fs.addView(homeFriendsContainer, new HorizontalScrollView.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams fsp = new LinearLayout.LayoutParams(-1, dp(120));
+        fsp.topMargin = dp(7);
+        friends.addView(fs, fsp);
+        root.addView(friends);
 
-        LinearLayout dailyRewardCard = card();
-        dailyRewardCard.addView(sectionTitle("🔥 RACHA DIARIA"));
-        dailyRewardText = label("Inicia sesión para consultar tu recompensa de hoy.", 13,
-                Color.rgb(218, 226, 238), false);
-        dailyRewardText.setPadding(0, 0, 0, dp(9));
-        dailyRewardCard.addView(dailyRewardText);
-        dailyRewardButton = actionButton("Consultar recompensa diaria", Color.rgb(164, 112, 28));
-        dailyRewardButton.setOnClickListener(v -> {
-            if (!dailyRewardLoaded) {
-                requestDailyReward(false);
-            } else if (dailyRewardClaimAvailable) {
-                requestDailyReward(true);
-            } else {
-                requestDailyReward(false);
+        LinearLayout playing = homeSection();
+        LinearLayout playingHeader = new LinearLayout(this);
+        playingHeader.setGravity(Gravity.CENTER_VERTICAL);
+        homePlayingHeading = label("Jugando ahora (0)", 19, Color.rgb(57, 60, 66), false);
+        playingHeader.addView(homePlayingHeading, new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView refresh = label("Actualizar", 12, Color.rgb(0, 126, 200), true);
+        refresh.setOnClickListener(v -> {
+            if (apiReady && !friendPresencePollInFlight) {
+                handler.removeCallbacks(friendPresencePoll);
+                handler.post(friendPresencePoll);
             }
         });
-        dailyRewardCard.addView(dailyRewardButton, new LinearLayout.LayoutParams(-1, dp(48)));
-        root.addView(dailyRewardCard);
+        playingHeader.addView(refresh);
+        playing.addView(playingHeader);
+        HorizontalScrollView ps = new HorizontalScrollView(this);
+        ps.setHorizontalScrollBarEnabled(false);
+        homePlayingContainer = new LinearLayout(this);
+        homePlayingContainer.setGravity(Gravity.CENTER_VERTICAL);
+        ps.addView(homePlayingContainer, new HorizontalScrollView.LayoutParams(-2, -2));
+        LinearLayout.LayoutParams psp = new LinearLayout.LayoutParams(-1, dp(122));
+        psp.topMargin = dp(7);
+        playing.addView(ps, psp);
+        root.addView(playing);
 
-        TextView quickTitle = label("ACCESOS RÁPIDOS", 16, Color.WHITE, true);
-        quickTitle.setPadding(dp(3), dp(16), dp(3), dp(8));
-        root.addView(quickTitle);
-        HorizontalScrollView quickScroll = new HorizontalScrollView(this);
-        quickScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout quickRow = new LinearLayout(this);
-        quickRow.setGravity(Gravity.CENTER_VERTICAL);
-        quickRow.addView(actionTile(R.drawable.play_button_icon, "Juegos", () -> showGames()));
-        quickRow.addView(actionTile(R.drawable.play_button_icon, "Shorts", () -> openShorts()));
-        quickRow.addView(actionTile(R.drawable.classic_avatar, "Avatar 3D", () -> openAvatarEditor()));
-        quickRow.addView(actionTile(R.drawable.profile_button_icon, "Tu año", () -> openYearInReview()));
-        quickRow.addView(actionTile(R.drawable.profile_button_icon, "Catálogo 3D", () -> openNativeCatalog()));
-        quickRow.addView(actionTile(R.drawable.profile_button_icon, "Servicios", () -> openServiceStatus()));
-        quickRow.addView(actionTile(R.drawable.profile_button_icon, "Perfil", () -> showProfile()));
-        quickRow.addView(actionTile(R.drawable.settings_button_icon, "Gráficos", () -> showGraphicsSettings()));
-        quickRow.addView(actionTile(R.drawable.play_button_icon, "Modo Offline", () -> enterOfflineMode()));
-        quickScroll.addView(quickRow, new HorizontalScrollView.LayoutParams(-2, -2));
-        root.addView(quickScroll, new LinearLayout.LayoutParams(-1, -2));
+        LinearLayout gameSection = homeSection();
+        LinearLayout gameHeader = new LinearLayout(this);
+        gameHeader.setGravity(Gravity.CENTER_VERTICAL);
+        gameHeader.addView(label("Continue Playing", 20, Color.rgb(57, 60, 66), false),
+                new LinearLayout.LayoutParams(0, -2, 1f));
+        TextView search = label("⌕", 25, Color.rgb(0, 126, 200), false);
+        search.setGravity(Gravity.CENTER);
+        search.setOnClickListener(v -> showGameSearchDialog());
+        gameHeader.addView(search, new LinearLayout.LayoutParams(dp(40), dp(38)));
+        TextView all = label("Ver todos", 12, Color.rgb(0, 126, 200), true);
+        all.setGravity(Gravity.CENTER);
+        all.setOnClickListener(v -> showGames());
+        gameHeader.addView(all, new LinearLayout.LayoutParams(dp(70), dp(38)));
+        gameSection.addView(gameHeader);
 
-        LinearLayout studioCard = card();
-        studioCard.addView(sectionTitle("CREACIÓN DE JUEGOS"));
-        TextView studioDescription = label(
-                "Crea y guarda juegos dentro del APK, programa LocalScripts y publica cuando estés conectado.",
-                13, Color.rgb(187, 204, 222), false);
-        studioDescription.setPadding(0, dp(2), 0, dp(10));
-        studioCard.addView(studioDescription);
-        Button studioButton = actionButton("Abrir Robad Studio", Color.rgb(153, 48, 62));
-        studioButton.setOnClickListener(v -> {
-            Intent studioIntent = new Intent(MainActivity.this, RobadStudioActivity.class);
-            studioIntent.putExtra("offline_mode", offlineMode);
-            studioIntent.putExtra("api_base", apiBase);
-            studioIntent.putExtra("api_token", apiToken);
-            studioIntent.putExtra("username", loggedInUser);
-            studioIntent.putExtra("can_publish", !offlineMode && apiReady
-                    && apiBase != null && apiToken != null && !apiToken.isEmpty());
-            startActivity(studioIntent);
-        });
-        studioCard.addView(studioButton, new LinearLayout.LayoutParams(-1, dp(52)));
-        root.addView(studioCard);
-
-        TextView galleryTitle = label("MUNDOS, PERSONAJES Y OBJETOS", 14, Color.WHITE, true);
-        galleryTitle.setPadding(dp(3), dp(16), dp(3), dp(8));
-        root.addView(galleryTitle);
-        HorizontalScrollView galleryScroll = new HorizontalScrollView(this);
-        galleryScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout galleryRow = new LinearLayout(this);
-        galleryRow.setOrientation(LinearLayout.HORIZONTAL);
-        galleryRow.addView(galleryThumb(R.drawable.grass_terrain_block, "Terreno"));
-        galleryRow.addView(galleryThumb(R.drawable.obstacle_course_platform, "Obby"));
-        galleryRow.addView(galleryThumb(R.drawable.floating_island_scene, "Isla"));
-        galleryRow.addView(galleryThumb(R.drawable.red_cap_avatar, "Avatar rojo"));
-        galleryRow.addView(galleryThumb(R.drawable.blue_cap_avatar, "Avatar azul"));
-        galleryRow.addView(galleryThumb(R.drawable.friends_button_icon, "Amigos"));
-        galleryRow.addView(galleryThumb(R.drawable.backpack_button_icon, "Mochila"));
-        galleryRow.addView(galleryThumb(R.drawable.gold_coins_icon, "Monedas"));
-        galleryRow.addView(galleryThumb(R.drawable.home_button_icon, "Inicio"));
-        galleryScroll.addView(galleryRow);
-        root.addView(galleryScroll, new LinearLayout.LayoutParams(-1, dp(112)));
-
-        LinearLayout gamesCard = card();
-        gamesCard.addView(sectionTitle("JUEGOS PUBLICADOS"));
-        LinearLayout homeLoadingRow = new LinearLayout(this);
-        homeLoadingRow.setGravity(Gravity.CENTER_VERTICAL);
-        homeLoadingRow.setPadding(0, dp(2), 0, dp(8));
+        LinearLayout loading = new LinearLayout(this);
+        loading.setGravity(Gravity.CENTER_VERTICAL);
         homeGamesProgress = new ProgressBar(this);
         homeGamesProgress.setIndeterminate(true);
         homeGamesProgress.setVisibility(homeGamesLoading ? View.VISIBLE : View.GONE);
-        LinearLayout.LayoutParams homeProgressParams = new LinearLayout.LayoutParams(dp(22), dp(22));
-        homeProgressParams.rightMargin = dp(9);
-        homeLoadingRow.addView(homeGamesProgress, homeProgressParams);
-        homeGamesLoadingText = label("Cargando inicio y juegos de Robad...", 12,
-                Color.rgb(177, 211, 237), false);
+        LinearLayout.LayoutParams hpp = new LinearLayout.LayoutParams(dp(20), dp(20));
+        hpp.rightMargin = dp(8);
+        loading.addView(homeGamesProgress, hpp);
+        homeGamesLoadingText = label("Cargando juegos de Robad...", 12, Color.GRAY, false);
         homeGamesLoadingText.setVisibility(homeGamesLoading ? View.VISIBLE : View.GONE);
-        homeLoadingRow.addView(homeGamesLoadingText);
-        gamesCard.addView(homeLoadingRow);
-        gamesEmptyText = label(offlineMode
-                ? "Modo offline: prueba los juegos oficiales incluidos en Robad."
-                : "Conéctate e inicia sesión para cargar los juegos.",
-                13, Color.rgb(187, 204, 222), false);
+        loading.addView(homeGamesLoadingText);
+        gameSection.addView(loading);
+        gamesEmptyText = label(offlineMode ? "Juegos oficiales disponibles sin conexión."
+                : "Inicia sesión para cargar las experiencias.", 13, Color.GRAY, false);
+        gamesEmptyText.setPadding(0, dp(6), 0, dp(8));
         gamesEmptyText.setVisibility(homeGamesLoading ? View.GONE : View.VISIBLE);
-        gamesEmptyText.setPadding(0, dp(4), 0, dp(8));
-        gamesCard.addView(gamesEmptyText);
+        gameSection.addView(gamesEmptyText);
+        HorizontalScrollView gs = new HorizontalScrollView(this);
+        gs.setHorizontalScrollBarEnabled(false);
         gamesContainer = new LinearLayout(this);
-        gamesContainer.setOrientation(LinearLayout.VERTICAL);
-        gamesCard.addView(gamesContainer);
-        playButton = actionButton("Jugar al juego seleccionado", Color.rgb(33, 157, 91));
+        gamesContainer.setOrientation(LinearLayout.HORIZONTAL);
+        gs.addView(gamesContainer, new HorizontalScrollView.LayoutParams(-2, -2));
+        gameSection.addView(gs, new LinearLayout.LayoutParams(-1, dp(230)));
+        LinearLayout gameActions = new LinearLayout(this);
+        gameActions.setGravity(Gravity.CENTER_VERTICAL);
+        playButton = actionButton("Abrir juego", Color.rgb(26, 145, 89));
         playButton.setEnabled(false);
         playButton.setOnClickListener(v -> openGameDetails(selectedGameIndex));
-        LinearLayout.LayoutParams playParams = new LinearLayout.LayoutParams(-1, dp(52));
-        playParams.topMargin = dp(10);
-        gamesCard.addView(playButton, playParams);
-        inviteButton = actionButton("Invitar amigos a esta partida", Color.rgb(42, 115, 164));
+        gameActions.addView(playButton, new LinearLayout.LayoutParams(0, dp(43), 1f));
+        inviteButton = actionButton("Invitar", Color.rgb(44, 122, 174));
+        inviteButton.setTextSize(12);
         inviteButton.setOnClickListener(v -> shareSelectedGameInvite());
-        LinearLayout.LayoutParams inviteParams = new LinearLayout.LayoutParams(-1, dp(48));
-        inviteParams.topMargin = dp(8);
-        gamesCard.addView(inviteButton, inviteParams);
-        surpriseGameButton = actionButton("🎲 Elegir un juego sorpresa", Color.rgb(111, 77, 160));
-        surpriseGameButton.setOnClickListener(v -> selectSurpriseGame());
-        LinearLayout.LayoutParams surpriseParams = new LinearLayout.LayoutParams(-1, dp(48));
-        surpriseParams.topMargin = dp(8);
-        gamesCard.addView(surpriseGameButton, surpriseParams);
-        root.addView(gamesCard);
+        LinearLayout.LayoutParams ip = new LinearLayout.LayoutParams(0, dp(43), 1f);
+        ip.leftMargin = dp(7);
+        gameActions.addView(inviteButton, ip);
+        gameSection.addView(gameActions);
+        root.addView(gameSection);
 
-        TextView footer = label("Robad · Juego nativo C++ · API HTTPS / WSS", 11, Color.rgb(130, 151, 174), false);
-        footer.setGravity(Gravity.CENTER);
-        footer.setPadding(0, dp(16), 0, 0);
-        root.addView(footer);
+        LinearLayout reward = homeSection();
+        reward.setOrientation(LinearLayout.HORIZONTAL);
+        reward.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout rewardLabels = new LinearLayout(this);
+        rewardLabels.setOrientation(LinearLayout.VERTICAL);
+        rewardLabels.addView(label("🔥 Recompensa diaria", 15, Color.rgb(57, 60, 66), true));
+        dailyRewardText = label("Consulta tu racha de Robad.", 11, Color.GRAY, false);
+        rewardLabels.addView(dailyRewardText);
+        reward.addView(rewardLabels, new LinearLayout.LayoutParams(0, -2, 1f));
+        dailyRewardButton = actionButton("Reclamar", Color.rgb(212, 139, 30));
+        dailyRewardButton.setTextSize(12);
+        dailyRewardButton.setOnClickListener(v -> requestDailyReward(dailyRewardLoaded && dailyRewardClaimAvailable));
+        reward.addView(dailyRewardButton, new LinearLayout.LayoutParams(dp(106), dp(42)));
+        root.addView(reward);
+
+        LinearLayout tools = homeSection();
+        tools.setOrientation(LinearLayout.HORIZONTAL);
+        tools.setGravity(Gravity.CENTER_VERTICAL);
+        Button studio = actionButton("＋ Crear", Color.rgb(36, 133, 190));
+        studio.setOnClickListener(v -> openHomeStudio());
+        tools.addView(studio, new LinearLayout.LayoutParams(0, dp(45), 1f));
+        Button friendsAction = actionButton("Amigos", Color.rgb(22, 143, 190));
+        friendsAction.setOnClickListener(v -> openFriends());
+        LinearLayout.LayoutParams fap = new LinearLayout.LayoutParams(0, dp(45), 1f);
+        fap.leftMargin = dp(7);
+        tools.addView(friendsAction, fap);
+        Button support = actionButton("Soporte", Color.rgb(94, 82, 145));
+        support.setOnClickListener(v -> openSupport());
+        LinearLayout.LayoutParams sap = new LinearLayout.LayoutParams(0, dp(45), 1f);
+        sap.leftMargin = dp(7);
+        tools.addView(support, sap);
+        root.addView(tools);
+
         page.addView(scrollView, new FrameLayout.LayoutParams(-1, -1));
-        FrameLayout.LayoutParams bottomParams = new FrameLayout.LayoutParams(-1, dp(72), Gravity.BOTTOM);
-        bottomParams.setMargins(dp(10), 0, dp(10), dp(8));
-        page.addView(buildOfficialProfileBar(), bottomParams);
+        page.addView(buildOfficialProfileBar(),
+                new FrameLayout.LayoutParams(-1, dp(68), Gravity.BOTTOM));
+        renderHomeFriends(lastHomeFriends);
+        updateAuthControls();
         return page;
     }
 
-    private View buildOfficialProfileBar() {
+    private LinearLayout homeSection() {
+        LinearLayout section = new LinearLayout(this);
+        section.setOrientation(LinearLayout.VERTICAL);
+        section.setPadding(dp(15), dp(14), dp(15), dp(13));
+        section.setBackgroundColor(Color.WHITE);
+        LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
+        p.topMargin = dp(1);
+        section.setLayoutParams(p);
+        return section;
+    }
+
+    private void renderHomeFriends(JSONArray friends) {
+        lastHomeFriends = friends == null ? new JSONArray() : friends;
+        if (homeFriendsContainer == null || homePlayingContainer == null) return;
+        homeFriendsContainer.removeAllViews();
+        homePlayingContainer.removeAllViews();
+        int total = lastHomeFriends.length();
+        int playingCount = 0;
+        if (homeFriendsHeading != null) homeFriendsHeading.setText("Friends (" + total + ")");
+        for (int i = 0; i < total; i++) {
+            JSONObject friend = lastHomeFriends.optJSONObject(i);
+            if (friend == null) continue;
+            homeFriendsContainer.addView(homeFriendTile(friend, false));
+            if (friend.optBoolean("online", false)
+                    && !friend.optString("playingGameId", "").trim().isEmpty()) {
+                playingCount++;
+                homePlayingContainer.addView(homeFriendTile(friend, true));
+            }
+        }
+        if (total == 0) {
+            TextView empty = label(!apiReady || offlineMode
+                    ? "Inicia sesión para mostrar aquí a tus amigos reales."
+                    : "Todavía no tienes amigos. Aquí aparecerán cuando los agregues.",
+                    12, Color.rgb(116, 120, 128), false);
+            empty.setPadding(dp(5), dp(18), dp(16), dp(18));
+            homeFriendsContainer.addView(empty);
+        }
+        if (homePlayingHeading != null) homePlayingHeading.setText("Jugando ahora (" + playingCount + ")");
+        if (playingCount == 0) {
+            TextView none = label("Tus amigos no están dentro de una partida ahora mismo.",
+                    12, Color.rgb(116, 120, 128), false);
+            none.setPadding(dp(5), dp(18), dp(16), dp(18));
+            homePlayingContainer.addView(none);
+        }
+    }
+
+    private View homeFriendTile(JSONObject friend, boolean showGame) {
+        String username = friend.optString("username", "Jugador");
+        String displayName = friend.optString("displayName", username);
+        boolean online = friend.optBoolean("online", false);
+        String gameTitle = friend.optString("playingGameTitle", "");
+        String avatarColor = friend.optString("avatarColor", "#416e9c");
+        JSONObject currentAvatar = friend.optJSONObject("currentAvatar");
+        if (currentAvatar != null) avatarColor = currentAvatar.optString("shirtColor", avatarColor);
+        int tint;
+        try { tint = Color.parseColor(avatarColor); }
+        catch (Exception invalidColor) { tint = Color.rgb(65, 110, 156); }
+
+        LinearLayout tile = new LinearLayout(this);
+        tile.setOrientation(LinearLayout.VERTICAL);
+        tile.setGravity(Gravity.CENTER_HORIZONTAL);
+        tile.setPadding(dp(5), dp(3), dp(5), dp(3));
+        FrameLayout frame = new FrameLayout(this);
+        GradientDrawable circle = new GradientDrawable();
+        circle.setShape(GradientDrawable.OVAL);
+        circle.setColor(tint);
+        circle.setStroke(dp(1), Color.rgb(215, 219, 224));
+        ImageView avatar = new ImageView(this);
+        avatar.setImageResource(R.drawable.classic_avatar);
+        avatar.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        avatar.setBackground(circle);
+        avatar.setClipToOutline(true);
+        avatar.setContentDescription("Avatar de " + username);
+        frame.addView(avatar, new FrameLayout.LayoutParams(dp(66), dp(66)));
+        String faceUrl = friend.optString("faceUrl", "");
+        if (!faceUrl.trim().isEmpty()) loadServerAvatarFace(avatar, faceUrl);
+        if (online) {
+            View dot = new View(this);
+            GradientDrawable dotBg = new GradientDrawable();
+            dotBg.setShape(GradientDrawable.OVAL);
+            dotBg.setColor(Color.rgb(36, 190, 125));
+            dotBg.setStroke(dp(2), Color.WHITE);
+            dot.setBackground(dotBg);
+            frame.addView(dot, new FrameLayout.LayoutParams(dp(15), dp(15), Gravity.BOTTOM | Gravity.RIGHT));
+        }
+        tile.addView(frame, new LinearLayout.LayoutParams(dp(66), dp(66)));
+        TextView name = label(displayName, 11, Color.rgb(73, 77, 84), false);
+        name.setGravity(Gravity.CENTER);
+        name.setMaxLines(1);
+        tile.addView(name, new LinearLayout.LayoutParams(dp(78), -2));
+        if (showGame) {
+            TextView game = label(gameTitle.isEmpty() ? "En partida" : gameTitle,
+                    9, Color.rgb(20, 143, 95), false);
+            game.setGravity(Gravity.CENTER);
+            game.setMaxLines(2);
+            tile.addView(game, new LinearLayout.LayoutParams(dp(82), -2));
+        }
+        tile.setOnClickListener(v -> openFriends());
+        return tile;
+    }
+
+    private void showGameSearchDialog() {
+        EditText query = editField("Nombre del juego", InputType.TYPE_CLASS_TEXT);
+        new AlertDialog.Builder(this).setTitle("Buscar juegos de Robad").setView(query)
+                .setNegativeButton("Cancelar", null)
+                .setPositiveButton("Buscar", (dialog, which) -> {
+                    String term = query.getText().toString().trim().toLowerCase(Locale.ROOT);
+                    if (term.isEmpty()) { showGames(); return; }
+                    List<Integer> matches = new ArrayList<>();
+                    List<String> titles = new ArrayList<>();
+                    for (int i = 0; i < games.size(); i++) {
+                        if (games.get(i)[1].toLowerCase(Locale.ROOT).contains(term)) {
+                            matches.add(i);
+                            titles.add(games.get(i)[1]);
+                        }
+                    }
+                    if (matches.isEmpty()) {
+                        Toast.makeText(this, "No se encontraron juegos con ese nombre.", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    new AlertDialog.Builder(this).setTitle("Resultados")
+                            .setItems(titles.toArray(new String[0]), (d, index) -> {
+                                if (index >= 0 && index < matches.size()) openGameDetails(matches.get(index));
+                            }).setNegativeButton("Cerrar", null).show();
+                }).show();
+    }
+
+    private void showHomeMoreMenu() {
+        String[] options = {"Robad Coins", "Amigos", "Soporte", "Recompensa diaria",
+                "Robad Studio", "Avatar 3D", "Catálogo 3D", "Estado de servicios",
+                "Tu año en Robad", "Gráficos", "Configuración del servidor",
+                "Compartir servidor", "Evento especial", "Cambiar de cuenta", "Modo offline"};
+        new AlertDialog.Builder(this).setTitle("Más opciones de Robad").setItems(options, (d, which) -> {
+            switch (which) {
+                case 0: openCoinStore(); break;
+                case 1: openFriends(); break;
+                case 2: openSupport(); break;
+                case 3: requestDailyReward(false); break;
+                case 4: openHomeStudio(); break;
+                case 5: openAvatarEditor(); break;
+                case 6: openNativeCatalog(); break;
+                case 7: openServiceStatus(); break;
+                case 8: openYearInReview(); break;
+                case 9: showGraphicsSettings(); break;
+                case 10: showSettings(); break;
+                case 11: sharePublicServerLink(); break;
+                case 12: openChristmasEvent(); break;
+                case 13:
+                    if (offlineMode) {
+                        offlineMode = false;
+                        showAuthScreen();
+                        connectToServer(false);
+                    } else signOutAndShowAuth();
+                    break;
+                case 14: enterOfflineMode(); break;
+                default: break;
+            }
+        }).show();
+    }
+
+    private void openHomeStudio() {
+        Intent intent = new Intent(MainActivity.this, RobadStudioActivity.class);
+        intent.putExtra("offline_mode", offlineMode);
+        intent.putExtra("api_base", apiBase);
+        intent.putExtra("api_token", apiToken);
+        intent.putExtra("username", loggedInUser);
+        intent.putExtra("can_publish", !offlineMode && apiReady
+                && apiBase != null && apiToken != null && !apiToken.isEmpty());
+        startActivity(intent);
+    }
+
+private View buildOfficialProfileBar() {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(10), dp(7), dp(10), dp(7));
-        GradientDrawable glass = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
-                new int[]{Color.rgb(54, 91, 125), Color.rgb(19, 42, 65), Color.rgb(12, 29, 47)});
-        glass.setCornerRadius(dp(20));
-        glass.setStroke(dp(1), 0x887BC7F4);
-        bar.setBackground(glass);
+        bar.setGravity(Gravity.CENTER);
+        bar.setPadding(dp(8), dp(5), dp(8), dp(4));
+        bar.setBackgroundColor(Color.rgb(10, 10, 11));
         bar.setElevation(dp(8));
-
-        ImageView avatar = officialAvatarView();
-        LinearLayout.LayoutParams avatarParams = new LinearLayout.LayoutParams(dp(44), dp(44));
-        avatarParams.rightMargin = dp(8);
-        bar.addView(avatar, avatarParams);
-
-        LinearLayout identity = new LinearLayout(this);
-        identity.setOrientation(LinearLayout.VERTICAL);
-        identity.addView(label("Robad  ✓", 14, Color.WHITE, true));
-        identity.addView(label("Cuenta oficial", 10, Color.rgb(190, 221, 244), false));
-        bar.addView(identity, new LinearLayout.LayoutParams(0, -2, 1));
-        identity.setOnClickListener(v -> showOfficialRobadProfile());
-        avatar.setOnClickListener(v -> showOfficialRobadProfile());
-
-        Button home = actionButton("Inicio", Color.rgb(31, 115, 184));
-        home.setOnClickListener(v -> scrollView.smoothScrollTo(0, 0));
-        home.setTextSize(11);
-        LinearLayout.LayoutParams navHome = new LinearLayout.LayoutParams(dp(54), dp(44));
-        navHome.leftMargin = dp(4);
-        bar.addView(home, navHome);
-
-        Button gamesButton = actionButton("Juegos", Color.rgb(31, 145, 104));
-        gamesButton.setOnClickListener(v -> showGames());
-        gamesButton.setTextSize(11);
-        LinearLayout.LayoutParams navGames = new LinearLayout.LayoutParams(dp(56), dp(44));
-        navGames.leftMargin = dp(4);
-        bar.addView(gamesButton, navGames);
-
-        Button profileButton = actionButton("Perfil", Color.rgb(100, 83, 154));
-        profileButton.setOnClickListener(v -> showProfile());
-        profileButton.setTextSize(11);
-        LinearLayout.LayoutParams navProfile = new LinearLayout.LayoutParams(dp(52), dp(44));
-        navProfile.leftMargin = dp(4);
-        bar.addView(profileButton, navProfile);
+        addHomeNavItem(bar, "⌂", "Home", Color.WHITE,
+                () -> { if (scrollView != null) scrollView.smoothScrollTo(0, 0); });
+        addHomeNavItem(bar, "▶", "Shorts", Color.rgb(205, 205, 210), () -> openShorts());
+        LinearLayout add = new LinearLayout(this);
+        add.setGravity(Gravity.CENTER);
+        TextView plus = label("＋", 27, Color.rgb(25, 25, 28), true);
+        plus.setGravity(Gravity.CENTER);
+        GradientDrawable plusBg = new GradientDrawable();
+        plusBg.setShape(GradientDrawable.OVAL);
+        plusBg.setColor(Color.WHITE);
+        add.addView(plus, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        add.setOnClickListener(v -> openHomeStudio());
+        bar.addView(add, new LinearLayout.LayoutParams(0, -1, 1f));
+        addHomeNavItem(bar, "☺", "Perfil", Color.rgb(205, 205, 210), () -> showProfile());
         return bar;
+    }
+
+    private void addHomeNavItem(LinearLayout bar, String glyph, String caption, int color, Runnable action) {
+        LinearLayout item = new LinearLayout(this);
+        item.setOrientation(LinearLayout.VERTICAL);
+        item.setGravity(Gravity.CENTER);
+        TextView icon = label(glyph, 23, color, true);
+        icon.setGravity(Gravity.CENTER);
+        TextView text = label(caption, 10, color, true);
+        text.setGravity(Gravity.CENTER);
+        item.addView(icon);
+        item.addView(text);
+        item.setOnClickListener(v -> action.run());
+        bar.addView(item, new LinearLayout.LayoutParams(0, -1, 1f));
     }
 
     private Bitmap officialAvatarBitmap() {
@@ -1875,49 +1986,58 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(homeGamesLoadingTimeout);
         setHomeGamesLoading(false);
         gamesContainer.removeAllViews();
+        gamesContainer.setOrientation(LinearLayout.HORIZONTAL);
         selectedGameIndex = -1;
         if (games.isEmpty()) {
-            gamesEmptyText.setText("No hay juegos publicados en este servidor.");
+            gamesEmptyText.setText(offlineMode ? "No hay juegos oficiales incluidos para mostrar."
+                    : "No hay juegos publicados en este servidor.");
+            gamesEmptyText.setVisibility(View.VISIBLE);
         } else {
-            gamesEmptyText.setText("Toca un juego para seleccionarlo.");
+            gamesEmptyText.setVisibility(View.GONE);
             for (int i = 0; i < games.size(); i++) {
                 final int index = i;
                 String[] game = games.get(i);
-                LinearLayout row = new LinearLayout(this);
-                row.setOrientation(LinearLayout.HORIZONTAL);
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(dp(10), dp(9), dp(10), dp(9));
-                row.setBackground(rounded(Color.rgb(17, 31, 48), Color.rgb(58, 80, 106), 10));
-                ImageView icon = image(gameThumbnail(game), 76, 54, "Miniatura del juego " + game[1]);
-                icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
-                row.addView(icon);
-                LinearLayout details = new LinearLayout(this);
-                details.setOrientation(LinearLayout.VERTICAL);
-                details.setPadding(dp(10), 0, 0, 0);
-                details.addView(label(game[1], 15, Color.WHITE, true));
-                String description = game.length > 2 ? game[2] : "Experiencia FlingEngine";
-                details.addView(label(description, 11, Color.rgb(170, 190, 210), false));
-                row.addView(details, new LinearLayout.LayoutParams(0, -2, 1));
-                row.setOnClickListener(v -> {
+                LinearLayout tile = new LinearLayout(this);
+                tile.setOrientation(LinearLayout.VERTICAL);
+                tile.setPadding(dp(8), dp(8), dp(8), dp(9));
+                tile.setBackground(rounded(Color.WHITE, Color.rgb(214, 218, 223), 7));
+                tile.setClipToOutline(true);
+                ImageView thumb = image(gameThumbnail(game), -1, 100, "Miniatura de " + game[1]);
+                thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                thumb.setBackground(rounded(Color.rgb(224, 231, 238), 0, 5));
+                thumb.setClipToOutline(true);
+                tile.addView(thumb, new LinearLayout.LayoutParams(-1, dp(100)));
+                TextView title = label(game[1], 14, Color.rgb(44, 48, 54), true);
+                title.setPadding(dp(1), dp(8), dp(1), dp(3));
+                title.setMaxLines(1);
+                tile.addView(title);
+                String description = game.length > 2 && !game[2].trim().isEmpty()
+                        ? game[2] : "Experiencia de Robad";
+                TextView desc = label(description, 10, Color.rgb(113, 119, 127), false);
+                desc.setMaxLines(2);
+                tile.addView(desc, new LinearLayout.LayoutParams(-1, dp(29)));
+                int players = 0;
+                if (game.length > 3) {
+                    try { players = Math.max(0, Integer.parseInt(game[3].trim())); }
+                    catch (NumberFormatException ignored) { players = 0; }
+                }
+                TextView count = label(players + " jugadores conectados",
+                        10, Color.rgb(74, 115, 151), true);
+                count.setPadding(0, dp(6), 0, 0);
+                tile.addView(count);
+                tile.setOnClickListener(v -> {
                     selectedGameIndex = index;
                     selectedServerInstanceId = null;
-                    for (int j = 0; j < gamesContainer.getChildCount(); j++) {
-                        gamesContainer.getChildAt(j).setBackground(rounded(
-                                j == index ? Color.rgb(35, 74, 110) : Color.rgb(17, 31, 48),
-                                Color.rgb(58, 80, 106), 10));
-                    }
                     updateAuthControls();
-                    setStatus("Abriendo Acerca de este juego: " + games.get(index)[1], false);
                     openGameDetails(index);
                 });
-                LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(-1, -2);
-                rowParams.bottomMargin = dp(7);
-                gamesContainer.addView(row, rowParams);
+                LinearLayout.LayoutParams tp = new LinearLayout.LayoutParams(dp(174), dp(214));
+                tp.rightMargin = dp(9);
+                gamesContainer.addView(tile, tp);
             }
         }
         updateAuthControls();
     }
-
 
     private void openGameDetails(int gameIndex) {
         lanModeSelected = false;

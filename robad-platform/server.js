@@ -4054,17 +4054,23 @@ app.get('/api/friends', async (req, res) => {
   const record = normalizeAccount(accountRecord(session));
   const knownFriends = record.friends.map((name) => accounts[String(name).toLowerCase()]).filter((friend) => friend && !areUsersBlocked(session.username, friend.username));
   const presence = await getClusterFriendPresence(req, knownFriends.map((friend) => friend.username));
-  const friends = knownFriends.map((friend) => ({
+  const friendSummary = (friend) => ({
     username: friend.username,
+    displayName: typeof friend.displayName === 'string' && friend.displayName.trim()
+      ? friend.displayName.trim().slice(0, 40) : friend.username,
     verified: normalizeAccount(friend).verified === true,
     avatarColor: friend.shirtColor || '#416e9c',
+    faceUrl: faceImageUrl(effectiveFaceForAccount(friend)) || '',
+    currentAvatar: avatarSnapshotForAccount(friend)
+  });
+  const friends = knownFriends.map((friend) => ({
+    ...friendSummary(friend),
     ...(presence[String(friend.username).toLowerCase()] || getLiveFriendPresence(friend.username))
   }));
-  const incoming = record.friendRequests.map((name) => accounts[String(name).toLowerCase()]).filter((friend) => friend && !areUsersBlocked(session.username, friend.username)).map((friend) => ({
-    username: friend.username,
-    verified: normalizeAccount(friend).verified === true,
-    avatarColor: friend.shirtColor || '#416e9c'
-  }));
+  const incoming = record.friendRequests
+    .map((name) => accounts[String(name).toLowerCase()])
+    .filter((friend) => friend && !areUsersBlocked(session.username, friend.username))
+    .map(friendSummary);
   res.json({ friends, incoming });
 });
 

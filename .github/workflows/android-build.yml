@@ -68,6 +68,7 @@ jobs:
           node robad-platform/scripts/test-native-game-sync.js
           node tests/test_join_loading_animation.js
           node tests/test_friend_presence_notifications.js
+          node tests/test_robad_home_social_presence.js
           node tests/test_year_in_review_and_chat.js
           node robad-platform/scripts/test-player-progression.js
           node tests/test_studio_local_three.js
