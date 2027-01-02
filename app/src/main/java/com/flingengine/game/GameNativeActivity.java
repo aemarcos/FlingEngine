@@ -2738,6 +2738,7 @@ public class GameNativeActivity extends NativeActivity {
         ui.removeCallbacks(serverRotationSwitchRunnable);
         if (voiceChat != null) voiceChat.close();
         try { nativeClearAvatarAccessory(); } catch (UnsatisfiedLinkError ignored) { }
+        try { nativeClearDefaultAvatar(); } catch (UnsatisfiedLinkError ignored) { }
         presenceIo.shutdown();
         pauseAvatarThumbnailIo.shutdownNow();
         pauseAvatarThumbnailCache.clear();

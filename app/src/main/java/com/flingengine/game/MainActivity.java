@@ -89,6 +89,17 @@ public class MainActivity extends Activity {
     private TextView statusText, accountText, gamesEmptyText, walletBalanceText, dailyRewardText;
     private Button coinsButton, friendsButton, supportButton, inviteButton, dailyRewardButton, surpriseGameButton;
     private LinearLayout gamesContainer;
+    private ProgressBar homeGamesProgress;
+    private TextView homeGamesLoadingText;
+    private boolean homeGamesLoading = false;
+    private boolean preJoinAiPlayerMode = false;
+    private final Runnable homeGamesLoadingTimeout = () -> {
+        if (!homeGamesLoading) return;
+        setHomeGamesLoading(false);
+        if (games.isEmpty() && gamesEmptyText != null) {
+            gamesEmptyText.setText("El catálogo está tardando más de lo habitual. Puedes volver a intentarlo desde Juegos.");
+        }
+    };
     private Button connectButton, registerButton, loginButton, playButton;
     private boolean dailyRewardRequestInFlight = false;
     private boolean dailyRewardLoaded = false;
@@ -142,7 +153,7 @@ public class MainActivity extends Activity {
     private int graphicsQuality = 0;
     private Bitmap officialAvatarBitmap;
     private Bitmap buttonTextureBitmap;
-    private RobadAvatar3DPreviewView profileAvatarPreview;
+    private ImageView profileAvatarPreview;
     private final Runnable supportNotificationPoll = new Runnable() {
         @Override public void run() {
             if (isFinishing() || !apiReady || loggedInUser == null || !"aemarcos".equalsIgnoreCase(loggedInUser)) return;
@@ -202,8 +213,10 @@ public class MainActivity extends Activity {
         @Override public void run() {
             if (!preJoinPending || isFinishing()) return;
             String requestedGameId = preJoinGameId;
+            boolean requestedAiMode = preJoinAiPlayerMode;
             preJoinPending = false;
             preJoinGameId = null;
+            preJoinAiPlayerMode = false;
             dismissPreJoinDialog();
 
             int targetIndex = -1;
@@ -219,7 +232,7 @@ public class MainActivity extends Activity {
             }
             selectedGameIndex = targetIndex;
             updateAuthControls();
-            launchSelectedGameNow();
+            launchSelectedGameNow(requestedAiMode);
         }
     };
 
@@ -287,9 +300,21 @@ public class MainActivity extends Activity {
 
         int availableWidth = getResources().getDisplayMetrics().widthPixels - dp(32);
         int logoWidth = Math.min(dp(336), Math.max(dp(180), availableWidth));
-        FrameLayout.LayoutParams logoParams =
-                new FrameLayout.LayoutParams(logoWidth, dp(100), Gravity.CENTER);
-        root.addView(logo, logoParams);
+        LinearLayout splashContent = new LinearLayout(this);
+        splashContent.setOrientation(LinearLayout.VERTICAL);
+        splashContent.setGravity(Gravity.CENTER);
+        splashContent.addView(logo, new LinearLayout.LayoutParams(logoWidth, dp(100)));
+        ProgressBar progress = new ProgressBar(this);
+        progress.setIndeterminate(true);
+        LinearLayout.LayoutParams progressParams = new LinearLayout.LayoutParams(dp(34), dp(34));
+        progressParams.topMargin = dp(22);
+        splashContent.addView(progress, progressParams);
+        TextView loading = label("Cargando Robad...", 13, Color.rgb(95, 95, 95), false);
+        loading.setGravity(Gravity.CENTER);
+        LinearLayout.LayoutParams loadingParams = new LinearLayout.LayoutParams(-1, -2);
+        loadingParams.topMargin = dp(9);
+        splashContent.addView(loading, loadingParams);
+        root.addView(splashContent, new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER));
         return root;
     }
 
@@ -464,8 +489,20 @@ public class MainActivity extends Activity {
     private void showHomeScreen() {
         authScreenVisible = false;
         outageScreenVisible = false;
+        homeGamesLoading = !offlineMode && loggedInUser != null;
+        handler.removeCallbacks(homeGamesLoadingTimeout);
         setContentView(buildUi());
+        setHomeGamesLoading(homeGamesLoading);
+        if (homeGamesLoading) handler.postDelayed(homeGamesLoadingTimeout, 18_000L);
         updateAuthControls();
+    }
+
+    /** Load the home catalog here; the 3D renderer is reserved for a selected game. */
+    private void setHomeGamesLoading(boolean loading) {
+        homeGamesLoading = loading;
+        if (homeGamesProgress != null) homeGamesProgress.setVisibility(loading ? View.VISIBLE : View.GONE);
+        if (homeGamesLoadingText != null) homeGamesLoadingText.setVisibility(loading ? View.VISIBLE : View.GONE);
+        if (gamesEmptyText != null) gamesEmptyText.setVisibility(loading ? View.GONE : View.VISIBLE);
     }
 
     /** Branded recovery view for an unavailable native or REST server. */
@@ -725,8 +762,9 @@ public class MainActivity extends Activity {
         LinearLayout profileRow = new LinearLayout(this);
         profileRow.setGravity(Gravity.CENTER_VERTICAL);
         profileRow.setPadding(0, 0, 0, dp(10));
-        profileAvatarPreview = new RobadAvatar3DPreviewView(this);
+        profileAvatarPreview = image(R.drawable.classic_avatar, 68, 68, "Avatar de Robad");
         LinearLayout.LayoutParams avatarPreviewParams = new LinearLayout.LayoutParams(dp(68), dp(68));
+        profileAvatarPreview.setScaleType(ImageView.ScaleType.CENTER_CROP);
         profileRow.addView(profileAvatarPreview, avatarPreviewParams);
         LinearLayout profileLabels = new LinearLayout(this);
         profileLabels.setOrientation(LinearLayout.VERTICAL);
@@ -860,10 +898,25 @@ public class MainActivity extends Activity {
 
         LinearLayout gamesCard = card();
         gamesCard.addView(sectionTitle("JUEGOS PUBLICADOS"));
+        LinearLayout homeLoadingRow = new LinearLayout(this);
+        homeLoadingRow.setGravity(Gravity.CENTER_VERTICAL);
+        homeLoadingRow.setPadding(0, dp(2), 0, dp(8));
+        homeGamesProgress = new ProgressBar(this);
+        homeGamesProgress.setIndeterminate(true);
+        homeGamesProgress.setVisibility(homeGamesLoading ? View.VISIBLE : View.GONE);
+        LinearLayout.LayoutParams homeProgressParams = new LinearLayout.LayoutParams(dp(22), dp(22));
+        homeProgressParams.rightMargin = dp(9);
+        homeLoadingRow.addView(homeGamesProgress, homeProgressParams);
+        homeGamesLoadingText = label("Cargando inicio y juegos de Robad...", 12,
+                Color.rgb(177, 211, 237), false);
+        homeGamesLoadingText.setVisibility(homeGamesLoading ? View.VISIBLE : View.GONE);
+        homeLoadingRow.addView(homeGamesLoadingText);
+        gamesCard.addView(homeLoadingRow);
         gamesEmptyText = label(offlineMode
                 ? "Modo offline: prueba los juegos oficiales incluidos en Robad."
                 : "Conéctate e inicia sesión para cargar los juegos.",
                 13, Color.rgb(187, 204, 222), false);
+        gamesEmptyText.setVisibility(homeGamesLoading ? View.GONE : View.VISIBLE);
         gamesEmptyText.setPadding(0, dp(4), 0, dp(8));
         gamesCard.addView(gamesEmptyText);
         gamesContainer = new LinearLayout(this);
@@ -1819,6 +1872,8 @@ public class MainActivity extends Activity {
     }
 
     private void renderGames() {
+        handler.removeCallbacks(homeGamesLoadingTimeout);
+        setHomeGamesLoading(false);
         gamesContainer.removeAllViews();
         selectedGameIndex = -1;
         if (games.isEmpty()) {
@@ -1918,6 +1973,21 @@ public class MainActivity extends Activity {
             }
         });
         content.addView(servers, new LinearLayout.LayoutParams(-1, dp(49)));
+
+        Button neuralPlay = actionButton("Jugar con IA neuronal", Color.rgb(123, 82, 176));
+        neuralPlay.setOnClickListener(v -> {
+            dialog.dismiss();
+            lanModeSelected = false;
+            selectedLanHost = null;
+            selectedLanPort = DEFAULT_PORT;
+            selectedServerInstanceId = offlineMode ? "offline" : "default";
+            Toast.makeText(this, "La IA neuronal controlará tu avatar y aprenderá mientras juega.",
+                    Toast.LENGTH_LONG).show();
+            launchSelectedGame(true);
+        });
+        LinearLayout.LayoutParams neuralParams = new LinearLayout.LayoutParams(-1, dp(49));
+        neuralParams.topMargin = dp(7);
+        content.addView(neuralPlay, neuralParams);
 
         Button lanServers = actionButton("Servidores en la misma Wi-Fi", Color.rgb(33, 112, 177));
         lanServers.setEnabled(!offlineMode);
@@ -2482,6 +2552,10 @@ public class MainActivity extends Activity {
     }
 
     private void launchSelectedGame() {
+        launchSelectedGame(false);
+    }
+
+    private void launchSelectedGame(boolean aiPlayerMode) {
         boolean localChristmasEvent = selectedGameIndex >= 0 && selectedGameIndex < games.size()
                 && "christmas-event-2026".equals(games.get(selectedGameIndex)[0]);
         if ((!offlineMode && !localChristmasEvent &&
@@ -2496,8 +2570,10 @@ public class MainActivity extends Activity {
         if (preJoinPending && requestedGameId.equals(preJoinGameId)) return;
 
         handler.removeCallbacks(finishPreJoinDelay);
+        handler.removeCallbacks(homeGamesLoadingTimeout);
         dismissPreJoinDialog();
         preJoinGameId = requestedGameId;
+        preJoinAiPlayerMode = aiPlayerMode;
         preJoinPending = true;
         showPreJoinDialog();
         setStatus("Preparando " + games.get(selectedGameIndex)[1] + "...", false);
@@ -2584,7 +2660,7 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void launchSelectedGameNow() {
+    private void launchSelectedGameNow(boolean aiPlayerMode) {
         if (selectedGameIndex < 0 || selectedGameIndex >= games.size()) {
             setStatus("Selecciona un juego de Robad.", true);
             return;
@@ -2614,6 +2690,7 @@ public class MainActivity extends Activity {
         intent.putExtra("server_port", !localChristmasEvent && lanModeSelected ? selectedLanPort : DEFAULT_PORT);
         intent.putExtra("lan_mode", !localChristmasEvent && lanModeSelected);
         intent.putExtra("offline_mode", offlineMode || localChristmasEvent);
+        intent.putExtra("ai_player_mode", aiPlayerMode);
         intent.putExtra("graphics_quality", graphicsQuality);
         intent.putExtra("player_name", offlineMode || localChristmasEvent ? "Invitado" : loggedInUser);
         intent.putExtra("shirt_color", offlineMode || localChristmasEvent ? "#F07824" : avatarShirtColor);
@@ -2758,7 +2835,6 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onPause() {
-        if (profileAvatarPreview != null) profileAvatarPreview.onPause();
         persistActiveSession("onPause");
         super.onPause();
     }
@@ -3115,7 +3191,6 @@ public class MainActivity extends Activity {
 
     @Override protected void onResume() {
         super.onResume();
-        if (profileAvatarPreview != null) profileAvatarPreview.onResume();
         if (apiReady && "aemarcos".equalsIgnoreCase(loggedInUser)) handler.removeCallbacks(supportNotificationPoll);
         if (apiReady && "aemarcos".equalsIgnoreCase(loggedInUser)) handler.post(supportNotificationPoll);
         if (apiReady) {
@@ -3142,6 +3217,9 @@ public class MainActivity extends Activity {
         handler.removeCallbacks(finishPreJoinDelay);
         preJoinPending = false;
         preJoinGameId = null;
+        preJoinAiPlayerMode = false;
+        homeGamesLoading = false;
+        setHomeGamesLoading(false);
         dismissPreJoinDialog();
         if (lanDiscovery != null) lanDiscovery.stop();
         apiSyncGeneration++;
