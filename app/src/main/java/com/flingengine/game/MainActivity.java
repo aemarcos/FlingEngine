@@ -1031,7 +1031,7 @@ public class MainActivity extends Activity {
     private void showHomeMoreMenu() {
         String[] options = {"Robad Coins", "Amigos", "Soporte", "Recompensa diaria",
                 "Robad Studio", "Avatar 3D", "Catálogo 3D", "Estado de servicios",
-                "Tu año en Robad", "Gráficos", "Configuración del servidor",
+                "Tu año en Robad", "Gráficos", "Actualizar conexión",
                 "Compartir servidor", "Evento especial", "Cambiar de cuenta", "Modo offline"};
         new AlertDialog.Builder(this).setTitle("Más opciones de Robad").setItems(options, (d, which) -> {
             switch (which) {
@@ -1045,7 +1045,7 @@ public class MainActivity extends Activity {
                 case 7: openServiceStatus(); break;
                 case 8: openYearInReview(); break;
                 case 9: showGraphicsSettings(); break;
-                case 10: showSettings(); break;
+                case 10: connectToServer(true); break;
                 case 11: sharePublicServerLink(); break;
                 case 12: openChristmasEvent(); break;
                 case 13:

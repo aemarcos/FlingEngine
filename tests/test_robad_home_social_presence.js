@@ -14,6 +14,7 @@ assert.match(main, /Integer\.parseInt\(game\[3\]\.trim\(\)\)/);
 assert.match(main, /Continue Playing/);
 assert.match(main, /Jugando ahora \(/);
 assert.match(main, /addHomeNavItem\(bar, "⌂", "Home"/);
+assert.doesNotMatch(main, /Configuración del servidor|showSettings\(\)/);
 const route = server.slice(server.indexOf("app.get('/api/friends'"), server.indexOf("app.post('/api/friends/request'"));
 assert.match(route, /faceUrl: faceImageUrl\(effectiveFaceForAccount\(friend\)\)/);
 assert.match(route, /currentAvatar: avatarSnapshotForAccount\(friend\)/);
