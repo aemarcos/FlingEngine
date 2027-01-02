@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <limits>
 #include <cstdlib>
 #include <sstream>
 #include <string>
@@ -26,6 +27,7 @@
 #include "network/NetClient.h"
 #include "network/GameChatBridge.h"
 #include "engine/AvatarAccessoryBridge.h"
+#include "ai/NeuralGameAgent.h"
 
 #define LOG_TAG "FlingMain"
 #define LOGI(...) __android_log_print(ANDROID_LOG_INFO, LOG_TAG, __VA_ARGS__)
@@ -96,6 +98,13 @@ struct GameState {
     bool worldLoaded = false;
     bool offlineMode = false;
     bool lanMode = false;
+    bool aiPlayerMode = false;
+    bool aiModeAnnounced = false;
+    NeuralGameAgent neuralAgent;
+    Vec3 aiWaypoint{};
+    bool aiWaypointValid = false;
+    float aiThinkTimer = 0.f;
+    float aiJumpCooldown = 0.f;
     bool lanServerErrorReported = false;
     bool connectionHandled = false;
     int graphicsQuality = 0;
@@ -157,6 +166,7 @@ struct IntentExtras {
     int graphicsQuality = 0;
     bool offlineMode = false;
     bool lanMode = false;
+    bool aiPlayerMode = false;
 };
 
 class ScopedJniEnv {
@@ -373,6 +383,12 @@ IntentExtras readIntentExtras(android_app* app) {
                 key = env->NewStringUTF("lan_mode");
                 if (key) {
                     extras.lanMode = env->CallBooleanMethod(intent, getBooleanExtraMethod, key, JNI_FALSE) == JNI_TRUE;
+                    env->DeleteLocalRef(key);
+                    clearJniException(env);
+                }
+                key = env->NewStringUTF("ai_player_mode");
+                if (key) {
+                    extras.aiPlayerMode = env->CallBooleanMethod(intent, getBooleanExtraMethod, key, JNI_FALSE) == JNI_TRUE;
                     env->DeleteLocalRef(key);
                     clearJniException(env);
                 }
@@ -1314,6 +1330,96 @@ void updateChristmasEvent(GameState& gs, android_app* app, float dt) {
             showJavaChatMessage(app, "Regalo recogido! " +
                     std::to_string(gs.christmasGiftsCollected) + "/10");
         }
+    }
+}
+
+
+float neuralClampUnit(float value) { return std::max(-1.f, std::min(1.f, value)); }
+
+void chooseNeuralWaypoint(GameState& gs) {
+    const Vec3 current = gs.player.body.position;
+    if (gs.gameId == "christmas-event-2026") {
+        static const Vec3 gifts[10] = {
+            {-15.f,.48f,-14.f},{-8.f,.48f,-19.f},{8.f,.48f,-18.f},{15.f,.48f,-5.f},
+            {-29.f,.48f,-50.f},{22.f,.48f,-64.f},{49.f,.48f,-34.f},
+            {-43.f,.48f,59.f},{-59.f,.48f,-7.f},{16.f,.48f,69.f}
+        };
+        float best = std::numeric_limits<float>::max();
+        for (size_t i=0;i<gs.christmasGiftFound.size();++i) {
+            if (gs.christmasGiftFound[i]) continue;
+            Vec3 d=gifts[i]-current;
+            float dist=d.x*d.x+d.z*d.z;
+            if(dist<best){best=dist;gs.aiWaypoint=gifts[i];gs.aiWaypointValid=true;}
+        }
+        if(gs.aiWaypointValid && best<std::numeric_limits<float>::max()) return;
+        gs.aiWaypointValid=false;
+    }
+    const float feet=current.y-gs.player.body.height*.5f;
+    for(int n=0;n<40;++n){
+        float angle=gs.neuralAgent.randomFloat()*6.2831853f;
+        float radius=2.5f+gs.neuralAgent.randomFloat()*5.f;
+        float x=current.x+std::cos(angle)*radius,z=current.z+std::sin(angle)*radius,top=0.f;
+        if(!gs.world.findSupportHeight(x,z,gs.player.body.radius*.8f,top))continue;
+        if(std::fabs(top-feet)>1.7f)continue;
+        gs.aiWaypoint={x,top+gs.player.body.height*.5f,z};
+        gs.aiWaypointValid=true;return;
+    }
+    float top=0.f;
+    if(gs.world.findSupportHeight(gs.spawnPosition.x,gs.spawnPosition.z,gs.player.body.radius,top))
+        gs.aiWaypoint={gs.spawnPosition.x,top+gs.player.body.height*.5f,gs.spawnPosition.z};
+    else gs.aiWaypoint=current+Vec3{0.f,0.f,2.f};
+    gs.aiWaypointValid=true;
+}
+
+void updateNeuralPlayerAI(GameState& gs,float dt){
+    if(!gs.aiPlayerMode||!gs.worldLoaded||gs.player.anim.isPhysicsDriven()
+            ||gs.player.anim.state()==AnimState::Ragdoll)return;
+    gs.aiJumpCooldown=std::max(0.f,gs.aiJumpCooldown-dt);
+    gs.aiThinkTimer-=dt;
+    if(gs.aiThinkTimer>0.f)return;
+    gs.aiThinkTimer=.12f;
+    if(!gs.aiWaypointValid)chooseNeuralWaypoint(gs);
+    Vec3 delta=gs.aiWaypoint-gs.player.body.position;delta.y=0.f;
+    float distance=std::sqrt(delta.x*delta.x+delta.z*delta.z);
+    if(distance<1.25f){
+        gs.aiWaypointValid=false;chooseNeuralWaypoint(gs);
+        delta=gs.aiWaypoint-gs.player.body.position;delta.y=0.f;
+        distance=std::sqrt(delta.x*delta.x+delta.z*delta.z);
+    }
+    if(distance<.001f)return;
+    Vec3 dir{delta.x/distance,0.f,delta.z/distance};
+    float yaw=gs.camera.yawRadians(),c=std::cos(yaw),s=std::sin(yaw);
+    float teacherX=neuralClampUnit(dir.x*c-dir.z*s);
+    float teacherZ=neuralClampUnit(dir.x*s+dir.z*c);
+    float feet=gs.player.body.position.y-gs.player.body.height*.5f,top=0.f;
+    bool grounded=gs.world.findSupportHeightBelow(gs.player.body.position.x,gs.player.body.position.z,
+        gs.player.body.radius,feet,top,nullptr,.16f)&&std::fabs(feet-top)<.20f
+        &&std::fabs(gs.player.body.velocity.y)<.55f;
+    CollisionHit hit=gs.world.testCharacterSweep(gs.player.body.position,
+        gs.player.body.position+dir*.88f,gs.player.body.radius,gs.player.body.height);
+    Vec3 ahead=gs.player.body.position+dir*1.05f;float aheadTop=0.f;
+    bool hasAhead=gs.world.findSupportHeight(ahead.x,ahead.z,gs.player.body.radius*.72f,aheadTop);
+    bool wall=hit.hit&&hit.contactNormal.y<.55f;
+    bool drop=!hasAhead||(hasAhead&&aheadTop<feet-.65f);
+    float jump=grounded&&gs.aiJumpCooldown<=0.f&&(wall||(drop&&distance>2.1f))?1.f:0.f;
+    Vec3 up=gs.player.body.orientation.rotateVector({0.f,1.f,0.f}).normalized();
+    float tilt=std::acos(std::max(-1.f,std::min(1.f,up.y)));
+    NeuralGameAgent::Input input{
+        teacherX,teacherZ,std::min(1.f,distance/9.f),
+        neuralClampUnit(gs.player.body.velocity.x/7.f),
+        neuralClampUnit(gs.player.body.velocity.z/7.f),
+        neuralClampUnit(tilt/3.14159265f),
+        neuralClampUnit(gs.player.body.angularVelocity.x/9.f),
+        neuralClampUnit(gs.player.body.angularVelocity.z/9.f),
+        grounded?1.f:0.f,(wall||drop)?1.f:0.f
+    };
+    NeuralGameAgent::Output teacher{teacherX,teacherZ,jump};
+    auto action=gs.neuralAgent.observeAndTrain(input,teacher,.035f,12);
+    float mx=neuralClampUnit(action[0]),mz=neuralClampUnit(action[1]);
+    if(std::sqrt(mx*mx+mz*mz)<.12f){mx=teacherX*.35f;mz=teacherZ*.35f;}
+    gs.moveX=mx;gs.moveZ=mz;
+    if(grounded&&gs.aiJumpCooldown<=0.f&&action[2]>.68f){
+        gs.jumpQueued=true;gs.aiJumpCooldown=.72f;
     }
 }
 
@@ -2602,6 +2708,14 @@ void onAppCmd(struct android_app* app, int32_t cmd) {
             gs->walkingSoundPlaying = false;
             gs->renderer.shutdown();
             gs->rendererReady = false;
+            LOGI("APP_CMD_TERM_WINDOW: EGL context, surface and GPU assets released");
+            break;
+        case APP_CMD_DESTROY:
+            gs->walkingSoundPlaying = false;
+            gs->cancelConnection.store(true, std::memory_order_release);
+            gs->renderer.shutdown();
+            gs->rendererReady = false;
+            LOGI("APP_CMD_DESTROY: native renderer released; next game creates a fresh EGL context");
             break;
         case APP_CMD_WINDOW_RESIZED:
             gs->renderer.resize(app->window);
@@ -2634,13 +2748,15 @@ void android_main(struct android_app* app) {
     gs.serverInstanceId = extras.serverInstanceId;
     gs.offlineMode = extras.offlineMode;
     gs.lanMode = extras.lanMode;
+    gs.aiPlayerMode = extras.aiPlayerMode;
     setOfflineGameChatMode(gs.offlineMode && gs.gameId == "murder-mystery");
     gs.graphicsQuality = extras.graphicsQuality;
     gs.player.playerName = extras.offlineMode ? "Invitado" : extras.playerName;
     gs.player.resetToSpawn(gs.spawnPosition);
-    LOGI("starting game '%s' as '%s', server %s:%d, offline=%d, graphics=%d",
+    LOGI("starting game '%s' as '%s', server %s:%d, offline=%d, graphics=%d, neuralAI=%d",
          extras.gameId.c_str(), gs.player.playerName.c_str(), extras.serverHost.c_str(),
-         extras.serverPort, extras.offlineMode ? 1 : 0, extras.graphicsQuality);
+         extras.serverPort, extras.offlineMode ? 1 : 0, extras.graphicsQuality,
+         extras.aiPlayerMode ? 1 : 0);
 
     const auto serverConnectStartedAt = std::chrono::steady_clock::now();
     if (gs.offlineMode) {
@@ -2762,6 +2878,11 @@ void android_main(struct android_app* app) {
         joinElapsedSeconds += dt;
 
         handleNetMessages(gs, app);
+        if (gs.aiPlayerMode && gs.worldLoaded && !gs.aiModeAnnounced) {
+            showJavaChatMessage(app,"IA neuronal activa: pesos aleatorios y aprendizaje en línea.");
+            callActivityString(app,"onGameLoadingStatus","IA neuronal lista · aprendiendo a controlar tu avatar...");
+            gs.aiModeAnnounced=true;
+        }
         if (gs.lanMode && gs.worldLoaded && !gs.worldLoadFailed && gs.nativeSocketConnected
                 && !gs.net.isConnected() && !gs.lanServerErrorReported) {
             gs.lanServerErrorReported = true;
@@ -2819,6 +2940,8 @@ void android_main(struct android_app* app) {
         // Advance objects with assigned velocities before character contact.
         gs.world.advanceMovingBlocks(dt);
 
+        // Neural policy feeds the same virtual stick as touch; the normal player physics path remains in charge.
+        if (gs.aiPlayerMode) updateNeuralPlayerAI(gs, dt);
         // Move relative to the orbit camera, not fixed world axes.
         const float yaw = gs.camera.yawRadians();
         const float c = std::cos(yaw), s = std::sin(yaw);

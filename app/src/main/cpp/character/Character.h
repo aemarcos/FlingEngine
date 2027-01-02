@@ -435,13 +435,13 @@ private:
             restoringAxis = restoringAxis.normalized();
         }
 
-        float springStrength = offlineMode ? 84.f : 68.f;
-        float tiltDamping = offlineMode ? 18.f : 16.f;
-        float yawDamping = 2.2f;
+        float springStrength = offlineMode ? 132.f : 116.f;
+        float tiltDamping = offlineMode ? 25.f : 23.f;
+        float yawDamping = 3.0f;
         if (state == AnimState::GettingUp) {
-            springStrength = offlineMode ? 90.f : 76.f;
-            tiltDamping = offlineMode ? 18.f : 16.f;
-            yawDamping = 1.8f;
+            springStrength = offlineMode ? 158.f : 142.f;
+            tiltDamping = offlineMode ? 27.f : 25.f;
+            yawDamping = 2.7f;
         }
 
         // Moving supports transfer a little of their angular motion to the

@@ -75,6 +75,9 @@ jobs:
           node tests/test_native_voice_catalog_services.js
           g++ -std=c++17 -O2 tests/test_native_character_physics.cpp -o /tmp/test_native_character_physics
           /tmp/test_native_character_physics
+          g++ -std=c++17 -O2 tests/test_neural_game_agent.cpp -o /tmp/test_neural_game_agent
+          /tmp/test_neural_game_agent
+          node tests/test_robad_loading_lifecycle_ai.js
           g++ -std=c++17 -O2 tests/test_fling_thresholds.cpp -o /tmp/test_fling_thresholds
           /tmp/test_fling_thresholds
           g++ -std=c++17 -O2 -pthread server/main.cpp -o /tmp/robad_native_server_check
